@@ -1,7 +1,7 @@
 import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, yedekGetir, bugunYedekVarMi, tabloModelleriSenkron, tabloModelleriToplu, tabloModelSil, tabloSiparisleriSenkron, tabloSiparisleriToplu, tabloSiparisSil, tabloMusterileriYaz, akilliModelOku, akilliSiparisOku, akilliMusteriOku, islemKaydet, islemGecmisiGetir, realtimeBaslat, tabloKoleksiyonlariYaz, tabloKasaYaz, akilliKoleksiyonOku, akilliKasaOku, tabloKoleksiyonlariOku, tabloKasaOku, saglikDenetimi, ekranSunucuFarki, toptanciKaydet, toptancilariGetir, toptanciSil, vitrinGecmisiGetir, vitrinEnCokBakilan, vitrinOzetGetir, vitrinAnaliz, vitrinGetirGuvenli, siparisOlusturGuvenli, siparislerimGetirGuvenli, siparisIptalGuvenli, siparisGuncelleGuvenli, siparisMusteriGizleGuvenli, vitrinAktiviteKaydetGuvenli, vitrinSupheliCihazlar, vitrinCevrimiciMusteriler, radarTrendleriOku, radarKaynaklariOku, radarKanitlariOku, radarTumKanitlariOku, radarTrendGuncelle, radarTrendSil, radarManuelKanitEkle } from "./supabase.js";
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 
-const SURUM_TARIH = "27 Kas 17:00"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "30 Kas 16:10"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -1467,6 +1467,25 @@ function psTabloSatirlar(sayfa, sayfaNo, basDis) {
   });
 }
 
+// ═══ KATALOG PDF (uygulamanın kendi kataloğu): kart başına "KOD  3.7gr · 14K" — adet/müşteri yok, kodlar bizim kodumuz ═══
+const PS_KAT_GRAM = /^([\d]+(?:[.,]\d+)?)\s*gr\s*[·•\-]\s*(\d{1,2}K|925)$/i;
+const PS_KAT_KOD = /^[A-ZÇĞİÖŞÜ]{2,6}\d{1,5}(?:-[A-Z0-9]{1,3})?$/;
+function psKatalogSatirlar(sayfa, sayfaNo) {
+  const { items } = sayfa;
+  const gramlar = items.filter(x => PS_KAT_GRAM.test(x.s));
+  const kodlar = items.filter(x => PS_KAT_KOD.test(x.s.toUpperCase().replace(/\s+/g, "")));
+  const out = [];
+  gramlar.forEach(g => {
+    // gramın kodu: aynı satırda, solunda ve en yakın kod
+    const aday = kodlar.filter(k => Math.abs(k.y - g.y) < 5 && k.x < g.x).sort((a, b) => b.x - a.x)[0];
+    if (!aday) return;
+    const m = g.s.match(PS_KAT_GRAM);
+    const kod = aday.s.toUpperCase().replace(/\s+/g, "");
+    out.push({ tip: "excel", katalog: true, sayfaNo, disKod: kod, kodAdaylari: [{ kod, kaynak: "kod" }], adet: 1, adetBulundu: false, gramBirim: psSayi(m[1]), ayarKat: String(m[2]).toUpperCase(), aciklama: "", not: "", fotoKutular: [], _y: g.y, _x: aday.x });
+  });
+  return out.sort((a, b) => a._y - b._y || a._x - b._x);
+}
+
 // ═══ ANA GİRİŞ ═══
 // pdfjsLib: pdf.js kütüphanesi, data: Uint8Array, dönüş: { tip, baslik, kalemler, sayfaSayisi, pdf }
 async function psPdfAyristir(pdfjsLib, data) {
@@ -1478,7 +1497,14 @@ async function psPdfAyristir(pdfjsLib, data) {
   }
   const faborVar = sayfalar.some(s => s.items.some(x => FABOR_ANKRAJ_A.test(x.s) || FABOR_ANKRAJ_B.test(x.s)));
   let tip = "bilinmiyor", baslik = {}, kalemler = [];
-  if (faborVar) {
+  const katalogVar = !faborVar && sayfalar.reduce((t, sf) => t + sf.items.filter(x => PS_KAT_GRAM.test(x.s)).length, 0) >= 3;
+  if (katalogVar) {
+    tip = "katalog";
+    sayfalar.forEach((s, i) => { kalemler.push(...psKatalogSatirlar(s, i + 1)); });
+    const ayarlar = kalemler.map(k => k.ayarKat); const ayar = ayarlar.length && ayarlar.every(a => a === ayarlar[0]) ? ayarlar[0] : "";
+    const kapak = (sayfalar[0].items.find(x => /^[A-ZÇĞİÖŞÜ][A-ZÇĞİÖŞÜ0-9 ]{2,30}$/.test(x.s) && !/^\d+K$/i.test(x.s)) || {}).s || "";
+    baslik = { ...(kapak ? { referans: kapak + " katalog" } : {}), ...(ayar ? { ayar } : {}) };
+  } else if (faborVar) {
     tip = "fabor";
     baslik = psFaborBaslik(sayfalar[0]);
     sayfalar.forEach((s, i) => { kalemler.push(...psFaborKartlar(s, i + 1)); });
@@ -1907,7 +1933,7 @@ function PdfSiparisModal({ modeller, kollar, kayitliSiparisler, onKapat, onUygul
       const pdfjsLib = await pdfjsYukle();
       const buf = new Uint8Array(await f.arrayBuffer());
       const sonuc = await psPdfAyristir(pdfjsLib, buf);
-      if (!sonuc.kalemler.length) { setHata("Bu PDF'te sipariş kalemi bulunamadı. Desteklenen biçimler: Fabor işemri ve Excel'den alınmış tablo PDF'i."); setAsama("sec"); return; }
+      if (!sonuc.kalemler.length) { setHata("Bu PDF'te sipariş kalemi bulunamadı. Desteklenen biçimler: Fabor işemri, Excel'den alınmış tablo PDF'i ve katalog PDF'i."); setAsama("sec"); return; }
       setMesaj("Fotoğraflar hazırlanıyor… (" + sonuc.kalemler.length + " kalem)");
       await psFotolariKirp(sonuc.pdf, sonuc.kalemler, (a, b) => setMesaj("Fotoğraflar hazırlanıyor… sayfa " + a + "/" + b));
       const yeniSatirlar = sonuc.kalemler.map(k => {
@@ -1916,7 +1942,8 @@ function PdfSiparisModal({ modeller, kollar, kayitliSiparisler, onKapat, onUygul
           const l = kodHaritasi.get(psNorm(a.kod));
           if (l && l.length) { adaylar = l; bulunanKod = a.kod; break; }
         }
-        let sirali = adaylar.slice().sort((x, y) => (y.foto ? 1 : 0) - (x.foto ? 1 : 0));
+        const gramUyar = (m) => (k.katalog && k.gramBirim && Math.abs((Number(m.gram) || 0) - k.gramBirim) < 0.06) ? 1 : 0; // katalogdaki gram ile model gramı tutan kayıt öne
+        let sirali = adaylar.slice().sort((x, y) => (gramUyar(y) - gramUyar(x)) || ((y.foto ? 1 : 0) - (x.foto ? 1 : 0)));
         const eslesti = sirali.length > 0;
         // Açıklamada taş rengi varsa (ör. "beyaz taş"), aynı model ailesinde rengi tutan modeli öne al
         let renkUyari = "", renkSecim = "";
@@ -2313,7 +2340,7 @@ function PdfSiparisModal({ modeller, kollar, kayitliSiparisler, onKapat, onUygul
 
         {asama === "onay" && (<>
           <div style={{ padding: "10px 18px", borderBottom: "1px solid " + T.border, display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center", fontSize: 11 }}>
-            <span style={{ color: T.text, fontWeight: 700 }}>{tip === "fabor" ? "Fabor işemri" : "Excel PDF"}</span>
+            <span style={{ color: T.text, fontWeight: 700 }}>{tip === "fabor" ? "Fabor işemri" : tip === "katalog" ? "Katalog PDF" : "Excel PDF"}</span>
             {baslik.referans ? <span>Ref: <b>{baslik.referans}</b></span> : null}
             {baslik.po ? <span>PO: <b>{baslik.po}</b></span> : null}
             {baslik.ayar ? <span>Ayar: <b>{baslik.ayar}</b></span> : null}
@@ -7137,6 +7164,35 @@ function haftaTahmin(o, norm, simdi) {
   let kalan = Math.max(0, norm.m[son.durum] - isGunuSure(son.tarih, simdi));
   for (let j = i+1; j < ST.length; j++) kalan += norm.m[ST[j]] * (norm.p[ST[j]] || 0);
   return { t: haftaIsGunuEkle(simdi, Math.max(kalan, 0.25*86400000)), tahmin: !!norm.tah[son.durum] };
+}
+// Siparişler ekranı üstü: bu haftanın özeti (dökümden gelen iş: devreden + yeni gelen = bitmesi gereken, biten, kalan). Keşfet'teki Hafta Devri ile aynı hesap.
+function HaftaSerit({ T, siparisler, altinKgUSD, madenCarpan, aktif, onTikla }) {
+  const tum = useMemo(() => aydevriHesapla(siparisler, altinKgUSD, madenCarpan, false), [siparisler, altinKgUSD, madenCarpan]);
+  const norm = useMemo(() => haftaNormaller(siparisler), [siparisler]);
+  const hb = ongHaftaBas(Date.now());
+  const v = useMemo(() => haftaCanli(tum, hb), [tum, hb]);
+  if (!tum.some(o => o.dg)) return null;
+  const top = (l) => ({ n: l.length, gr: l.reduce((t, o) => t + (o.gr || 0), 0) });
+  const gir = top(v.gir), gel = top(v.gelen), bit = top(v.biten), cik = top(v.cik);
+  const hedef = gir.gr + gel.gr; const oran = hedef > 0 ? Math.min(100, bit.gr / hedef * 100) : 0;
+  const simdi = Date.now();
+  const sarkacak = v.cik.filter(o => { const t = haftaTahmin(o, norm, simdi); return t && t.t >= v.e; }).length;
+  const ad = (t) => new Date(t).toLocaleDateString("tr-TR", { day: "numeric", month: "short" });
+  const kutu = (b, d, alt) => (<div style={{ minWidth: 0 }}><div style={{ fontSize: 11, color: "#998a6e" }}>{b}</div><div style={{ fontSize: 15, fontWeight: 600, color: T.text }}>{d}</div>{alt && <div style={{ fontSize: 11, color: "#998a6e" }}>{alt}</div>}</div>);
+  return (
+    <div onClick={onTikla} title="Tıkla: yalnız dökümden gelip bitmemiş siparişleri göster" style={{ cursor: "pointer", border: "1px solid " + (aktif ? "rgba(var(--vurgu-rgb),0.6)" : T.border), borderRadius: 12, padding: "10px 14px", marginBottom: 12, background: aktif ? "rgba(var(--vurgu-rgb),0.08)" : "transparent" }}>
+      <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap", marginBottom: 6 }}>
+        <span style={{ fontSize: 13, fontWeight: 700, color: T.text }}>Bu hafta</span>
+        <span style={{ fontSize: 11, color: "#998a6e" }}>{ad(hb)} – {ad(v.e - 86400000)} · dökümden sonrası{aktif ? " · liste süzülü, kaldırmak için tıkla" : ""}</span>
+      </div>
+      <div style={{ display: "flex", gap: 26, flexWrap: "wrap", alignItems: "flex-start" }}>
+        {kutu("Bitmesi gereken", gir.n + gel.n + " sipariş · " + fN(hedef, 0) + " gr", "devreden " + gir.n + " (" + fN(gir.gr, 0) + " gr) + yeni " + gel.n + " (" + fN(gel.gr, 0) + " gr)")}
+        {kutu("Bitti", fN(bit.gr, 0) + " gr · %" + Math.round(oran), bit.n + " sipariş")}
+        {kutu("Kalan", cik.n + " sipariş · " + fN(cik.gr, 0) + " gr", sarkacak > 0 ? sarkacak + " tanesi haftaya sarkacak görünüyor" : "")}
+      </div>
+      <div style={{ display: "flex", height: 5, borderRadius: 3, overflow: "hidden", background: "rgba(128,128,128,0.22)", marginTop: 8 }}><div style={{ width: oran + "%", background: "#5fae6e" }} /></div>
+    </div>
+  );
 }
 function HaftaDevri({ T, siparisler, altinKgUSD, madenCarpan, kar }) {
   const tum = useMemo(() => aydevriHesapla(siparisler, altinKgUSD, madenCarpan, kar), [siparisler, altinKgUSD, madenCarpan, kar]);
@@ -16974,6 +17030,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     const sekmeKeys = sirKeys.filter(k => k===bk || gorunen.includes(k) || liste.some(s=>planAy(s)===k));
     return (
       <div>
+      {AKTIF_SIRKET_ONEK==="" && <HaftaSerit T={T} siparisler={siparisler} altinKgUSD={altinKgUSD} madenCarpan={madenCarpan} aktif={sipFiltre==="hbitecek"} onTikla={()=>{ setSipAsama(""); setSipFiltre(sipFiltre==="hbitecek" ? "tumu" : "hbitecek"); }}/>}
       <div className="sm-ay" style={{ display:"flex", gap:6, flexWrap:"wrap", alignItems:"center", marginBottom:12 }}>
         {sekmeKeys.map(k => {
           const sk = liste.filter(s=>planAy(s)===k);
