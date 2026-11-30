@@ -1,7 +1,7 @@
 import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, yedekGetir, bugunYedekVarMi, tabloModelleriSenkron, tabloModelleriToplu, tabloModelSil, tabloSiparisleriSenkron, tabloSiparisleriToplu, tabloSiparisSil, tabloMusterileriYaz, akilliModelOku, akilliSiparisOku, akilliMusteriOku, islemKaydet, islemGecmisiGetir, realtimeBaslat, tabloKoleksiyonlariYaz, tabloKasaYaz, akilliKoleksiyonOku, akilliKasaOku, tabloKoleksiyonlariOku, tabloKasaOku, saglikDenetimi, ekranSunucuFarki, toptanciKaydet, toptancilariGetir, toptanciSil, vitrinGecmisiGetir, vitrinEnCokBakilan, vitrinOzetGetir, vitrinAnaliz, vitrinGetirGuvenli, siparisOlusturGuvenli, siparislerimGetirGuvenli, siparisIptalGuvenli, siparisGuncelleGuvenli, siparisMusteriGizleGuvenli, vitrinAktiviteKaydetGuvenli, vitrinSupheliCihazlar, vitrinCevrimiciMusteriler, radarTrendleriOku, radarKaynaklariOku, radarKanitlariOku, radarTumKanitlariOku, radarTrendGuncelle, radarTrendSil, radarManuelKanitEkle } from "./supabase.js";
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 
-const SURUM_TARIH = "30 Kas 17:20"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "30 Kas 17:50"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -7179,6 +7179,8 @@ function HaftaSerit({ T, siparisler, altinKgUSD, madenCarpan, aktif, onTikla }) 
   const hbNow = ongHaftaBas(Date.now());
   const [secH, setSecH] = useState(hbNow);
   const [kayitlar, setKayitlar] = useState(null);
+  const [dar, setDar] = useState(() => typeof window !== "undefined" && window.innerWidth <= 760);
+  useEffect(() => { const f = () => setDar(window.innerWidth <= 760); window.addEventListener("resize", f); return () => window.removeEventListener("resize", f); }, []);
   const hbListe = []; for (let i = 4; i >= 0; i--) hbListe.push(haftaEkle(hbNow, -i));
   useEffect(() => { let iptal = false; (async () => { const hs = []; for (let i = 1; i <= 4; i++) hs.push(haftaEkle(hbNow, -i)); const arr = await Promise.all(hs.map(haftaOku)); const m = {}; arr.forEach((x, i) => { if (x.ok && x.val) m[hs[i]] = x.val; }); if (!iptal) setKayitlar(m); })(); return () => { iptal = true; }; }, [hbNow]);
   const norm = useMemo(() => haftaNormaller(siparisler), [siparisler]);
@@ -7199,31 +7201,47 @@ function HaftaSerit({ T, siparisler, altinKgUSD, madenCarpan, aktif, onTikla }) 
   const gunler = []; if (cur) for (let i = 0; i < 7; i++) { const d = new Date(hbNow); d.setDate(d.getDate() + i); gunler.push(d); }
   const bugunS = new Date(); bugunS.setHours(0, 0, 0, 0);
   const rz = cur ? { l: "BU HAFTA", bg: "rgba(95,174,110,0.18)", c: "#3f8f55" } : { l: "GEÇEN HAFTALAR", bg: "rgba(128,128,128,0.15)", c: T.sub };
-  const kalanGun = cur ? (() => { const gs = Math.round((v.e - Date.now()) / 86400000); return Math.max(0, Math.min(7, gs)); })() : 0;
+  const kalanGun = cur ? Math.max(0, Math.min(7, Math.round((v.e - Date.now()) / 86400000))) : 0;
+  const g0 = (n) => Math.round(Number(n) || 0).toLocaleString("tr-TR");
+  const hbGor = hbListe.filter(hb => { const h = G[hb]; return hb === hbNow || (top(h.gir).gr + top(h.gelen).gr) > 0 || top(h.biten).gr > 0; });
+  const gunKisa = (d) => d.toLocaleDateString("tr-TR", { weekday: "short", day: "numeric", month: dar ? undefined : "short" });
+  const gunSerit = cur && <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: dar ? "nowrap" : "wrap", overflowX: dar ? "auto" : "visible" }}>{gunler.map((d, i) => { const bug = d.getTime() === bugunS.getTime(); const hs = i >= 5; return <span key={i} style={{ flex: "0 0 auto", whiteSpace: "nowrap", fontSize: 11, border: "1px " + (hs ? "dashed " : "solid ") + (bug ? "#5fae6e" : T.border), borderRadius: 7, padding: "3px 8px", color: bug ? "#3f8f55" : T.sub, fontWeight: bug ? 700 : 400 }}>{gunKisa(d)}{bug ? " · bugün" : ""}</span>; })}</div>;
+  const rakamlar = dar ? (<div style={{ display: "flex", gap: 14, marginTop: 9 }}>
+    <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 10.5, color: "#998a6e" }}>Gereken</div><div style={{ fontSize: 14, fontWeight: 600, color: T.text }}>{g0(hedef)} gr</div><div style={{ fontSize: 10.5, color: "#998a6e" }}>{gir.n + gel.n} sipariş</div></div>
+    <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 10.5, color: "#998a6e" }}>Bitti</div><div style={{ fontSize: 14, fontWeight: 600, color: T.text }}>%{Math.round(oran)}</div><div style={{ fontSize: 10.5, color: "#998a6e" }}>{g0(bit.gr)} gr</div></div>
+    <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 10.5, color: "#998a6e" }}>{cur ? "Kalan" : "Sarktı"}</div><div style={{ fontSize: 14, fontWeight: 600, color: T.text }}>{g0(cik.gr)} gr</div><div style={{ fontSize: 10.5, color: "#998a6e" }}>{cur ? kalanGun + " gün kaldı" : cik.n + " sipariş"}</div></div>
+  </div>) : (<div style={{ display: "flex", gap: 28, flexWrap: "wrap" }}>
+    {kutu("Bitmesi gereken", gir.n + gel.n + " sipariş · " + g0(hedef) + " gr", "devreden " + gir.n + " (" + g0(gir.gr) + " gr) + yeni " + gel.n + " (" + g0(gel.gr) + " gr)")}
+    {kutu("Bitti", g0(bit.gr) + " gr · %" + Math.round(oran), bit.n + " sipariş")}
+    {kutu(cur ? "Kalan" : "Sarktı (sonraki haftaya)", cik.n + " sipariş · " + g0(cik.gr) + " gr", cur ? (kalanGun + " gün kaldı" + (sarkacak > 0 ? " · " + sarkacak + " tanesi sarkacak görünüyor" : "")) : "")}
+  </div>);
+  const cubuk = <div style={{ display: "flex", height: 5, borderRadius: 3, overflow: "hidden", background: "rgba(128,128,128,0.22)", marginTop: 9 }}><div style={{ width: oran + "%", background: "#5fae6e" }} /></div>;
+  const hSec = (hb) => (e) => { e.stopPropagation(); setSecH(hb); };
   return (
-    <div onClick={onTikla} title="Tıkla: yalnız dökümden gelip bitmemiş siparişleri göster" style={{ cursor: "pointer", border: "1px solid " + (aktif ? "rgba(var(--vurgu-rgb),0.6)" : T.border), borderRadius: 12, padding: "10px 14px", marginBottom: 12, background: aktif ? "rgba(var(--vurgu-rgb),0.08)" : "transparent" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+    <div onClick={onTikla} title="Tıkla: yalnız dökümden gelip bitmemiş siparişleri göster" style={{ cursor: "pointer", border: "1px solid " + (aktif ? "rgba(var(--vurgu-rgb),0.6)" : T.border), borderRadius: 12, padding: dar ? "10px 12px" : "10px 14px", marginBottom: 12, background: aktif ? "rgba(var(--vurgu-rgb),0.08)" : "transparent" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: dar ? 7 : 10, flexWrap: "wrap" }}>
         <span onClick={gez(-1)} style={okS(secH > hbListe[0])}>‹</span>
-        <span style={{ fontSize: 17, fontWeight: 700, color: T.text }}>{hn.ad}</span>
+        <span style={{ fontSize: dar ? 15 : 17, fontWeight: 700, color: T.text }}>{hn.ad}</span>
         <span style={{ fontSize: 11, fontWeight: 700, borderRadius: 10, padding: "2px 9px", background: rz.bg, color: rz.c }}>{rz.l}</span>
-        <span style={{ fontSize: 12, color: "#998a6e" }}>{hn.yilHafta}. hafta · {ad(secH)} – {ad(v.e - 86400000)}{v.kayitli ? " · kayıtlı sonuç" : ""}{aktif ? " · liste süzülü, kaldırmak için tıkla" : ""}</span>
+        {!dar && <span style={{ fontSize: 12, color: "#998a6e" }}>{hn.yilHafta}. hafta · {ad(secH)} – {ad(v.e - 86400000)}{v.kayitli ? " · kayıtlı sonuç" : ""}{aktif ? " · liste süzülü, kaldırmak için tıkla" : ""}</span>}
         <span onClick={gez(1)} style={okS(secH < hbNow)}>›</span>
       </div>
-      {cur && <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>{gunler.map((d, i) => { const bug = d.getTime() === bugunS.getTime(); const hs = i >= 5; return <span key={i} style={{ fontSize: 11, border: "1px " + (hs ? "dashed " : "solid ") + (bug ? "#5fae6e" : T.border), borderRadius: 7, padding: "3px 8px", color: bug ? "#3f8f55" : T.sub, fontWeight: bug ? 700 : 400 }}>{d.toLocaleDateString("tr-TR", { weekday: "short", day: "numeric", month: "short" })}{bug ? " · bugün" : ""}</span>; })}</div>}
-      <div style={{ display: "flex", gap: 26, flexWrap: "wrap", alignItems: "flex-start", marginTop: 10 }}>
-        {kutu("Bitmesi gereken", gir.n + gel.n + " sipariş · " + fN(hedef, 0) + " gr", "devreden " + gir.n + " (" + fN(gir.gr, 0) + " gr) + yeni " + gel.n + " (" + fN(gel.gr, 0) + " gr)")}
-        {kutu("Bitti", fN(bit.gr, 0) + " gr · %" + Math.round(oran), bit.n + " sipariş")}
-        {kutu(cur ? "Kalan" : "Sarktı (sonraki haftaya)", cik.n + " sipariş · " + fN(cik.gr, 0) + " gr", cur ? (kalanGun + " gün kaldı" + (sarkacak > 0 ? " · " + sarkacak + " tanesi sarkacak görünüyor" : "")) : "")}
-      </div>
-      <div style={{ display: "flex", height: 5, borderRadius: 3, overflow: "hidden", background: "rgba(128,128,128,0.22)", marginTop: 8 }}><div style={{ width: oran + "%", background: "#5fae6e" }} /></div>
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10, paddingTop: 8, borderTop: "1px solid " + T.border }}>
-        {hbListe.map(hb => { const h = G[hb]; const o = oranDe(h); const sec = hb === secH; const g2 = top(h.gir).gr + top(h.gelen).gr; return (
-          <div key={hb} onClick={e => { e.stopPropagation(); setSecH(hb); }} style={{ cursor: "pointer", border: "1px solid " + (sec ? "#5fae6e" : T.border), background: sec ? "rgba(95,174,110,0.10)" : "transparent", borderRadius: 9, padding: "5px 10px", minWidth: 96 }}>
-            <div style={{ fontSize: 11, color: "#998a6e" }}>{haftaAdiBul(hb).ad}</div>
-            <div style={{ fontSize: 12, fontWeight: 700, color: T.text }}>{hb === hbNow ? "bu hafta" : (o == null ? "–" : "%" + Math.round(o))}</div>
-            <div style={{ fontSize: 11, color: "#998a6e" }}>{fN(top(h.biten).gr, 0)} / {fN(g2, 0)} gr</div>
-          </div>); })}
-      </div>
+      {dar && <div style={{ fontSize: 11, color: "#998a6e", marginTop: 4 }}>{hn.yilHafta}. hafta · {ad(secH)} – {ad(v.e - 86400000)}{v.kayitli ? " · kayıtlı" : ""}{aktif ? " · süzülü" : ""}</div>}
+      {dar && <div style={{ display: "flex", gap: 6, overflowX: "auto", marginTop: 8 }}>{hbGor.map(hb => { const o = oranDe(G[hb]); const sec = hb === secH; const an = haftaAdiBul(hb).ad.replace(". hafta", ""); return <span key={hb} onClick={hSec(hb)} style={{ flex: "0 0 auto", whiteSpace: "nowrap", cursor: "pointer", fontSize: 11, border: "1px solid " + (sec ? "#5fae6e" : T.border), background: sec ? "rgba(95,174,110,0.10)" : "transparent", borderRadius: 999, padding: "4px 11px", color: sec ? T.text : T.sub, fontWeight: sec ? 700 : 400 }}>{an} · {hb === hbNow ? "bu hafta" : (o == null ? "–" : "%" + Math.round(o))}</span>; })}</div>}
+      {gunSerit}
+      {dar ? (<>{rakamlar}{cubuk}</>) : (
+        <div style={{ display: "flex", gap: 28, alignItems: "stretch", marginTop: 10 }}>
+          <div style={{ flex: "1 1 auto", minWidth: 0 }}>{rakamlar}{cubuk}</div>
+          <div style={{ flex: "0 0 auto", borderLeft: "1px solid " + T.border, paddingLeft: 22, display: "flex", flexDirection: "column", gap: 5, justifyContent: "center" }}>
+            {hbGor.map(hb => { const h = G[hb]; const o = oranDe(h); const sec = hb === secH; const g2 = top(h.gir).gr + top(h.gelen).gr; return (
+              <div key={hb} onClick={hSec(hb)} style={{ cursor: "pointer", display: "flex", alignItems: "center", gap: 12, minWidth: 270, border: "1px solid " + (sec ? "#5fae6e" : T.border), background: sec ? "rgba(95,174,110,0.10)" : "transparent", borderRadius: 8, padding: "4px 10px", fontSize: 12 }}>
+                <span style={{ flex: 1, color: T.sub }}>{haftaAdiBul(hb).ad}</span>
+                <span style={{ fontWeight: 700, color: T.text, minWidth: 38, textAlign: "right" }}>{hb === hbNow ? "bu hafta" : (o == null ? "–" : "%" + Math.round(o))}</span>
+                <span style={{ color: "#998a6e", fontSize: 11, minWidth: 96, textAlign: "right" }}>{g0(top(h.biten).gr)} / {g0(g2)} gr</span>
+              </div>); })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
