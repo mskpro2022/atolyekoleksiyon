@@ -1,7 +1,7 @@
 import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, yedekGetir, bugunYedekVarMi, tabloModelleriSenkron, tabloModelleriToplu, tabloModelSil, tabloSiparisleriSenkron, tabloSiparisleriToplu, tabloSiparisSil, tabloMusterileriYaz, akilliModelOku, akilliSiparisOku, akilliMusteriOku, islemKaydet, islemGecmisiGetir, realtimeBaslat, tabloKoleksiyonlariYaz, tabloKasaYaz, akilliKoleksiyonOku, akilliKasaOku, tabloKoleksiyonlariOku, tabloKasaOku, saglikDenetimi, ekranSunucuFarki, toptanciKaydet, toptancilariGetir, toptanciSil, vitrinGecmisiGetir, vitrinEnCokBakilan, vitrinOzetGetir, vitrinAnaliz, vitrinGetirGuvenli, siparisOlusturGuvenli, siparislerimGetirGuvenli, siparisIptalGuvenli, siparisGuncelleGuvenli, siparisMusteriGizleGuvenli, vitrinAktiviteKaydetGuvenli, vitrinSupheliCihazlar, vitrinCevrimiciMusteriler, radarTrendleriOku, radarKaynaklariOku, radarKanitlariOku, radarTumKanitlariOku, radarTrendGuncelle, radarTrendSil, radarManuelKanitEkle } from "./supabase.js";
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 
-const SURUM_TARIH = "30 Kas 17:50"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "30 Kas 19:00"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -7230,14 +7230,31 @@ function HaftaSerit({ T, siparisler, altinKgUSD, madenCarpan, aktif, onTikla }) 
       {dar && <div style={{ display: "flex", gap: 6, overflowX: "auto", marginTop: 8 }}>{hbGor.map(hb => { const o = oranDe(G[hb]); const sec = hb === secH; const an = haftaAdiBul(hb).ad.replace(". hafta", ""); return <span key={hb} onClick={hSec(hb)} style={{ flex: "0 0 auto", whiteSpace: "nowrap", cursor: "pointer", fontSize: 11, border: "1px solid " + (sec ? "#5fae6e" : T.border), background: sec ? "rgba(95,174,110,0.10)" : "transparent", borderRadius: 999, padding: "4px 11px", color: sec ? T.text : T.sub, fontWeight: sec ? 700 : 400 }}>{an} · {hb === hbNow ? "bu hafta" : (o == null ? "–" : "%" + Math.round(o))}</span>; })}</div>}
       {gunSerit}
       {dar ? (<>{rakamlar}{cubuk}</>) : (
-        <div style={{ display: "flex", gap: 28, alignItems: "stretch", marginTop: 10 }}>
-          <div style={{ flex: "1 1 auto", minWidth: 0 }}>{rakamlar}{cubuk}</div>
-          <div style={{ flex: "0 0 auto", borderLeft: "1px solid " + T.border, paddingLeft: 22, display: "flex", flexDirection: "column", gap: 5, justifyContent: "center" }}>
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 330px", gap: 18, marginTop: 12, alignItems: "stretch" }}>
+          <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 12, minWidth: 0 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0,1fr))", gap: 12 }}>
+              {[["Bitmesi gereken", gir.n + gel.n + " sipariş · " + g0(hedef) + " gr", "devreden " + gir.n + " (" + g0(gir.gr) + " gr) + yeni " + gel.n + " (" + g0(gel.gr) + " gr)"],
+                ["Bitti", g0(bit.gr) + " gr · %" + Math.round(oran), bit.n + " sipariş"],
+                [cur ? "Kalan" : "Sarktı (sonraki haftaya)", cik.n + " sipariş · " + g0(cik.gr) + " gr", cur ? (kalanGun + " gün kaldı" + (sarkacak > 0 ? " · " + sarkacak + " tanesi sarkacak görünüyor" : "")) : "şimdi sonraki haftanın devreden listesinde"]
+              ].map(([b2, d, alt], i) => (
+                <div key={i} style={{ border: "1px solid " + T.border, borderRadius: 10, padding: "10px 14px", minWidth: 0 }}>
+                  <div style={{ fontSize: 11, color: "#998a6e" }}>{b2}</div>
+                  <div style={{ fontSize: 19, fontWeight: 600, color: T.text, margin: "2px 0" }}>{d}</div>
+                  <div style={{ fontSize: 11, color: "#998a6e" }}>{alt}</div>
+                </div>))}
+            </div>
+            <div>
+              <div style={{ display: "flex", height: 7, borderRadius: 4, overflow: "hidden", background: "rgba(128,128,128,0.22)" }}><div style={{ width: oran + "%", background: "#5fae6e" }} /></div>
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "#998a6e", marginTop: 4 }}><span>0</span><span>%{Math.round(oran)} bitti · {g0(bit.gr)} / {g0(hedef)} gr</span><span>{g0(hedef)} gr</span></div>
+            </div>
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <div style={{ fontSize: 11, color: "#998a6e", marginBottom: 2 }}>Haftalar</div>
             {hbGor.map(hb => { const h = G[hb]; const o = oranDe(h); const sec = hb === secH; const g2 = top(h.gir).gr + top(h.gelen).gr; return (
-              <div key={hb} onClick={hSec(hb)} style={{ cursor: "pointer", display: "flex", alignItems: "center", gap: 12, minWidth: 270, border: "1px solid " + (sec ? "#5fae6e" : T.border), background: sec ? "rgba(95,174,110,0.10)" : "transparent", borderRadius: 8, padding: "4px 10px", fontSize: 12 }}>
-                <span style={{ flex: 1, color: T.sub }}>{haftaAdiBul(hb).ad}</span>
-                <span style={{ fontWeight: 700, color: T.text, minWidth: 38, textAlign: "right" }}>{hb === hbNow ? "bu hafta" : (o == null ? "–" : "%" + Math.round(o))}</span>
-                <span style={{ color: "#998a6e", fontSize: 11, minWidth: 96, textAlign: "right" }}>{g0(top(h.biten).gr)} / {g0(g2)} gr</span>
+              <div key={hb} onClick={hSec(hb)} style={{ cursor: "pointer", flex: 1, minHeight: 28, display: "grid", gridTemplateColumns: "1fr 54px 112px", alignItems: "center", gap: 8, border: "1px solid " + (sec ? "#5fae6e" : T.border), background: sec ? "rgba(95,174,110,0.10)" : "transparent", borderRadius: 8, padding: "0 12px", fontSize: 12 }}>
+                <span style={{ color: T.sub }}>{haftaAdiBul(hb).ad}</span>
+                <span style={{ fontWeight: 700, color: T.text, textAlign: "right" }}>{hb === hbNow ? "bu hafta" : (o == null ? "–" : "%" + Math.round(o))}</span>
+                <span style={{ color: "#998a6e", fontSize: 11, textAlign: "right" }}>{g0(top(h.biten).gr)} / {g0(g2)} gr</span>
               </div>); })}
           </div>
         </div>
@@ -15339,6 +15356,20 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
       const tekrar = psTekrarSiparis(ak.ref, ak.po, siparisler);
       if (tekrar && PDF_DUP_ONAY !== ak.ref + "|" + ak.po && !window.confirm("⚠ Aynı PDF (Ref/PO) ile daha önce sipariş kaydedilmiş.\n\nKayıtlı sipariş: " + psTekrarMetin(tekrar) + "\n\nYine de bir sipariş daha kaydedilsin mi?")) return; }
     const musAd = konfMus.trim() || "Isimsiz";
+    // ÇİFT SİPARİŞ KORUMASI: aynı müşterinin açık siparişi, bu listenin içinde neredeyse tamamen varsa (ör. "Kopyala → konfirmasyona" ile modeller eklenip yeniden kaydedilince) eskisini silme seçeneği sun
+    let silOrders = [];
+    { const yeniIds = new Set((konfKalemler || []).map(k => k.id));
+      const benzer = (siparisler || []).filter(x => {
+        if (!x || (x.musteri || "") !== musAd) return false;
+        if (x.onayDurum === "red" || x.onayDurum === "iptal") return false;
+        const sonD = (x.durumGecmisi || []).slice(-1)[0]; if (sonD && ["tamam", "teslim"].includes(sonD.durum)) return false;
+        const ids = [...new Set((x.kalemler || []).map(k => k.id))]; if (ids.length < 2) return false;
+        return ids.filter(i => yeniIds.has(i)).length / ids.length >= 0.8;
+      });
+      if (benzer.length) {
+        const metin = benzer.map(x => (x.siparisNo || "sipariş") + " (" + (x.kalemler || []).length + " kalem · " + new Date(x.tarih).toLocaleDateString("tr-TR") + ")").join(", ");
+        if (window.confirm("⚠ Bu liste, bu müşterinin açık siparişi " + metin + " ile büyük ölçüde AYNI (çift sipariş olabilir).\n\nTamam = eski siparişi SİL, yenisini kaydet\nİptal = eskisi kalsın, yenisi de ayrıca kaydedilsin")) silOrders = benzer;
+      } }
     let yeniMusteriler = { ...musteriler };
     if (!yeniMusteriler[musAd]) {
       const no = String(Object.keys(yeniMusteriler).length + 1).padStart(3, "0");
@@ -15352,9 +15383,12 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     }
     const yeni = { id: uid(), hazirlayan: (AKTIF_KULLANICI && (AKTIF_KULLANICI.ad || AKTIF_KULLANICI.kullanici_adi)) || "", musteri: musAd, musKod, ...(altEt ? { musEtiket: altEt } : {}), ...(konfAltHam ? { musAltHam: konfAltHam } : {}), tarih: Date.now(), teslimTarihi: konfTeslim||"", aciklama: konfSipAciklama.trim(), altinKgUSD, mc: madenCarpan, kalemler: konfKalemler, sira: konfSira, gelir: kTop.gelir, maliyet: kTop.maliyet, kar: kTop.kar,
       ...(AKTIF_SIRKET_ONEK === "" ? { kalemDurumlar: Object.fromEntries((konfKalemler||[]).map(k => [k.id, "print3d"])), durumGecmisi: [{ durum: "print3d", tarih: Date.now(), manuel: false }], islemTarih: Date.now() } : {}) };
-    svS([...siparisler, yeni]);
+    const silIdSet = new Set(silOrders.map(x => x.id));
+    svS([...siparisler.filter(x => !silIdSet.has(x.id)), yeni]);
+    silOrders.forEach(x => islemKaydet(AKTIF_SIRKET_ONEK, "sil", "sipariş", (x.musteri || "") + " · " + new Date(x.tarih).toLocaleDateString("tr-TR") + " (yenisiyle değiştirildi)"));
     islemKaydet(AKTIF_SIRKET_ONEK, "ekle", "sipariş", (musAd || "") + " · " + (konfKalemler?.length || 0) + " kalem");
-    svMUpsert(modeller.filter(m => konfKalemler.find(x => x.id === m.id)).map(m => ({ ...m, satisSayisi: (m.satisSayisi||0)+1 })));
+    { const dlt = {}; (konfKalemler || []).forEach(k => { dlt[k.id] = (dlt[k.id] || 0) + 1; }); silOrders.forEach(o => (o.kalemler || []).forEach(k => { dlt[k.id] = (dlt[k.id] || 0) - (k.adet || 1); }));
+      svMUpsert(modeller.filter(m => m.id in dlt).map(m => ({ ...m, satisSayisi: Math.max(0, (m.satisSayisi||0) + dlt[m.id]) }))); }
     // Müşteri-model fiyat hafızasını güncelle
     if (musAd && Object.keys(konfFiyatlar).length > 0) {
       const yeniFiyatHafiza = { ...(kasa.musteriModelFiyat||{}), [musAd]: { ...((kasa.musteriModelFiyat||{})[musAd]||{}) } };
