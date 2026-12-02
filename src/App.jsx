@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "2 Ara 21:40"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "2 Ara 21:55"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -11999,7 +11999,7 @@ function VitrinModu({ kod, onizleme }) {
 
       {/* ═══ KART EKRANI — izin verilen koleksiyonlar ═══ */}
       {!aktifKol && !tumGorunum && (() => {
-        const toplamModel = modeller.length;
+        const toplamModel = modeller.filter(m => !m.setParcasi).length; // set parçası (kapalı koleksiyondan sadece set için gelen) sayılmaz
         const kapakAl = (kid) => [...modeller.filter(m => m.ki === kid && m.foto)].sort((a,b)=>(b.t||0)-(a.t||0)).slice(0,4).map(m => m.foto);
         const tumKapaklar = kollarSirali.reduce((acc, k) => acc.concat(kapakAl(k.id).slice(0,1)), []).slice(0,4);
         // Kart sütun sayısı: kartlar ekrana sığacak en büyük boyutta (az koleksiyon → büyük kart, çok → küçük kart)
@@ -12051,7 +12051,7 @@ function VitrinModu({ kod, onizleme }) {
 
           {/* YENİ MODELLER ŞERİDİ — kayan fotoğraf rulosu; üzerine gelince durur/büyür, tıklayınca model kartı açılır */}
           {(() => {
-            const yeniler = modeller.filter(m => m.foto && yeniMi(m));
+            const yeniler = modeller.filter(m => m.foto && yeniMi(m) && !m.setParcasi);
             if (yeniler.length < 3) return null;
             // koleksiyonlar arası dağıt (round-robin) — tek koleksiyon şeridi doldurmasın
             const gruplar = {}; yeniler.sort((a,b)=>(b.t||0)-(a.t||0)).forEach(m => { (gruplar[m.ki] = gruplar[m.ki] || []).push(m); });
