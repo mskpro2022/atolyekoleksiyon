@@ -1,7 +1,8 @@
 import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, yedekGetir, bugunYedekVarMi, tabloModelleriSenkron, tabloModelleriToplu, tabloModelSil, tabloSiparisleriSenkron, tabloSiparisleriToplu, tabloSiparisSil, tabloMusterileriYaz, akilliModelOku, akilliSiparisOku, akilliMusteriOku, islemKaydet, islemGecmisiGetir, realtimeBaslat, tabloKoleksiyonlariYaz, tabloKasaYaz, akilliKoleksiyonOku, akilliKasaOku, tabloKoleksiyonlariOku, tabloKasaOku, saglikDenetimi, ekranSunucuFarki, toptanciKaydet, toptancilariGetir, toptanciSil, vitrinGecmisiGetir, vitrinEnCokBakilan, vitrinOzetGetir, vitrinAnaliz, vitrinGetirGuvenli, siparisOlusturGuvenli, siparislerimGetirGuvenli, siparisIptalGuvenli, siparisGuncelleGuvenli, siparisMusteriGizleGuvenli, vitrinAktiviteKaydetGuvenli, vitrinSupheliCihazlar, vitrinCevrimiciMusteriler, radarTrendleriOku, radarKaynaklariOku, radarKanitlariOku, radarTumKanitlariOku, radarTrendGuncelle, radarTrendSil, radarManuelKanitEkle } from "./supabase.js";
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
+import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "2 Ara 21:30"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "2 Ara 21:40"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -15224,6 +15225,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
   const [kartGeri, setKartGeri] = useState({});
   const [kartDurum, setKartDurum] = useState({});
   const [kartMenu, setKartMenu] = useState(null);   // model kartı ⋯ menüsü
+  const [kartMenuPos, setKartMenuPos] = useState(null); // ⋯ menüsünün ekrandaki yeri (kart dışına, gövdeye açılır — kart kenarı kesmesin)
   const [kartTablo, setKartTablo] = useState(null); // model kartı: kâr / ayar tablosu katmanı (kart boyutu değişmez)
   const [kartKoru, setKartKoru] = useState({});
   const [kartKoruModal, setKartKoruModal] = useState(null);
@@ -16558,10 +16560,10 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                             {versiyon && <span title="Versiyon" style={{ fontSize:8.5, fontWeight:700, color:"#5b9bd5", border:"1px solid rgba(91,155,213,0.45)", borderRadius:4, padding:"0 4px", lineHeight:"13px", flexShrink:0 }}>V</span>}
                             <span style={{ marginLeft:"auto", display:"flex", alignItems:"center", gap:4, flexShrink:0 }}>
                               <span style={{ position:"relative" }} onClick={e=>e.stopPropagation()}>
-                                <button onClick={()=>setKartMenu(kartMenu===m.id?null:m.id)} title="İşlemler" style={{ width:22, height:22, borderRadius:"50%", background:"transparent", border:"1px solid "+(psTemaAcik(T)?"#d4d4d9":T.border), color:T.sub, fontSize:11, fontWeight:800, cursor:"pointer", lineHeight:1, display:"flex", alignItems:"center", justifyContent:"center", padding:0 }}>⋯</button>
-                                {kartMenu===m.id && <>
-                                  <div onClick={()=>setKartMenu(null)} style={{ position:"fixed", inset:0, zIndex:40 }}/>
-                                  <div style={{ position:"absolute", right:0, bottom:"calc(100% + 6px)", zIndex:41, minWidth:180, background:T.bg2, border:"1px solid "+T.border, borderRadius:10, padding:4, boxShadow:"0 8px 24px rgba(0,0,0,0.35)" }}>
+                                <button onClick={e=>{ if (kartMenu===m.id) { setKartMenu(null); return; } const r = e.currentTarget.getBoundingClientRect(); const vh = window.innerHeight, vw = window.innerWidth; const asagi = vh - r.bottom, yukari = r.top; const asagiAc = asagi >= 360 || asagi >= yukari; setKartMenuPos({ sag: Math.max(8, vw - r.right), ...(asagiAc ? { ust: r.bottom + 6, maxH: asagi - 14 } : { alt: vh - r.top + 6, maxH: yukari - 14 }) }); setKartMenu(m.id); }} title="İşlemler" style={{ width:22, height:22, borderRadius:"50%", background:"transparent", border:"1px solid "+(psTemaAcik(T)?"#d4d4d9":T.border), color:T.sub, fontSize:11, fontWeight:800, cursor:"pointer", lineHeight:1, display:"flex", alignItems:"center", justifyContent:"center", padding:0 }}>⋯</button>
+                                {kartMenu===m.id && kartMenuPos && createPortal(<>
+                                  <div onClick={()=>setKartMenu(null)} style={{ position:"fixed", inset:0, zIndex:900 }}/>
+                                  <div onClick={e=>e.stopPropagation()} style={{ position:"fixed", right:kartMenuPos.sag, ...(kartMenuPos.ust != null ? { top:kartMenuPos.ust } : { bottom:kartMenuPos.alt }), maxHeight:Math.max(160, kartMenuPos.maxH), overflowY:"auto", zIndex:901, minWidth:200, background:T.bg2, border:"1px solid "+T.border, borderRadius:10, padding:4, boxShadow:"0 8px 24px rgba(0,0,0,0.35)" }}>
                                     {it(secili ? "✓ Seçimi kaldır" : "Seç", ()=>setSeciliModeller(prev=>{ const s2=new Set(prev); s2.has(m.id)?s2.delete(m.id):s2.add(m.id); return s2; }))}
                                     {it("Kopyala", ()=>setKopyalaModal({ model:m, hedefKolId:"" }))}
                                     {it("Taşı / yeni kod…", ()=>setTasiModal({ idler: secili && seciliModeller.size>1 ? [...seciliModeller] : [m.id], hedefKi:"", kokYeni:{} }))}
@@ -16580,7 +16582,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                                     <div style={{ height:1, background:T.border, margin:"4px 6px" }}/>
                                     {it("Sil…", ()=>setDelOnay({ type:"mod", id:m.id }), "#e85a4f")}
                                   </div>
-                                </>}
+                                </>, document.body)}
                               </span>
                             </span>
                           </div>
