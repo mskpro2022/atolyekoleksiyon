@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "2 Ara 22:10"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "2 Ara 23:05"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -594,6 +594,33 @@ function kolAdGoster(ad) {
   const a = String(ad || ""); if (!a || a !== a.toLocaleUpperCase("tr-TR") || !/[A-Za-zÇĞİÖŞÜçğıöşü]/.test(a)) return a;
   return a.toLowerCase().replace(/(^|[\s/(\-&])(\S)/g, (m, o, h) => o + h.toLocaleUpperCase("tr-TR"));
 }
+// ── BİLEKLİK ORTALAMA: fotoğrafta ürünün (arka plandan farklı piksellerin) merkezini bulur → kartta tam ortaya alınır ──
+const _bkMerkez = new Map(); const _bkDinle = new Set();
+function bilekMerkez(url) {
+  if (!url) return null;
+  if (_bkMerkez.has(url)) return _bkMerkez.get(url);
+  try { const c = JSON.parse(localStorage.getItem("bkm3:" + url) || "null"); if (c) { _bkMerkez.set(url, c); return c; } } catch {}
+  _bkMerkez.set(url, null);
+  const im = new Image(); im.crossOrigin = "anonymous";
+  im.onload = () => {
+    try {
+      const W = 240, H = Math.max(1, Math.round(W * im.naturalHeight / im.naturalWidth));
+      const cv = document.createElement("canvas"); cv.width = W; cv.height = H; const cx = cv.getContext("2d"); cx.drawImage(im, 0, 0, W, H);
+      const d = cx.getImageData(0, 0, W, H).data; const px = (x, y) => { const i = (y * W + x) * 4; return [d[i], d[i+1], d[i+2]]; };
+      const kose = [px(2,2), px(W-3,2), px(2,H-3), px(W-3,H-3)]; const bg = [0,1,2].map(k => kose.reduce((a,c)=>a+c[k],0)/4);
+      const farkli = (x, y) => { const p = px(x, y); const sat = Math.max(...p) - Math.min(...p); return Math.abs(p[0]-bg[0]) + Math.abs(p[1]-bg[1]) + Math.abs(p[2]-bg[2]) > 70 || sat > 45; };
+      let x0 = W, x1 = -1, y0 = H, y1 = -1;
+      // ürün satırı = satırın en az %15'i farklı (yazı / rozet / tek tük leke sayılmaz; bileklik satırı boydan boya uzanır)
+      for (let y = 0; y < H; y++) { let n = 0, a = W, b = -1; for (let x = 0; x < W; x++) if (farkli(x, y)) { n++; if (x < a) a = x; if (x > b) b = x; } if (n > W * 0.15) { if (y < y0) y0 = y; if (y > y1) y1 = y; if (a < x0) x0 = a; if (b > x1) x1 = b; } }
+      const c = (x1 > x0 && y1 > y0) ? { x: (x0 + x1) / 2 / W, y: (y0 + y1) / 2 / H, h: Math.max(0.02, (y1 - y0 + 1) / H), a: W / H } : { x: 0.5, y: 0.5 };
+      _bkMerkez.set(url, c); try { localStorage.setItem("bkm3:" + url, JSON.stringify(c)); } catch {}
+    } catch { _bkMerkez.set(url, { x: 0.5, y: 0.5 }); }
+    _bkDinle.forEach(f => { try { f(); } catch {} });
+  };
+  im.onerror = () => { _bkMerkez.set(url, { x: 0.5, y: 0.5 }); };
+  im.src = url;
+  return null;
+}
 // ── SETİ VAR: model, "set koleksiyonu" işaretli bir koleksiyonda aynı kodla da duruyorsa o setin parçası sayılır ──
 // Set üyeleri (doğrudan bağlantı): aynı setId'li modeller, aynı kodun kopyaları tek sayılır
 function setUyeleri(setId, modeller) {
@@ -658,7 +685,7 @@ function canvasCikti(c, kalite) {
   return c.toDataURL("image/jpeg", kalite);
 }
 
-function resizeImg(file, maxPx = 2000) {
+function resizeImg(file, maxPx = 2000, kalite = 0.94) {
   return new Promise(resolve => {
     const rd = new FileReader();
     rd.onload = e => {
@@ -673,7 +700,7 @@ function resizeImg(file, maxPx = 2000) {
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = "high";
         ctx.drawImage(img, 0, 0, w, h);
-        resolve(canvasCikti(c, 0.94));
+        resolve(canvasCikti(c, kalite));
       };
       img.src = e.target.result;
     };
@@ -704,15 +731,15 @@ function cropFromDataURL(src, kirp) {
       const sw = Math.max(1, Math.round(kirp.w * img.naturalWidth));
       const sh = Math.max(1, Math.round(kirp.h * img.naturalHeight));
       let w = sw, h = sh;
-      if (w > 3000) { h = Math.round(h * 3000 / w); w = 3000; } // kırpma çözünürlüğü düşürmesin (bileklik/kolye 3000 px yüklenir; diğerleri zaten ≤2000)
-      if (h > 3000) { w = Math.round(w * 3000 / h); h = 3000; }
+      if (w > 4000) { h = Math.round(h * 4000 / w); w = 4000; } // kırpma çözünürlüğü düşürmesin (bileklik/kolye 4000 px yüklenir; diğerleri zaten ≤2000)
+      if (h > 4000) { w = Math.round(w * 4000 / h); h = 4000; }
       const c = document.createElement("canvas");
       c.width = w; c.height = h;
       const ctx = c.getContext("2d");
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
       ctx.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
-      resolve(canvasCikti(c, 0.94));
+      resolve(canvasCikti(c, Math.max(w, h) > 2000 ? 0.98 : 0.94)); // büyük (bileklik/kolye) kırpımda en üst kalite
     };
     img.onerror = reject;
     img.src = src;
@@ -915,7 +942,7 @@ async function fotoCevir(src) {
   const img = await resimYukle(src);
   const c = document.createElement("canvas"); c.width = img.naturalWidth; c.height = img.naturalHeight;
   const cx = c.getContext("2d"); cx.translate(c.width, 0); cx.scale(-1, 1); cx.drawImage(img, 0, 0);
-  return c.toDataURL("image/jpeg", 0.95);
+  return c.toDataURL("image/jpeg", 0.98);
 }
 
 // 🖌 İşaretle — AI'ın silmemesi gereken bölgeleri (beyaz/inci taşlar) fırçayla boya
@@ -11207,6 +11234,8 @@ function VitrinModu({ kod, onizleme }) {
   const [siralama, setSiralama] = useState("kodTers"); // kodTers (varsayılan: en yüksek kod üstte) | kod | yeni | gramArtan | gramAzalan
   const [vitrinMusteri, setVitrinMusteri] = useState(null); // { ad, kod, onek } — aktivite takibi için
   // Vitrin sütun sayısı (büyüt/küçült) — erken return'lerden ÖNCE (React Hook kuralı)
+  const [, setBkTik] = useState(0);
+  useEffect(() => { const f = () => setBkTik(t => t + 1); _bkDinle.add(f); return () => { _bkDinle.delete(f); }; }, []);
   const [vitrinSutun, setVitrinSutun] = useState(() => {
     try { const k = Number(localStorage.getItem("vitrin_sutun")); if (k >= 1 && k <= 6) return k; } catch {}
     return (typeof window !== "undefined" && window.innerWidth <= 640) ? 4 : 5;
@@ -11796,7 +11825,7 @@ function VitrinModu({ kod, onizleme }) {
   };
 
   // Model ızgarası stili — sütun sayısı sağ alttaki büyüt/küçült kontrolüyle değişir
-  const modelGridStil = { display:"grid", gridTemplateColumns:`repeat(${vitrinSutun*3},1fr)`, gap: vitrinSutun >= 5 ? 6 : vitrinSutun === 4 ? 8 : vitrinSutun === 3 ? 10 : 14 };
+  const modelGridStil = { display:"grid", gridTemplateColumns:`repeat(${vitrinSutun*6},1fr)`, gap: vitrinSutun >= 5 ? 6 : vitrinSutun === 4 ? 8 : vitrinSutun === 3 ? 10 : 14 };
   // Tek model kartı — hem koleksiyon içi hem "Tüm Koleksiyonlar" görünümünde kullanılır
   const vKart = (m) => {
     const sec = secili.has(m.id);
@@ -11812,13 +11841,22 @@ function VitrinModu({ kod, onizleme }) {
     const bilMi = m.kategori === "bileklik" || m.kategori === "kolye"; // kolye de bileklik gibi 3'lü geniş kart
     // Izgara 3×sütun ince sütundan oluşur: normal kart 3 ince sütun, bileklik/kolye = sütun sayısı kadar → her satırda tam 3 bileklik
     const genis = bilMi && vitrinSutun >= 3;
+    // Bileklik: kart HER ZAMAN aynı yatay oranda; + / − yalnız satırdaki bileklik sayısını değiştirir (5-6 sütun: 3 · 3-4 sütun: 2 · 1-2 sütun: 1)
+    const bilek = m.kategori === "bileklik";
+    const bilekSatir = vitrinSutun >= 5 ? 3 : vitrinSutun >= 3 ? 2 : 1;
+    const bilekGenis = bilek; // fotoğraf tam kaplar (boşluk kırpılır)
     return (
-    <div key={m.id} className="vm-card" style={{ gridColumn: "span "+(genis ? vitrinSutun : 3) }}>
+    <div key={m.id} className="vm-card" style={{ gridColumn: "span "+(bilek ? (vitrinSutun*6)/bilekSatir : genis ? vitrinSutun*2 : 6) }}>
       <div onClick={()=>{ setDetayModel(m); if(vitrinMusteri && !onizleme) vitrinAktiviteKaydetGuvenli(vitrinMusteri.kod, vitrinMusteri.onek, "model", kolAdi, m.kod, m.ad); }}
-        onMouseMove={genis ? (e => { const img = e.currentTarget.querySelector("img.vm-ph-z"); if (!img) return; const r = e.currentTarget.getBoundingClientRect(); img.style.transformOrigin = ((e.clientX - r.left) / r.width * 100).toFixed(1) + "% " + ((e.clientY - r.top) / r.height * 100).toFixed(1) + "%"; }) : undefined}
-        style={{ aspectRatio: genis ? String((m.kategori==="bileklik" ? 13 : 5)*vitrinSutun)+"/12" : "5/4", background: genis ? "#f3f3f3" : "#ededed", borderRadius: kucuk?9:12, position:"relative", overflow:"hidden", boxShadow: sec?"0 0 0 1px rgba(0,0,0,0.4), 0 0 0 3px var(--vurgu), 0 0 0 5px rgba(var(--vurgu-rgb),0.35)":"none" }}>
-        {m.foto
-          ? <img className={"vm-ph" + (genis ? " vm-ph-z" : "")} src={m.foto} alt="" style={{ ...(genis ? { width:"100%", height:"100%" } : { position:"absolute", top:"8.5%", left:"8.5%", width:"83%", height:"83%", ...FOTO_KENAR_SOLUK }), objectFit:"cover", objectPosition: (genis && m.kategori==="kolye") ? "50% 85%" : "center center", display:"block", ...((genis && m.kategori==="kolye") ? { width:"72%", margin:"0 auto", ...FOTO_KENAR_SOLUK } : {}) }}/>
+        onMouseMove={(genis || bilekGenis) ? (e => { const img = e.currentTarget.querySelector("img.vm-ph-z"); if (!img) return; const r = bilek ? img.getBoundingClientRect() : e.currentTarget.getBoundingClientRect(); img.style.transformOrigin = ((e.clientX - r.left) / r.width * 100).toFixed(1) + "% " + ((e.clientY - r.top) / r.height * 100).toFixed(1) + "%"; }) : undefined}
+        style={{ ...(bilek ? { height: "var(--bk-h)" } : { aspectRatio: genis ? String(5*vitrinSutun)+"/12" : "5/4" }), aspectRatio: bilek ? "auto" : genis ? String(5*vitrinSutun)+"/12" : "5/4", background: genis ? "#f3f3f3" : "#ededed", borderRadius: kucuk?9:12, position:"relative", overflow:"hidden", boxShadow: sec?"0 0 0 1px rgba(0,0,0,0.4), 0 0 0 3px var(--vurgu), 0 0 0 5px rgba(var(--vurgu-rgb),0.35)":"none" }}>
+        {m.foto && bilek ? (() => { const c = bilekMerkez(m.foto) || { x: 0.5, y: 0.5 }; return (
+            <div style={{ position:"absolute", left:"50%", top:"50%", width: (c.h && c.a) ? "min(100%, calc(var(--bk-h) * " + (0.85 * c.a / c.h).toFixed(2) + "))" : "100%", transform:"translate(" + (-c.x * 100).toFixed(1) + "%," + (-c.y * 100).toFixed(1) + "%)", pointerEvents:"none" }}>
+              <img className="vm-ph vm-ph-z" src={m.foto} alt="" style={{ width:"100%", height:"auto", display:"block" }}/>
+            </div>
+          ); })()
+          : m.foto
+          ? <img className={"vm-ph" + ((genis || bilekGenis) ? " vm-ph-z" : "")} src={m.foto} alt="" style={{ ...((genis || bilekGenis) ? { width:"100%", height:"100%" } : { position:"absolute", top:"8.5%", left:"8.5%", width:"83%", height:"83%", ...FOTO_KENAR_SOLUK }), objectFit:"cover", objectPosition: (genis && m.kategori==="kolye") ? "50% 85%" : "center center", display:"block", ...((genis && m.kategori==="kolye") ? { width:"72%", margin:"0 auto", ...FOTO_KENAR_SOLUK } : {}) }}/>
           : <div style={{ width:"100%", height:"100%", display:"flex", alignItems:"center", justifyContent:"center", color:"#d2d2d7", fontSize:26 }}>◇</div>}
         {yeni && !cokKucuk && <span className="vm-yeni-badge" style={{ position:"absolute", top: kucuk?6:10, left: kucuk?6:10, background:"var(--vurgu)", color:"#1d1d1f", fontSize: kucuk?9:12, padding: kucuk?"3px 8px":"5px 13px", borderRadius:980, fontWeight:700, letterSpacing:"0.05em", boxShadow:"0 2px 10px rgba(0,0,0,0.35)" }}>{ce("yeni")}</span>}
         {yeni && cokKucuk && <span style={{ position:"absolute", top:5, left:5, width:8, height:8, borderRadius:"50%", background:"var(--vurgu)", boxShadow:"0 1px 4px rgba(0,0,0,0.4)" }}/>}
@@ -11861,7 +11899,7 @@ function VitrinModu({ kod, onizleme }) {
 
   return (
     <div style={{ minHeight:"100vh", background:"var(--vb)", color:"var(--vt1)", fontFamily:"-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', sans-serif", WebkitFontSmoothing:"antialiased", "--vb":vRenkler.vb, "--vt1":vRenkler.vt1, "--vt2":vRenkler.vt2, "--vt3":vRenkler.vt3, "--vcard":vRenkler.vcard, "--voverlay-rgb":vRenkler.voverlay, "--vfloatbg":vRenkler.vfloat }}>
-      <style>{"*{box-sizing:border-box}html,body,#root{margin:0!important;padding:0!important;width:100%!important;max-width:100%!important;min-height:100vh;background:var(--vb)!important;text-align:left}body{overflow-x:hidden}.vm-card{cursor:pointer}.vm-ph{transition:transform .5s cubic-bezier(.2,.8,.2,1)}.vm-card:hover .vm-ph{transform:scale(1.04)}.vm-ph-z{transition:transform .25s cubic-bezier(.25,.46,.45,.94)}@media (hover:hover){.vm-card:hover img.vm-ph-z{transform:scale(2)}}.vm-pill{transition:all .2s ease}.vm-sel{transition:opacity .18s ease}.vm-card:hover .vm-sel{opacity:1}.vm-hscroll{overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}.vm-hscroll::-webkit-scrollbar{display:none}.vm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:16px}.vm-kart-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}.vm-kod{font-size:12px;color:var(--vt3);font-weight:600;letter-spacing:.02em}.vm-gram{font-size:15px;color:var(--vt1);font-weight:600}@media (max-width:640px){.vm-grid{grid-template-columns:repeat(4,1fr);gap:7px}.vm-kart-grid{grid-template-columns:repeat(3,1fr);gap:9px}.vm-pad{padding-left:14px!important;padding-right:14px!important}.vm-kod{font-size:11px}.vm-gram{font-size:13px}.vm-meta{flex-direction:column;align-items:flex-start!important;gap:1px}.vm-baslik{font-size:20px!important}.vm-aciklama{font-size:12px!important}.vm-filtre{gap:7px!important;padding-top:8px!important;padding-bottom:10px!important}.vm-yeni-badge{font-size:8px!important;padding:2px 7px!important;top:5px!important;left:5px!important}.vm-sel-btn{width:19px!important;height:19px!important;font-size:9px!important;top:5px!important;right:5px!important}}@keyframes vmpulse{0%,100%{box-shadow:0 3px 12px rgba(0,0,0,0.4),0 0 0 0 rgba(var(--voverlay-rgb),0.25)}50%{box-shadow:0 3px 12px rgba(0,0,0,0.4),0 0 0 6px rgba(255,255,255,0)}}"}</style>
+      <style>{"*{box-sizing:border-box}html,body,#root{margin:0!important;padding:0!important;width:100%!important;max-width:100%!important;min-height:100vh;background:var(--vb)!important;text-align:left}body{overflow-x:hidden}.vm-card{cursor:pointer}.vm-ph{transition:transform .5s cubic-bezier(.2,.8,.2,1)}.vm-card:hover .vm-ph{transform:scale(1.04)}:root{--bk-h:75px}@media(max-width:640px){:root{--bk-h:56px}}.vm-ph-z{transition:transform .25s cubic-bezier(.25,.46,.45,.94)}@media (hover:hover){.vm-card:hover img.vm-ph-z{transform:scale(2)}}.vm-pill{transition:all .2s ease}.vm-sel{transition:opacity .18s ease}.vm-card:hover .vm-sel{opacity:1}.vm-hscroll{overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}.vm-hscroll::-webkit-scrollbar{display:none}.vm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:16px}.vm-kart-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}.vm-kod{font-size:12px;color:var(--vt3);font-weight:600;letter-spacing:.02em}.vm-gram{font-size:15px;color:var(--vt1);font-weight:600}@media (max-width:640px){.vm-grid{grid-template-columns:repeat(4,1fr);gap:7px}.vm-kart-grid{grid-template-columns:repeat(3,1fr);gap:9px}.vm-pad{padding-left:14px!important;padding-right:14px!important}.vm-kod{font-size:11px}.vm-gram{font-size:13px}.vm-meta{flex-direction:column;align-items:flex-start!important;gap:1px}.vm-baslik{font-size:20px!important}.vm-aciklama{font-size:12px!important}.vm-filtre{gap:7px!important;padding-top:8px!important;padding-bottom:10px!important}.vm-yeni-badge{font-size:8px!important;padding:2px 7px!important;top:5px!important;left:5px!important}.vm-sel-btn{width:19px!important;height:19px!important;font-size:9px!important;top:5px!important;right:5px!important}}@keyframes vmpulse{0%,100%{box-shadow:0 3px 12px rgba(0,0,0,0.4),0 0 0 0 rgba(var(--voverlay-rgb),0.25)}50%{box-shadow:0 3px 12px rgba(0,0,0,0.4),0 0 0 6px rgba(255,255,255,0)}}"}</style>
 
       {/* ÖNİZLEME BANDI — sahibi kendi bakıyor, kayıt tutulmuyor */}
       {onizleme && (
@@ -15217,7 +15255,8 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     const f = e.target.files && e.target.files[0];
     e.target.value = ""; // SIFIRLA — aynı/yeni dosya tekrar seçilebilsin (yoksa onChange tetiklenmez)
     if (!f) return;
-    const yeniFoto = await resizeImg(f, (fKategori === "bileklik" || fKategori === "kolye") ? 3000 : 2000); // bileklik/kolye: geniş kartta tam ekran net görünsün diye 3000 px; direkt yüklenir — kırpmak istersen "✂️ Kırp" butonuyla sonradan aç
+    const genisUrun = fKategori === "bileklik" || fKategori === "kolye";
+    const yeniFoto = await resizeImg(f, genisUrun ? 4000 : 2000, genisUrun ? 0.98 : 0.94); // bileklik/kolye: en üst kalite (4000 px, JPEG %98) — geniş kartta ve zoom'da net // bileklik/kolye: geniş kartta tam ekran net görünsün diye 3000 px; direkt yüklenir — kırpmak istersen "✂️ Kırp" butonuyla sonradan aç
     if (_sonYuklemeSaydam) _temizFotolar.add(yeniFoto); // şeffaf PNG → temiz foto (yeşil nokta)
     _fotoGecmis = []; _koruMaske = null; setFGeriVar(0);
     setFFoto(yeniFoto);
