@@ -1,7 +1,7 @@
 import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, yedekGetir, bugunYedekVarMi, tabloModelleriSenkron, tabloModelleriToplu, tabloModelSil, tabloSiparisleriSenkron, tabloSiparisleriToplu, tabloSiparisSil, tabloMusterileriYaz, akilliModelOku, akilliSiparisOku, akilliMusteriOku, islemKaydet, islemGecmisiGetir, realtimeBaslat, tabloKoleksiyonlariYaz, tabloKasaYaz, akilliKoleksiyonOku, akilliKasaOku, tabloKoleksiyonlariOku, tabloKasaOku, saglikDenetimi, ekranSunucuFarki, toptanciKaydet, toptancilariGetir, toptanciSil, vitrinGecmisiGetir, vitrinEnCokBakilan, vitrinOzetGetir, vitrinAnaliz, vitrinGetirGuvenli, siparisOlusturGuvenli, siparislerimGetirGuvenli, siparisIptalGuvenli, siparisGuncelleGuvenli, siparisMusteriGizleGuvenli, vitrinAktiviteKaydetGuvenli, vitrinSupheliCihazlar, vitrinCevrimiciMusteriler, radarTrendleriOku, radarKaynaklariOku, radarKanitlariOku, radarTumKanitlariOku, radarTrendGuncelle, radarTrendSil, radarManuelKanitEkle } from "./supabase.js";
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 
-const SURUM_TARIH = "2 Ara 13:10"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "2 Ara 13:50"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -15279,7 +15279,15 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
   const addEtiket  = () => { const e = fYeniEtiket.trim().toLowerCase(); if (!e || fEtiketler.includes(e)) return; setFEtiketler([...fEtiketler, e]); setFYeniEtiket(""); };
 
   const tumEtiketler = useMemo(() => { const s = new Set(); modeller.forEach(m => (m.etiketler||[]).forEach(e => s.add(e))); return [...s].sort(); }, [modeller]);
-  const aktMod = useMemo(() => aktifKol ? modeller.filter(m => m.ki === aktifKol.id) : modeller, [modeller, aktifKol]);
+  // Alt koleksiyonlu koleksiyon: modeller doğrudan açılır; altKolF = "" (tümü: ana + alt koleksiyonlar) | "ana" | alt koleksiyon id
+  const [altKolF, setAltKolF] = useState("");
+  const aktMod = useMemo(() => {
+    if (!aktifKol) return modeller;
+    const altlar = kollar.filter(k => k.ust === aktifKol.id);
+    if (!altlar.length) return modeller.filter(m => m.ki === aktifKol.id);
+    const idler = altKolF === "ana" ? new Set([aktifKol.id]) : (altKolF && altlar.some(k => k.id === altKolF)) ? new Set([altKolF]) : new Set([aktifKol.id, ...altlar.map(k => k.id)]);
+    return modeller.filter(m => idler.has(m.ki));
+  }, [modeller, aktifKol, kollar, altKolF]);
   const gorunen = useMemo(() => {
     let r = aktMod;
     if (filtre !== "all") r = r.filter(m => (m.durum||"baslanmadi") === filtre);
@@ -16065,7 +16073,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                 const kYazi = kA ? "#16181c" : "#f4efe4", kAlt = kA ? "#5c616b" : "#cfc8b8";
                 const kRozet = kA ? { background:"rgba(255,255,255,0.88)", color:"#16181c", boxShadow:"0 1px 4px rgba(0,0,0,0.14)" } : { background:"rgba(15,15,16,0.72)", color:"#fff", backdropFilter:"blur(6px)" };
                 return (
-                  <div key={kol.id} onClick={() => { if (altlar.length > 0) { setAcikUstKol(kol.id); return; } setAktifKol(kol); setSayfa("modeller"); setFiltre("all"); setEtiketF(""); setArama(""); setSirala("kod_yeni"); }}
+                  <div key={kol.id} onClick={() => { setAltKolF(""); setAktifKol(kol); setSayfa("modeller"); setFiltre("all"); setEtiketF(""); setArama(""); setSirala("kod_yeni"); }}
                     style={{ position:"relative", background:kA?"#ececee":"#1f1f22", border:"1px solid "+(kA?"#e0e0e3":"#2a2a2e"), borderRadius:16, boxShadow:kA?"0 6px 18px rgba(0,0,0,0.08)":"0 6px 18px rgba(0,0,0,0.4)", cursor:"pointer", transition:"all .3s ease", animation:"cardin .4s ease "+(i*.05)+"s both" }}
                     onMouseOver={e => { e.currentTarget.style.transform="translateY(-3px)"; }}
                     onMouseOut={e  => { e.currentTarget.style.transform="none"; }}>
@@ -16131,7 +16139,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
           <div ref={katalogGridRef} style={{ animation:"fadein .3s" }}>
             <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:10, flexWrap:"wrap", gap:6 }}>
               <div style={{ display:"flex", alignItems:"center", gap:6 }}>
-                {aktifKol && <button onClick={() => { setSayfa("koleksiyonlar"); setAktifKol(null); }} style={{ ...GH, padding:"4px 7px", fontSize:10 }}>{"<"}</button>}
+                {aktifKol && <button onClick={() => { setSayfa("koleksiyonlar"); setAktifKol(null); setAcikUstKol(null); setAltKolF(""); }} style={{ ...GH, padding:"4px 7px", fontSize:10 }}>{"<"}</button>}
                 <h2 style={{ margin:0, fontSize:14, fontWeight:700, color:"var(--goldtext)" }}>{aktifKol ? aktifKol.ad : "Tum Modeller"} <span style={{ fontSize:10, color:"#7a6f5a" }}>({gorunen.length})</span></h2>
                 {katalogZoom !== 220 && (
                   <button onClick={()=>{ setKatalogZoom(340); try{localStorage.setItem("atolye_katalog_zoom_v2","340");}catch(e){} }} title="Ctrl+scroll ile büyüt/küçült" style={{ background:"rgba(var(--vurgu-rgb),0.08)", border:"1px solid rgba(var(--vurgu-rgb),0.15)", borderRadius:6, padding:"3px 8px", color:"#8a7d64", fontSize:8, fontWeight:700, cursor:"pointer" }}>🔍 {Math.round(katalogZoom)}px ↺</button>
@@ -16148,10 +16156,46 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                     <button onClick={()=>setSeciliModeller(new Set())} style={{ ...GH, fontSize:9, padding:"5px 9px" }}>İptal</button>
                   </>
                 )}
-                <button onClick={() => { rmf(); setFKolId(aktifKol?aktifKol.id:""); setEditM(null); setShowMM(true); }} style={{ ...BG, padding:"7px 14px", fontSize:11 }}>+ Model</button>
+                <button onClick={() => { rmf(); setFKolId(aktifKol ? ((altKolF && altKolF!=="ana" && kollar.some(k=>k.id===altKolF && k.ust===aktifKol.id)) ? altKolF : aktifKol.id) : ""); setEditM(null); setShowMM(true); }} style={{ ...BG, padding:"7px 14px", fontSize:11 }}>+ Model</button>
                 <button onClick={() => setEkModal(true)} style={{ ...GH, padding:"7px 12px", fontSize:11 }}>Ek parçalar</button>
               </div>
             </div>
+            {aktifKol && kollar.some(k => k.ust === aktifKol.id) && (() => {
+              const altlar = kollar.filter(k => k.ust === aktifKol.id);
+              const say = id => modeller.filter(m => m.ki === id).length;
+              const anaN = say(aktifKol.id), tumN = anaN + altlar.reduce((a,k)=>a+say(k.id),0);
+              const sek = (id, l, n, extra) => {
+                const on = altKolF === id;
+                return (
+                  <span key={id||"tum"} style={{ display:"inline-flex", alignItems:"center", border:"1px solid "+(on?T.text:T.border), background:on?T.text:"transparent", borderRadius:20, overflow:"visible", position:"relative" }}>
+                    <button onClick={() => setAltKolF(id)} style={{ background:"transparent", border:"none", padding:"5px 12px", color:on?(T.bg2||"#fff"):T.sub, fontSize:12, fontWeight:600, cursor:"pointer", whiteSpace:"nowrap" }}>{l} · {n}</button>
+                    {extra}
+                  </span>
+                );
+              };
+              return (
+                <div style={{ display:"flex", gap:6, flexWrap:"wrap", alignItems:"center", marginBottom:10 }}>
+                  {sek("", "Tümü", tumN)}
+                  {sek("ana", "Ana koleksiyon", anaN)}
+                  {altlar.map(k => sek(k.id, kolAdGoster(k.ad), say(k.id), (
+                    <span style={{ position:"relative" }} onClick={e=>e.stopPropagation()}>
+                      <button onClick={() => setKolMenu(kolMenu===k.id ? null : k.id)} title="İşlemler" style={{ background:"transparent", border:"none", borderLeft:"1px solid "+(altKolF===k.id?"rgba(255,255,255,0.3)":T.border), padding:"5px 9px", color:altKolF===k.id?(T.bg2||"#fff"):T.sub, fontSize:11, fontWeight:800, cursor:"pointer" }}>⋯</button>
+                      {kolMenu===k.id && <>
+                        <div onClick={() => setKolMenu(null)} style={{ position:"fixed", inset:0, zIndex:40 }}/>
+                        <div style={{ position:"absolute", left:0, top:"calc(100% + 6px)", zIndex:41, minWidth:190, background:T.bg2, border:"1px solid "+T.border, borderRadius:10, padding:4, boxShadow:"0 8px 24px rgba(0,0,0,0.3)" }}>
+                          {[["Düzenle", () => openEK(k)],
+                            ["Katalog PDF · 3 sütun", () => { setKatalogKol(k); setKatalogSiraliModeller([]); setKatalogSutun(3); setKatalogAyar("14K"); setKatalogSiralaModal(true); }],
+                            ["Katalog PDF · 4 sütun", () => { setKatalogKol(k); setKatalogSiraliModeller([]); setKatalogSutun(4); setKatalogAyar("14K"); setKatalogSiralaModal(true); }],
+                            ...(yoneticiMi ? [["Alt koleksiyonu sil…", () => setDelOnay({ type:"kol", id:k.id }), "#e85a4f"]] : [])
+                          ].map(([l, f, renk]) => <button key={l} onClick={() => { setKolMenu(null); f(); }} style={{ display:"block", width:"100%", textAlign:"left", background:"none", border:"none", borderRadius:6, padding:"8px 11px", color:renk||T.text, fontSize:12, fontWeight:600, cursor:"pointer" }}>{l}</button>)}
+                        </div>
+                      </>}
+                    </span>
+                  )))}
+                  <button onClick={() => { rkf(); setFkUst(aktifKol.id); setEditK(null); setShowKM(true); }} style={{ background:"transparent", border:"1px dashed "+T.border, borderRadius:20, padding:"5px 12px", color:T.sub, fontSize:12, cursor:"pointer" }}>+ alt koleksiyon</button>
+                </div>
+              );
+            })()}
             <input value={arama} onChange={e=>setArama(e.target.value)} placeholder="Ad, kod veya etiket ara..." style={{ ...IS, marginBottom:8, padding:"6px 10px", fontSize:11 }} />
 
             {/* Kategori filtresi */}
@@ -16424,10 +16468,10 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                     {(() => {
                       const katAd = m.kategori ? (KATEGORILER.find(k=>k.id===m.kategori)||{l:m.kategori}).l : "";
                       const versiyon = !!(m.kod && m.kod.match(/[-_](R|B|Y|V?\d+)$/i));
-                      const fiyat = AKTIF_SIRKET_ONEK !== "bsp2_" && m.iscilikDolar>0 ? (m.iscilikBirim==="milyem" ? fN(m.iscilikDolar,3)+" mly" : fUSD(m.iscilikDolar)+"/gr") : "";
                       const tasN = m.taslar?.length>0 ? m.taslar.reduce((a,t)=>a+(Number(t.adet)||0),0) : (Number(m.tasAdet)||0);
                       const tasAcik = m.tasGram>0 ? (m.taslar?.length>0 ? m.taslar.map(t=>t.sekil+" "+t.boyut+"×"+t.adet).join(" + ")+" = "+fN(m.tasGram,4)+" gr" : (m.tasSekil&&m.tasBoyut&&m.tasAdet ? m.tasSekil+" "+m.tasBoyut+"mm ×"+m.tasAdet+" = "+fN(m.tasGram,4)+" gr" : "Taş: "+fN(m.tasGram,4)+" gr")) : "";
-                      const ekler = [ ...(AKTIF_SIRKET_ONEK !== "bsp2_" ? Object.entries(m.iscilikAyarlar||{}).sort((a,b)=>(parseInt(a[0])||0)-(parseInt(b[0])||0)).map(([ay,v]) => ay+": "+((v.birim==="milyem") ? fN(Number(v.dolar)||0,3)+" mly" : fUSD(Number(v.dolar)||0)+"/gr")) : []), ...(m.etiketler||[]).map(e=>"#"+e) ];
+                      const tasGr = Number(m.tasGram)||0, urGr = Number(m.gram)||0;
+                      const tasYuzde = tasGr>0 && urGr>0 ? tasGr/urGr*100 : 0; // taş gramı ÷ ürün gramı
                       const tabloVar = (Array.isArray(m.setParcalari) && m.setParcalari.length>0) || (AKTIF_SIRKET_ONEK === "bsp2_" ? (Number(m.gram)>0 || m.taslar?.length>0) : !!h);
                       const secili = seciliModeller.has(m.id);
                       const it = (l, f, renk) => <button key={l} onClick={()=>{ setKartMenu(null); f(); }} style={{ display:"block", width:"100%", textAlign:"left", background:"none", border:"none", borderRadius:6, padding:"7px 10px", color:renk||T.text, fontSize:12, fontWeight:600, cursor:"pointer", whiteSpace:"nowrap" }}>{l}</button>;
@@ -16438,7 +16482,6 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                             <span title={m.kod} style={{ fontSize:13.5, fontWeight:700, color:T.text, ...sabit }}>{m.kod || "—"}</span>
                             {versiyon && <span title="Versiyon" style={{ fontSize:8.5, fontWeight:700, color:"#5b9bd5", border:"1px solid rgba(91,155,213,0.45)", borderRadius:4, padding:"0 4px", lineHeight:"13px", flexShrink:0 }}>V</span>}
                             <span style={{ marginLeft:"auto", display:"flex", alignItems:"center", gap:4, flexShrink:0 }}>
-                              {fiyat && <span onClick={e=>{ if (tabloVar) { e.stopPropagation(); setKartTablo(kartTablo===m.id?null:m.id); } }} title={tabloVar ? "Kâr / ayar tablosu" : "Genel işçilik"} style={{ fontSize:11.5, fontWeight:600, color:T.sub, cursor:tabloVar?"pointer":"default", textDecoration:tabloVar?"underline dotted":"none", textUnderlineOffset:3 }}>{fiyat}</span>}
                               <span style={{ position:"relative" }} onClick={e=>e.stopPropagation()}>
                                 <button onClick={()=>setKartMenu(kartMenu===m.id?null:m.id)} title="İşlemler" style={{ width:22, height:22, borderRadius:"50%", background:"transparent", border:"1px solid "+(psTemaAcik(T)?"#d4d4d9":T.border), color:T.sub, fontSize:11, fontWeight:800, cursor:"pointer", lineHeight:1, display:"flex", alignItems:"center", justifyContent:"center", padding:0 }}>⋯</button>
                                 {kartMenu===m.id && <>
@@ -16464,12 +16507,11 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                             </span>
                           </div>
                           <div title={m.ac||""} style={{ fontSize:11.5, lineHeight:"17px", color:m.ac?"var(--goldtext)":T.dim, fontWeight:m.ac?600:400, ...sabit }}>{m.ac || "—"}</div>
-                          <div style={{ display:"flex", alignItems:"center", gap:6, fontSize:11, lineHeight:"16px", color:T.sub, minWidth:0 }}>
-                            <span style={{ ...sabit, minWidth:0 }}>{m.gram>0 && <b style={{ color:T.text, fontWeight:600 }}>{m.gram} gr</b>}{m.refAyar && <>{m.gram>0?" · ":""}{m.refAyar}</>}{tasN>0 && <span title={tasAcik} style={{ color:"#5b9bd5" }}> · {tasN} taş</span>}{!tasN && m.tasGram>0 && <span title={tasAcik} style={{ color:"#5b9bd5" }}> · taşlı</span>}</span>
-                            <span style={{ marginLeft:"auto", flexShrink:0, display:"flex", gap:5, alignItems:"center" }}>
-                              {katAd && <span style={{ color:T.dim }}>{katAd}</span>}
-                              {ekler.length>0 && <span title={ekler.join("\n")} style={{ fontSize:10, fontWeight:700, color:"#e8833a" }}>+{ekler.length}</span>}
-                            </span>
+                          <div title={tasAcik} style={{ display:"flex", alignItems:"center", gap:5, fontSize:11, lineHeight:"16px", color:T.sub, minWidth:0, ...sabit }}>
+                            {urGr>0 ? <b style={{ color:T.text, fontWeight:600 }}>{m.gram} gr</b> : <span style={{ color:T.dim }}>—</span>}
+                            {tasN>0 && <span style={{ color:"#5b9bd5" }}>· {tasN} taş</span>}
+                            {tasGr>0 && <span style={{ color:"#5b9bd5" }}>· {fN(tasGr,3)} gr taş</span>}
+                            {tasYuzde>0 && <span style={{ marginLeft:"auto", flexShrink:0, color:T.text, fontWeight:600 }} title="Taş gramı ÷ ürün gramı">%{fN(tasYuzde,1)} taş</span>}
                           </div>
                         </div>
                       );
