@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "2 Ara 21:55"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "2 Ara 22:10"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -11816,7 +11816,7 @@ function VitrinModu({ kod, onizleme }) {
     <div key={m.id} className="vm-card" style={{ gridColumn: "span "+(genis ? vitrinSutun : 3) }}>
       <div onClick={()=>{ setDetayModel(m); if(vitrinMusteri && !onizleme) vitrinAktiviteKaydetGuvenli(vitrinMusteri.kod, vitrinMusteri.onek, "model", kolAdi, m.kod, m.ad); }}
         onMouseMove={genis ? (e => { const img = e.currentTarget.querySelector("img.vm-ph-z"); if (!img) return; const r = e.currentTarget.getBoundingClientRect(); img.style.transformOrigin = ((e.clientX - r.left) / r.width * 100).toFixed(1) + "% " + ((e.clientY - r.top) / r.height * 100).toFixed(1) + "%"; }) : undefined}
-        style={{ aspectRatio: genis ? String(5*vitrinSutun)+"/12" : "5/4", background: genis ? "#f3f3f3" : "#ededed", borderRadius: kucuk?9:12, position:"relative", overflow:"hidden", boxShadow: sec?"0 0 0 1px rgba(0,0,0,0.4), 0 0 0 3px var(--vurgu), 0 0 0 5px rgba(var(--vurgu-rgb),0.35)":"none" }}>
+        style={{ aspectRatio: genis ? String((m.kategori==="bileklik" ? 13 : 5)*vitrinSutun)+"/12" : "5/4", background: genis ? "#f3f3f3" : "#ededed", borderRadius: kucuk?9:12, position:"relative", overflow:"hidden", boxShadow: sec?"0 0 0 1px rgba(0,0,0,0.4), 0 0 0 3px var(--vurgu), 0 0 0 5px rgba(var(--vurgu-rgb),0.35)":"none" }}>
         {m.foto
           ? <img className={"vm-ph" + (genis ? " vm-ph-z" : "")} src={m.foto} alt="" style={{ ...(genis ? { width:"100%", height:"100%" } : { position:"absolute", top:"8.5%", left:"8.5%", width:"83%", height:"83%", ...FOTO_KENAR_SOLUK }), objectFit:"cover", objectPosition: (genis && m.kategori==="kolye") ? "50% 85%" : "center center", display:"block", ...((genis && m.kategori==="kolye") ? { width:"72%", margin:"0 auto", ...FOTO_KENAR_SOLUK } : {}) }}/>
           : <div style={{ width:"100%", height:"100%", display:"flex", alignItems:"center", justifyContent:"center", color:"#d2d2d7", fontSize:26 }}>◇</div>}
@@ -11825,7 +11825,7 @@ function VitrinModu({ kod, onizleme }) {
         {(bilMi || m.setId) && !aktifKol?.setId && (() => { const st = modelSetiBul(m, kollar, modeller); if (!st) return null; return (
           <span onClick={e => { e.stopPropagation(); kolAc(st.kol); window.scrollTo && window.scrollTo({ top:0, behavior:"smooth" }); }} title={kolAdGoster(st.kol.ad)}
             style={{ position:"absolute", right:8, bottom:8, zIndex:4, display:"flex", alignItems:"center", gap:4, background:"rgba(255,255,255,0.9)", backdropFilter:"blur(6px)", WebkitBackdropFilter:"blur(6px)", borderRadius:11, padding: cokKucuk ? "3px 6px 3px 3px" : "4px 8px 4px 4px", boxShadow:"0 2px 8px rgba(0,0,0,0.1)", cursor:"pointer" }}>
-            {st.digerleri.slice(0, cokKucuk ? 1 : kucuk ? 2 : 3).map(x => <span key={x.id} style={{ width: cokKucuk ? 24 : kucuk ? 30 : 38, height: cokKucuk ? 24 : kucuk ? 30 : 38, borderRadius:7, background:"#f3f3f3 url(\""+x.foto+"\") center/cover no-repeat", flexShrink:0 }}/>)}
+            {st.digerleri.slice(0, cokKucuk ? 1 : kucuk ? 2 : 3).map(x => { const bo = m.kategori==="bileklik" ? (cokKucuk ? 18 : kucuk ? 22 : 28) : (cokKucuk ? 24 : kucuk ? 30 : 38); return <span key={x.id} style={{ width: bo, height: bo, borderRadius:7, background:"#f3f3f3 url(\""+x.foto+"\") center/cover no-repeat", flexShrink:0 }}/>; })}
             <b style={{ fontSize: cokKucuk ? 9.5 : 11, color:"#1d1d1f", marginLeft:3, whiteSpace:"nowrap" }}>Set ›</b>
           </span>
         ); })()}
@@ -16396,15 +16396,8 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                 const genisKart = bilMi && katSut >= 3; // ızgara 3×sütun ince sütun: normal = 3, bileklik/kolye = sütun sayısı → satırda 3 bileklik
                 return (
                   <div key={m.id} style={{ background:psTemaAcik(T)?(ik?"#e6e4dc":"#ececee"):(ik?"rgba(var(--vurgu-rgb),0.07)":"rgba(var(--vurgu-rgb),0.02)"), border:"1px solid", borderColor:ik?"rgba(var(--vurgu-rgb),0.28)":(psTemaAcik(T)?"#e0e0e3":"rgba(var(--vurgu-rgb),0.07)"), borderRadius:11, overflow:"hidden", animation:"cardin .3s ease "+(i*.03)+"s both", gridColumn:"span "+(genisKart ? katSut : 3), display:"flex", flexDirection:"column", position:"relative" }} className="mk-kart">
-                    <div className="model-foto-wrap" style={{ position:"relative", ...(bilMi ? (katSut>=3 ? { aspectRatio: (5*katSut)+"/12" } : { height:264 }) : { aspectRatio:"5/4" }), background: bilMi ? "#f3f3f3" : "#f0f0f0", overflow:"hidden" }}>
+                    <div className="model-foto-wrap" style={{ position:"relative", ...(bilMi ? (katSut>=3 ? { aspectRatio: ((m.kategori==="bileklik" ? 13 : 5)*katSut)+"/12" } : { height: m.kategori==="bileklik" ? 104 : 264 }) : { aspectRatio:"5/4" }), background: bilMi ? "#f3f3f3" : "#f0f0f0", overflow:"hidden" }}>
                       {m.foto ? <img onClick={()=>openEM(m)} src={m.foto} alt="" style={{ ...(bilMi ? { width:"100%", height:"100%" } : { position:"absolute", top:"8.5%", left:"8.5%", width:"83%", height:"83%", ...FOTO_KENAR_SOLUK }), objectFit:"cover", objectPosition: m.kategori==="kolye" ? "50% 85%" : "center center", display:"block", ...(m.kategori==="kolye" ? { width:"72%", margin:"0 auto", ...FOTO_KENAR_SOLUK } : {}), cursor:"pointer" }}/> : <div onClick={()=>openEM(m)} style={{ width:"100%", height:"100%", display:"flex", alignItems:"center", justifyContent:"center", color:"rgba(var(--vurgu-rgb),0.1)", fontSize:24, cursor:"pointer" }}>-</div>}
-                      {(m.setId || m.kategori==="bileklik" || m.kategori==="kolye") && (() => { const st = modelSetiBul(m, kollar, modeller); if (!st) return null; return (
-                        <span onClick={e => { e.stopPropagation(); if (st.kol.sanal) { setSetModal({ modelId:m.id, uyeIdler: st.uyeler.map(x=>x.id), ara:"" }); return; } setAltKolF(""); setAktifKol(st.kol); setSayfa("modeller"); }} title={st.kol.sanal ? st.kol.ad : "Set: " + kolAdGoster(st.kol.ad)}
-                          style={{ position:"absolute", right:7, bottom:7, zIndex:7, display:"flex", alignItems:"center", gap:4, background:"rgba(255,255,255,0.92)", borderRadius:10, padding:"3px 7px 3px 3px", boxShadow:"0 2px 8px rgba(0,0,0,0.12)", cursor:"pointer" }}>
-                          {st.digerleri.map(x => <span key={x.id} style={{ width:30, height:30, borderRadius:6, background:"#f3f3f3 url(\""+x.foto+"\") center/cover no-repeat", flexShrink:0 }}/>)}
-                          <b style={{ fontSize:10.5, color:"#1d1d1f", marginLeft:2 }}>Set ›</b>
-                        </span>
-                      ); })()}
                       {m.fotoTemiz && <div title="Arka planı temiz" style={{ position:"absolute", top:7, left:7, width:11, height:11, borderRadius:"50%", background:"#34c759", border:"2px solid #fff", boxShadow:"0 1px 4px rgba(0,0,0,0.35)", zIndex:5 }}/>}
                       {/* Detay noktaları — KÖŞELERDE, büyük (56px). Sağ üst köşe V butonunun altına kaydırıldı ki çakışmasın. */}
                       {m.foto && Array.isArray(m.detayNoktalari) && m.detayNoktalari.filter(n=>(n.tip!=="foto")||n.foto).slice(0,4).map((n,di) => {
@@ -16558,7 +16551,14 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                             <span title={m.kod} style={{ fontSize:13.5, fontWeight:700, color:T.text, ...sabit }}>{m.kod || "—"}</span>
                             {(m.eskiKodlar||[]).length>0 && <span title={"Eski kod: "+m.eskiKodlar.map(e=>e.kod).join(", ")} style={{ fontSize:10, color:T.dim, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis", minWidth:0 }}>eski {m.eskiKodlar[m.eskiKodlar.length-1].kod}</span>}
                             {versiyon && <span title="Versiyon" style={{ fontSize:8.5, fontWeight:700, color:"#5b9bd5", border:"1px solid rgba(91,155,213,0.45)", borderRadius:4, padding:"0 4px", lineHeight:"13px", flexShrink:0 }}>V</span>}
-                            <span style={{ marginLeft:"auto", display:"flex", alignItems:"center", gap:4, flexShrink:0 }}>
+                            <span style={{ marginLeft:"auto", display:"flex", alignItems:"center", gap:6, flexShrink:0 }}>
+                              {(() => { const st = modelSetiBul(m, kollar, modeller); if (!st) return null; return (
+                                <span onClick={e => { e.stopPropagation(); if (st.kol.sanal) { setSetModal({ modelId:m.id, uyeIdler: st.uyeler.map(x=>x.id), ara:"" }); return; } setAltKolF(""); setAktifKol(st.kol); setSayfa("modeller"); }} title={st.kol.sanal ? st.kol.ad : "Set: " + kolAdGoster(st.kol.ad)}
+                                  style={{ display:"flex", alignItems:"center", gap:3, border:"1px solid "+(psTemaAcik(T)?"#d4d4d9":T.border), borderRadius:7, padding:"1px 6px 1px 1px", cursor:"pointer" }}>
+                                  {st.digerleri.map(x => <span key={x.id} style={{ width:18, height:18, borderRadius:4, background:"#f3f3f3 url(\""+x.foto+"\") center/cover no-repeat", flexShrink:0 }}/>)}
+                                  <b style={{ fontSize:10, color:T.sub, marginLeft:2 }}>Set ›</b>
+                                </span>
+                              ); })()}
                               <span style={{ position:"relative" }} onClick={e=>e.stopPropagation()}>
                                 <button onClick={e=>{ if (kartMenu===m.id) { setKartMenu(null); return; } const r = e.currentTarget.getBoundingClientRect(); const vh = window.innerHeight, vw = window.innerWidth; const asagi = vh - r.bottom, yukari = r.top; const asagiAc = asagi >= 360 || asagi >= yukari; setKartMenuPos({ sag: Math.max(8, vw - r.right), ...(asagiAc ? { ust: r.bottom + 6, maxH: asagi - 14 } : { alt: vh - r.top + 6, maxH: yukari - 14 }) }); setKartMenu(m.id); }} title="İşlemler" style={{ width:22, height:22, borderRadius:"50%", background:"transparent", border:"1px solid "+(psTemaAcik(T)?"#d4d4d9":T.border), color:T.sub, fontSize:11, fontWeight:800, cursor:"pointer", lineHeight:1, display:"flex", alignItems:"center", justifyContent:"center", padding:0 }}>⋯</button>
                                 {kartMenu===m.id && kartMenuPos && createPortal(<>
