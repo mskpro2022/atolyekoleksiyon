@@ -1,7 +1,7 @@
 import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, yedekGetir, bugunYedekVarMi, tabloModelleriSenkron, tabloModelleriToplu, tabloModelSil, tabloSiparisleriSenkron, tabloSiparisleriToplu, tabloSiparisSil, tabloMusterileriYaz, akilliModelOku, akilliSiparisOku, akilliMusteriOku, islemKaydet, islemGecmisiGetir, realtimeBaslat, tabloKoleksiyonlariYaz, tabloKasaYaz, akilliKoleksiyonOku, akilliKasaOku, tabloKoleksiyonlariOku, tabloKasaOku, saglikDenetimi, ekranSunucuFarki, toptanciKaydet, toptancilariGetir, toptanciSil, vitrinGecmisiGetir, vitrinEnCokBakilan, vitrinOzetGetir, vitrinAnaliz, vitrinGetirGuvenli, siparisOlusturGuvenli, siparislerimGetirGuvenli, siparisIptalGuvenli, siparisGuncelleGuvenli, siparisMusteriGizleGuvenli, vitrinAktiviteKaydetGuvenli, vitrinSupheliCihazlar, vitrinCevrimiciMusteriler, radarTrendleriOku, radarKaynaklariOku, radarKanitlariOku, radarTumKanitlariOku, radarTrendGuncelle, radarTrendSil, radarManuelKanitEkle } from "./supabase.js";
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 
-const SURUM_TARIH = "2 Ara 18:35"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "2 Ara 20:55"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -593,6 +593,15 @@ function kolAdGoster(ad) {
   const a = String(ad || ""); if (!a || a !== a.toLocaleUpperCase("tr-TR") || !/[A-Za-zÇĞİÖŞÜçğıöşü]/.test(a)) return a;
   return a.toLowerCase().replace(/(^|[\s/(\-&])(\S)/g, (m, o, h) => o + h.toLocaleUpperCase("tr-TR"));
 }
+// ── SETİ VAR: model, "set koleksiyonu" işaretli bir koleksiyonda aynı kodla da duruyorsa o setin parçası sayılır ──
+function modelSetiBul(m, kollar, modeller) {
+  if (!m || !m.kod || !Array.isArray(kollar)) return null;
+  const kod = String(m.kod).toUpperCase();
+  const setKol = kollar.find(k => k && k.set && k.id !== m.ki && (modeller || []).some(x => x.ki === k.id && String(x.kod || "").toUpperCase() === kod));
+  if (!setKol) return null;
+  const digerleri = (modeller || []).filter(x => x.ki === setKol.id && x.foto && String(x.kod || "").toUpperCase() !== kod).slice(0, 3);
+  return { kol: setKol, digerleri };
+}
 // ── MODEL TAŞI / YENİ KOD: kök kod (versiyon eki hariç) ve sıradaki boş kod ──
 const KOD_EK_RE = /([-_](?:R|B|Y|V?\d+))$/i;
 function kodKok(kod) { const k = String(kod || "").toUpperCase(); const m = k.match(KOD_EK_RE); return m ? k.slice(0, -m[1].length) : k; }
@@ -635,7 +644,7 @@ function canvasCikti(c, kalite) {
   return c.toDataURL("image/jpeg", kalite);
 }
 
-function resizeImg(file) {
+function resizeImg(file, maxPx = 2000) {
   return new Promise(resolve => {
     const rd = new FileReader();
     rd.onload = e => {
@@ -643,8 +652,8 @@ function resizeImg(file) {
       img.onload = () => {
         const c = document.createElement("canvas");
         let w = img.width, h = img.height;
-        if (w > 2000) { h = Math.round(h * 2000 / w); w = 2000; }
-        if (h > 2000) { w = Math.round(w * 2000 / h); h = 2000; }
+        if (w > maxPx) { h = Math.round(h * maxPx / w); w = maxPx; }
+        if (h > maxPx) { w = Math.round(w * maxPx / h); h = maxPx; }
         c.width = w; c.height = h;
         const ctx = c.getContext("2d");
         ctx.imageSmoothingEnabled = true;
@@ -681,8 +690,8 @@ function cropFromDataURL(src, kirp) {
       const sw = Math.max(1, Math.round(kirp.w * img.naturalWidth));
       const sh = Math.max(1, Math.round(kirp.h * img.naturalHeight));
       let w = sw, h = sh;
-      if (w > 2000) { h = Math.round(h * 2000 / w); w = 2000; }
-      if (h > 2000) { w = Math.round(w * 2000 / h); h = 2000; }
+      if (w > 3000) { h = Math.round(h * 3000 / w); w = 3000; } // kırpma çözünürlüğü düşürmesin (bileklik/kolye 3000 px yüklenir; diğerleri zaten ≤2000)
+      if (h > 3000) { w = Math.round(w * 3000 / h); h = 3000; }
       const c = document.createElement("canvas");
       c.width = w; c.height = h;
       const ctx = c.getContext("2d");
@@ -11798,6 +11807,13 @@ function VitrinModu({ kod, onizleme }) {
           : <div style={{ width:"100%", height:"100%", display:"flex", alignItems:"center", justifyContent:"center", color:"#d2d2d7", fontSize:26 }}>◇</div>}
         {yeni && !cokKucuk && <span className="vm-yeni-badge" style={{ position:"absolute", top: kucuk?6:10, left: kucuk?6:10, background:"var(--vurgu)", color:"#1d1d1f", fontSize: kucuk?9:12, padding: kucuk?"3px 8px":"5px 13px", borderRadius:980, fontWeight:700, letterSpacing:"0.05em", boxShadow:"0 2px 10px rgba(0,0,0,0.35)" }}>{ce("yeni")}</span>}
         {yeni && cokKucuk && <span style={{ position:"absolute", top:5, left:5, width:8, height:8, borderRadius:"50%", background:"var(--vurgu)", boxShadow:"0 1px 4px rgba(0,0,0,0.4)" }}/>}
+        {bilMi && (() => { const st = modelSetiBul(m, kollar, modeller); if (!st) return null; return (
+          <span onClick={e => { e.stopPropagation(); kolAc(st.kol); window.scrollTo && window.scrollTo({ top:0, behavior:"smooth" }); }} title={kolAdGoster(st.kol.ad)}
+            style={{ position:"absolute", right:8, bottom:8, zIndex:4, display:"flex", alignItems:"center", gap:4, background:"rgba(255,255,255,0.9)", backdropFilter:"blur(6px)", WebkitBackdropFilter:"blur(6px)", borderRadius:11, padding: cokKucuk ? "3px 6px 3px 3px" : "4px 8px 4px 4px", boxShadow:"0 2px 8px rgba(0,0,0,0.1)", cursor:"pointer" }}>
+            {st.digerleri.slice(0, cokKucuk ? 1 : kucuk ? 2 : 3).map(x => <span key={x.id} style={{ width: cokKucuk ? 24 : kucuk ? 30 : 38, height: cokKucuk ? 24 : kucuk ? 30 : 38, borderRadius:7, background:"#f3f3f3 url(\""+x.foto+"\") center/cover no-repeat", flexShrink:0 }}/>)}
+            <b style={{ fontSize: cokKucuk ? 9.5 : 11, color:"#1d1d1f", marginLeft:3, whiteSpace:"nowrap" }}>Set ›</b>
+          </span>
+        ); })()}
         {Array.isArray(m.detayNoktalari) && m.detayNoktalari.length > 0 && !cokKucuk && (
           <span style={{ position:"absolute", bottom:8, left:8, background:"rgba(28,28,30,0.75)", backdropFilter:"blur(6px)", color:"#fff", fontSize: kucuk?9:10, width: kucuk?20:22, height: kucuk?20:22, borderRadius:"50%", display:"flex", alignItems:"center", justifyContent:"center" }}>🔍</span>
         )}
@@ -13994,6 +14010,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
   const [fkAc, setFkAc] = useState("");
   const [fkOn, setFkOn] = useState("");
   const [fkUst, setFkUst] = useState(""); // üst koleksiyon id (boş = ana seviye)
+  const [fkSet, setFkSet] = useState(false); // set koleksiyonu (içindeki ürünlerin başka koleksiyondaki halleri "Seti var" alır)
 
   // Model form
   const [fAd,          setFAd]         = useState("");
@@ -14952,12 +14969,12 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     return p ? kollar.find(k => k.on && k.on.toUpperCase() === p.toUpperCase()) || null : null;
   }, [kollar]);
 
-  const rkf = () => { setFkAd(""); setFkAc(""); setFkOn(""); setFkUst(""); };
+  const rkf = () => { setFkAd(""); setFkAc(""); setFkOn(""); setFkUst(""); setFkSet(false); };
   const rmf = () => { setFAd(""); setFKod(""); setFGram(""); setFRefAyar("14K"); setFTasGram(""); setFTasBoy(""); setFTaslar([]); setFTasSekil("ROUND"); setFTasTur("N"); setFTasBoyut(""); setFTasAdet(""); setFTasOzelIsim(""); setFMadenC(""); setFIscilikDolar(""); setFIscilikBirim("dolar"); setFIscilikAyarlar({}); setFEkMaliyet(""); setFKategori("yuzuk"); setFSetKodu(""); setFAc(""); setFFoto(""); setFKolId(""); setFDurum("baslanmadi"); setFEtiketler([]); setFEkParca([]); setFYeniEtiket(""); setFDetayNoktalari([]); setFDetayAcik(false); setFSetModu(false); setFSetKod1(""); setFSetKod2(""); setFSetM1(null); setFSetM2(null); };
 
   const saveKol = () => {
     if (!fkAd.trim()) return;
-    const obj = { ad: fkAd.trim(), ac: fkAc.trim(), on: fkOn.trim().toUpperCase(), ust: (fkUst && fkUst !== (editK && editK.id)) ? fkUst : null };
+    const obj = { ad: fkAd.trim(), ac: fkAc.trim(), on: fkOn.trim().toUpperCase(), ust: (fkUst && fkUst !== (editK && editK.id)) ? fkUst : null, set: !!fkSet };
     if (editK) svK(kollar.map(k => k.id === editK.id ? { ...k, ...obj } : k));
     else svK([...kollar, { id: uid(), ...obj, t: Date.now() }]);
     setShowKM(false); rkf(); setEditK(null);
@@ -15150,7 +15167,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     if (sip) islemKaydet(AKTIF_SIRKET_ONEK, "sil", "sipariş", (sip.musteri || "") + " · " + new Date(sip.tarih).toLocaleDateString("tr-TR"));
   };
 
-  const openEK = k => { setFkAd(k.ad); setFkAc(k.ac||""); setFkOn(k.on||""); setFkUst(k.ust||""); setEditK(k); setShowKM(true); };
+  const openEK = k => { setFkAd(k.ad); setFkAc(k.ac||""); setFkOn(k.on||""); setFkUst(k.ust||""); setFkSet(!!k.set); setEditK(k); setShowKM(true); };
   const openEM = m => {
     _fotoGecmis = []; _koruMaske = null; setFGeriVar(0); if (m.fotoTemiz && m.foto) _temizFotolar.add(m.foto);
     setFAd(m.ad); setFKod(m.kod||""); setFGram(String(m.gram||"")); setFRefAyar(m.refAyar||"14K");
@@ -15165,7 +15182,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     const f = e.target.files && e.target.files[0];
     e.target.value = ""; // SIFIRLA — aynı/yeni dosya tekrar seçilebilsin (yoksa onChange tetiklenmez)
     if (!f) return;
-    const yeniFoto = await resizeImg(f); // direkt yüklenir — kırpmak istersen "✂️ Kırp" butonuyla sonradan aç
+    const yeniFoto = await resizeImg(f, (fKategori === "bileklik" || fKategori === "kolye") ? 3000 : 2000); // bileklik/kolye: geniş kartta tam ekran net görünsün diye 3000 px; direkt yüklenir — kırpmak istersen "✂️ Kırp" butonuyla sonradan aç
     if (_sonYuklemeSaydam) _temizFotolar.add(yeniFoto); // şeffaf PNG → temiz foto (yeşil nokta)
     _fotoGecmis = []; _koruMaske = null; setFGeriVar(0);
     setFFoto(yeniFoto);
@@ -16345,6 +16362,13 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                   <div key={m.id} style={{ background:psTemaAcik(T)?(ik?"#e6e4dc":"#ececee"):(ik?"rgba(var(--vurgu-rgb),0.07)":"rgba(var(--vurgu-rgb),0.02)"), border:"1px solid", borderColor:ik?"rgba(var(--vurgu-rgb),0.28)":(psTemaAcik(T)?"#e0e0e3":"rgba(var(--vurgu-rgb),0.07)"), borderRadius:11, overflow:"hidden", animation:"cardin .3s ease "+(i*.03)+"s both", gridColumn:"span "+(genisKart ? katSut : 3), display:"flex", flexDirection:"column", position:"relative" }} className="mk-kart">
                     <div className="model-foto-wrap" style={{ position:"relative", ...(bilMi ? (katSut>=3 ? { aspectRatio: (5*katSut)+"/12" } : { height:264 }) : { aspectRatio:"5/4" }), background: bilMi ? "#f3f3f3" : "#f0f0f0", overflow:"hidden" }}>
                       {m.foto ? <img onClick={()=>openEM(m)} src={m.foto} alt="" style={{ ...(bilMi ? { width:"100%", height:"100%" } : { position:"absolute", top:"8.5%", left:"8.5%", width:"83%", height:"83%", ...FOTO_KENAR_SOLUK }), objectFit:"cover", objectPosition: m.kategori==="kolye" ? "50% 85%" : "center center", display:"block", ...(m.kategori==="kolye" ? { width:"72%", margin:"0 auto", ...FOTO_KENAR_SOLUK } : {}), cursor:"pointer" }}/> : <div onClick={()=>openEM(m)} style={{ width:"100%", height:"100%", display:"flex", alignItems:"center", justifyContent:"center", color:"rgba(var(--vurgu-rgb),0.1)", fontSize:24, cursor:"pointer" }}>-</div>}
+                      {(m.kategori==="bileklik" || m.kategori==="kolye") && (() => { const st = modelSetiBul(m, kollar, modeller); if (!st) return null; return (
+                        <span onClick={e => { e.stopPropagation(); setAltKolF(""); setAktifKol(st.kol); setSayfa("modeller"); }} title={"Set: " + kolAdGoster(st.kol.ad)}
+                          style={{ position:"absolute", right:7, bottom:7, zIndex:7, display:"flex", alignItems:"center", gap:4, background:"rgba(255,255,255,0.92)", borderRadius:10, padding:"3px 7px 3px 3px", boxShadow:"0 2px 8px rgba(0,0,0,0.12)", cursor:"pointer" }}>
+                          {st.digerleri.map(x => <span key={x.id} style={{ width:30, height:30, borderRadius:6, background:"#f3f3f3 url(\""+x.foto+"\") center/cover no-repeat", flexShrink:0 }}/>)}
+                          <b style={{ fontSize:10.5, color:"#1d1d1f", marginLeft:2 }}>Set ›</b>
+                        </span>
+                      ); })()}
                       {m.fotoTemiz && <div title="Arka planı temiz" style={{ position:"absolute", top:7, left:7, width:11, height:11, borderRadius:"50%", background:"#34c759", border:"2px solid #fff", boxShadow:"0 1px 4px rgba(0,0,0,0.35)", zIndex:5 }}/>}
                       {/* Detay noktaları — KÖŞELERDE, büyük (56px). Sağ üst köşe V butonunun altına kaydırıldı ki çakışmasın. */}
                       {m.foto && Array.isArray(m.detayNoktalari) && m.detayNoktalari.filter(n=>(n.tip!=="foto")||n.foto).slice(0,4).map((n,di) => {
@@ -22479,6 +22503,10 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
             </Fl>
           );
         })()}
+        <label style={{ display:"flex", alignItems:"flex-start", gap:8, margin:"4px 0 12px", cursor:"pointer", fontSize:13, color:T.text }}>
+          <input type="checkbox" checked={fkSet} onChange={e=>setFkSet(e.target.checked)} style={{ marginTop:2 }}/>
+          <span>Bu bir set koleksiyonu<span style={{ display:"block", fontSize:11.5, color:T.sub, marginTop:2 }}>İçindeki ürünlerin başka koleksiyondaki aynı kodlu halleri vitrinde ve kartta "Set" kutusu alır; tıklayınca bu koleksiyon açılır. PDF'te görünmez.</span></span>
+        </label>
         <button onClick={saveKol} disabled={!fkAd.trim()} style={{ ...BG, width:"100%", opacity:fkAd.trim()?1:0.4 }}>{editK?"Kaydet":"Olustur"}</button>
       </Modal>
 
