@@ -1,7 +1,7 @@
 import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, yedekGetir, bugunYedekVarMi, tabloModelleriSenkron, tabloModelleriToplu, tabloModelSil, tabloSiparisleriSenkron, tabloSiparisleriToplu, tabloSiparisSil, tabloMusterileriYaz, akilliModelOku, akilliSiparisOku, akilliMusteriOku, islemKaydet, islemGecmisiGetir, realtimeBaslat, tabloKoleksiyonlariYaz, tabloKasaYaz, akilliKoleksiyonOku, akilliKasaOku, tabloKoleksiyonlariOku, tabloKasaOku, saglikDenetimi, ekranSunucuFarki, toptanciKaydet, toptancilariGetir, toptanciSil, vitrinGecmisiGetir, vitrinEnCokBakilan, vitrinOzetGetir, vitrinAnaliz, vitrinGetirGuvenli, siparisOlusturGuvenli, siparislerimGetirGuvenli, siparisIptalGuvenli, siparisGuncelleGuvenli, siparisMusteriGizleGuvenli, vitrinAktiviteKaydetGuvenli, vitrinSupheliCihazlar, vitrinCevrimiciMusteriler, radarTrendleriOku, radarKaynaklariOku, radarKanitlariOku, radarTumKanitlariOku, radarTrendGuncelle, radarTrendSil, radarManuelKanitEkle } from "./supabase.js";
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 
-const SURUM_TARIH = "2 Ara 12:25"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "2 Ara 12:40"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -17531,11 +17531,19 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
         const asamalar = durumSecenekleri();
         const acik = o => o.onayDurum!=="bekliyor" && o.onayDurum!=="red" && o.onayDurum!=="iptal";
         const kalemler = [];
-        siparisler.filter(acik).forEach(sp => {
-          if (sipMusF && !sipAramaUyar(sp, sipMusF)) return;
-          if (sipMus && musAdiS(sp)!==sipMus) return;
+        // Aylar görünümünde aşama kutuları SEÇİLİ AY(LAR)ı sayar: kalem, ay dilimine göre (MSK: teslim edilen teslim ayında, devreden sonraki ayda)
+        const ayFiltre = aylarModu;
+        const secAylar = new Set((sipAyAcik && sipAyAcik.length) ? sipAyAcik : [ayAnahtar(Date.now())]);
+        const bitT = s0 => { const g = s0.durumGecmisi || []; for (let i = g.length - 1; i >= 0; i--) if (["tamam","teslim"].includes(g[i].durum) && g[i].tarih) return g[i].tarih; return 0; };
+        siparisler.filter(acik).forEach(sp0 => {
+          if (sipMusF && !sipAramaUyar(sp0, sipMusF)) return;
+          if (sipMus && musAdiS(sp0)!==sipMus) return;
+          const parcalar = !ayFiltre ? [sp0] : (AKTIF_SIRKET_ONEK==="" ? sipAyDilimle(sp0, ayAnahtar, bitT) : [sp0]);
+          parcalar.forEach(sd0 => {
+          if (ayFiltre) { const ay = sd0._dilim ? sd0._dilim.ay : (sd0.planAy || ayAnahtar(sd0.tarih)); if (!secAylar.has(ay)) return; }
+          const sp = sp0;
           const kd = sp.kalemDurumlar||{};
-          (sp.kalemler||[]).forEach(k => {
+          (sd0.kalemler||[]).forEach(k => {
             const ay = k.secilenAyar||k.refAyar||"";
             const g = ay==="925";
             if (sipMetal==="gumus" && !g) return;
@@ -17545,6 +17553,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
             const net = Math.max(0,(k.adet||1)-du-ia-ta);
             const hc = hesapla(k,ay,sp.altinKgUSD,sp.mc);
             kalemler.push({ sp, k, st, net, gram:hc.mamulGram*net, g });
+          });
           });
         });
         const say = id => kalemler.filter(x=>x.st===id);
@@ -17558,7 +17567,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
               <span style={{ fontSize:11, fontWeight:600, color:"#7a6f5a", letterSpacing:.6 }}>METAL:</span>
               <div style={{ display:"flex", border:"1px solid rgba(var(--vurgu-rgb),0.3)", borderRadius:9, overflow:"hidden" }}>{[["tumu","Tümü"],["altin","🥇 Altın"],["gumus","🥈 Gümüş 925"]].map(([id,l])=><button key={id} onClick={()=>setSipMetal(id)} style={{ background:sipMetal===id?"rgba(var(--vurgu-rgb),0.25)":"transparent", border:"none", padding:"6px 12px", color:sipMetal===id?GOLD:"#998a6e", fontSize:12, fontWeight:600, cursor:"pointer" }}>{l}</button>)}</div>
             </div>
-            <div style={{ fontSize:11, fontWeight:600, color:"#7a6f5a", letterSpacing:.6, marginBottom:6 }}>ÜRETİM AŞAMALARI <span className="sm-asama-ipucu" style={{ fontWeight:600, opacity:.8 }}>· tıkla, hangi ürünler orada gör</span></div>
+            <div style={{ fontSize:11, fontWeight:600, color:"#7a6f5a", letterSpacing:.6, marginBottom:6 }}>ÜRETİM AŞAMALARI{ayFiltre && <span style={{ color:T.text }}> · {[...secAylar].sort().map(k=>ayAdi(k)).join(", ")}</span>} <span className="sm-asama-ipucu" style={{ fontWeight:600, opacity:.8 }}>· tıkla, hangi ürünler orada gör</span></div>
             <div className="sm-asama" style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit, minmax(98px, 1fr))", gap:6, paddingBottom:4 }}>
               {(() => {
                 const kutu = (key, label, col, sayi, birim, alt, on, tikla, sonuk) => (
@@ -17570,9 +17579,9 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                 );
                 return [
                   ...[["tumu","Tümü","#998a6e"]].map(([id,l,col])=>{ const f=filtreler.find(x=>x.id===id); return kutu(id,l,col,f?f.cnt:0,"sipariş","", !sipAsama && (id==="tumu"?tumuF:sipFiltre===id), ()=>{ setSipAsama(""); setSipFiltre(id); }, false); }),
-                  ...asamalar.filter(d => !(d.id==="teslim" && AKTIF_SIRKET_ONEK!=="bsp2_")).map(d => { const l = say(d.id), adet = l.reduce((a,x)=>a+x.net,0), gr = l.reduce((a,x)=>a+x.gram,0), on = sipAsama===d.id; return kutu(d.id, durumEtiket(d), d.c, adet, "adet", l.length?fN(gr,0)+" gr":"", on, ()=>{ setSipFiltre("tumu"); setSipAsama(d.id);
+                  ...asamalar.map(d => { const l = say(d.id), adet = l.reduce((a,x)=>a+x.net,0), gr = l.reduce((a,x)=>a+x.gram,0), on = sipAsama===d.id; return kutu(d.id, durumEtiket(d), d.c, adet, "adet", l.length?fN(gr,0)+" gr":"", on, ()=>{ setSipFiltre("tumu"); setSipAsama(d.id);
                     if (AKTIF_SIRKET_ONEK==="") { // MSK: ayrı panel yok — aşama süzgeci aşağıdaki ay görünümünü yerinde süzer; eşleşen siparişlerin olduğu aylar otomatik açılır
-                      if (!on) { const ks = new Set(); siparisler.forEach(sp => { if (sp.onayDurum==="bekliyor"||sp.onayDurum==="red"||sp.onayDurum==="iptal") return; const kd0 = sp.kalemDurumlar||{}; if ((sp.kalemler||[]).some(k => { const q0 = kd0[k.id]||k.durum||"baslanmadi"; return (q0==="cizimde"?"baslanmadi":q0)===d.id; })) ks.add(sp.planAy || ayAnahtar(sp.tarih)); }); if (ks.size) setSipAyAcik([...ks]); }
+                      if (!on) { const ks = new Set(); siparisler.forEach(sp => { if (sp.onayDurum==="bekliyor"||sp.onayDurum==="red"||sp.onayDurum==="iptal") return; const kd0 = sp.kalemDurumlar||{}; if ((sp.kalemler||[]).some(k => { const q0 = kd0[k.id]||k.durum||"baslanmadi"; return (q0==="cizimde"?"baslanmadi":q0)===d.id; })) ks.add(sp.planAy || ayAnahtar(sp.tarih)); }); if (ks.size && !(ayFiltre && l.length)) setSipAyAcik([...ks]); }
                     } else if (!on) setTimeout(()=>{ try { const el=document.getElementById("sip-asama-panel"); if (el) el.scrollIntoView({ block:"nearest", behavior:"smooth" }); } catch(e){} }, 60); }, !l.length&&!on); }),
                   ...[["teslimgecti","Teslimi geçen","#d9736b"]].map(([id,l,col])=>{ const f=filtreler.find(x=>x.id===id); const on=!sipAsama && sipFiltre===id; return kutu(id,l,col,f?f.cnt:0,"sipariş","", on, ()=>{ setSipAsama(""); setSipFiltre(on?"tumu":id); }, !(f&&f.cnt)&&!on); })
                 ];
