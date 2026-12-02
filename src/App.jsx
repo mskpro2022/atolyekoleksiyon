@@ -1,7 +1,7 @@
 import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, yedekGetir, bugunYedekVarMi, tabloModelleriSenkron, tabloModelleriToplu, tabloModelSil, tabloSiparisleriSenkron, tabloSiparisleriToplu, tabloSiparisSil, tabloMusterileriYaz, akilliModelOku, akilliSiparisOku, akilliMusteriOku, islemKaydet, islemGecmisiGetir, realtimeBaslat, tabloKoleksiyonlariYaz, tabloKasaYaz, akilliKoleksiyonOku, akilliKasaOku, tabloKoleksiyonlariOku, tabloKasaOku, saglikDenetimi, ekranSunucuFarki, toptanciKaydet, toptancilariGetir, toptanciSil, vitrinGecmisiGetir, vitrinEnCokBakilan, vitrinOzetGetir, vitrinAnaliz, vitrinGetirGuvenli, siparisOlusturGuvenli, siparislerimGetirGuvenli, siparisIptalGuvenli, siparisGuncelleGuvenli, siparisMusteriGizleGuvenli, vitrinAktiviteKaydetGuvenli, vitrinSupheliCihazlar, vitrinCevrimiciMusteriler, radarTrendleriOku, radarKaynaklariOku, radarKanitlariOku, radarTumKanitlariOku, radarTrendGuncelle, radarTrendSil, radarManuelKanitEkle } from "./supabase.js";
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 
-const SURUM_TARIH = "2 Ara 11:40"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "2 Ara 11:50"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -16041,7 +16041,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
             </div>
             {kollar.length===0 && <p style={{ color:"#665d4a", textAlign:"center", padding:"40px" }}>Henuz koleksiyon yok</p>}
             {acikUstKol && !kollar.some(k => k.ust === acikUstKol) && <p style={{ color:"#665d4a", textAlign:"center", padding:"30px" }}>Bu kartin icinde henuz alt koleksiyon yok — "+ Alt Koleksiyon" ile ekle (ornek: Bvlgari, Cartier)</p>}
-            <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fill,minmax(320px,1fr))", gap:16 }}>
+            <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fill,minmax(256px,1fr))", gap:13 }}>
               {(acikUstKol ? kollar.filter(k => k.ust === acikUstKol) : kollar.filter(k => !k.ust || !kollar.some(x => x.id === k.ust))).map((kol,i) => {
                 const altlar = kollar.filter(k => k.ust === kol.id);
                 const kimler = new Set([kol.id, ...altlar.map(k => k.id)]); // ust kart: kendi + alt koleksiyonlarinin modelleri
@@ -16066,10 +16066,10 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                       </div>
                     </div>
                     {/* KOD ROZETİ */}
-                    {kol.on && <span style={{ position:"absolute", top:12, left:12, ...kRozet, padding:"4px 10px", borderRadius:8, fontSize:10, fontWeight:700, letterSpacing:"0.1em", zIndex:2 }}>{kol.on}</span>}
+                    {kol.on && <span style={{ position:"absolute", top:10, left:10, ...kRozet, padding:"3px 8px", borderRadius:7, fontSize:9, fontWeight:700, letterSpacing:"0.1em", zIndex:2 }}>{kol.on}</span>}
                     {/* ⋯ MENÜSÜ */}
-                    <div style={{ position:"absolute", top:12, right:12, zIndex:3 }} onClick={e => e.stopPropagation()}>
-                      <button onClick={() => setKolMenu(kolMenu===kol.id ? null : kol.id)} title="İşlemler" style={{ width:34, height:34, borderRadius:"50%", ...kRozet, border:"none", fontSize:17, fontWeight:800, cursor:"pointer", lineHeight:1, letterSpacing:1, display:"flex", alignItems:"center", justifyContent:"center" }}>⋯</button>
+                    <div style={{ position:"absolute", top:10, right:10, zIndex:3 }} onClick={e => e.stopPropagation()}>
+                      <button onClick={() => setKolMenu(kolMenu===kol.id ? null : kol.id)} title="İşlemler" style={{ width:28, height:28, borderRadius:"50%", ...kRozet, border:"none", fontSize:17, fontWeight:800, cursor:"pointer", lineHeight:1, letterSpacing:1, display:"flex", alignItems:"center", justifyContent:"center" }}>⋯</button>
                       {kolMenu===kol.id && <>
                         <div onClick={() => setKolMenu(null)} style={{ position:"fixed", inset:0, zIndex:40 }}/>
                         <div style={{ position:"absolute", right:0, top:"calc(100% + 6px)", zIndex:41, minWidth:190, background:T.bg2, border:"1px solid "+T.border, borderRadius:10, padding:4, boxShadow:"0 8px 24px rgba(0,0,0,0.4)" }}>
@@ -16099,9 +16099,9 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                         ortMly = milyemler.length > 0 ? milyemler.reduce((a,x)=>a+x,0)/milyemler.length : 0;
                       }
                       return (
-                        <div style={{ padding:"13px 18px 15px", display:"flex", justifyContent:"space-between", alignItems:"baseline", gap:10, color:kYazi }}>
-                          <div style={{ minWidth:0, fontSize:17, fontWeight:700, lineHeight:1.25 }}>{kol.ad}<span style={{ fontSize:13, fontWeight:400, color:kAlt, marginLeft:7 }}>{km.length}{altlar.length > 0 ? " · " + altlar.length + " alt" : ""}</span></div>
-                          {(ortGram14 > 0 || ortMly > 0) && <div title="Ortalama net kâr milyemi — maliyet milyemi düşülmüş" style={{ fontSize:13, whiteSpace:"nowrap", opacity:0.9 }}>{ortGram14 > 0 && <><b style={{ fontWeight:600 }}>{fN(ortGram14,2)}</b> gr</>}{ortGram14 > 0 && ortMly > 0 ? " · " : ""}{ortMly > 0 && <><b style={{ fontWeight:600 }}>{fN(ortMly,3)}</b> mly</>}</div>}
+                        <div style={{ padding:"10px 14px 12px", display:"flex", justifyContent:"space-between", alignItems:"baseline", gap:8, color:kYazi }}>
+                          <div style={{ minWidth:0, fontSize:14, fontWeight:700, lineHeight:1.25 }}>{kol.ad}<span style={{ fontSize:11, fontWeight:400, color:kAlt, marginLeft:7 }}>{km.length}{altlar.length > 0 ? " · " + altlar.length + " alt" : ""}</span></div>
+                          {(ortGram14 > 0 || ortMly > 0) && <div title="Ortalama net kâr milyemi — maliyet milyemi düşülmüş" style={{ fontSize:11, whiteSpace:"nowrap", opacity:0.9 }}>{ortGram14 > 0 && <><b style={{ fontWeight:600 }}>{fN(ortGram14,2)}</b> gr</>}{ortGram14 > 0 && ortMly > 0 ? " · " : ""}{ortMly > 0 && <><b style={{ fontWeight:600 }}>{fN(ortMly,3)}</b> mly</>}</div>}
                         </div>
                       );
                     })()}
