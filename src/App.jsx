@@ -1,7 +1,7 @@
 import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, yedekGetir, bugunYedekVarMi, tabloModelleriSenkron, tabloModelleriToplu, tabloModelSil, tabloSiparisleriSenkron, tabloSiparisleriToplu, tabloSiparisSil, tabloMusterileriYaz, akilliModelOku, akilliSiparisOku, akilliMusteriOku, islemKaydet, islemGecmisiGetir, realtimeBaslat, tabloKoleksiyonlariYaz, tabloKasaYaz, akilliKoleksiyonOku, akilliKasaOku, tabloKoleksiyonlariOku, tabloKasaOku, saglikDenetimi, ekranSunucuFarki, toptanciKaydet, toptancilariGetir, toptanciSil, vitrinGecmisiGetir, vitrinEnCokBakilan, vitrinOzetGetir, vitrinAnaliz, vitrinGetirGuvenli, siparisOlusturGuvenli, siparislerimGetirGuvenli, siparisIptalGuvenli, siparisGuncelleGuvenli, siparisMusteriGizleGuvenli, vitrinAktiviteKaydetGuvenli, vitrinSupheliCihazlar, vitrinCevrimiciMusteriler, radarTrendleriOku, radarKaynaklariOku, radarKanitlariOku, radarTumKanitlariOku, radarTrendGuncelle, radarTrendSil, radarManuelKanitEkle } from "./supabase.js";
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 
-const SURUM_TARIH = "2 Ara 13:50"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "2 Ara 14:20"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -592,6 +592,19 @@ function sipBirlestir(base, mine, srv) {
 function kolAdGoster(ad) {
   const a = String(ad || ""); if (!a || a !== a.toLocaleUpperCase("tr-TR") || !/[A-Za-zÇĞİÖŞÜçğıöşü]/.test(a)) return a;
   return a.toLowerCase().replace(/(^|[\s/(\-&])(\S)/g, (m, o, h) => o + h.toLocaleUpperCase("tr-TR"));
+}
+// ── MODEL TAŞI / YENİ KOD: kök kod (versiyon eki hariç) ve sıradaki boş kod ──
+const KOD_EK_RE = /([-_](?:R|B|Y|V?\d+))$/i;
+function kodKok(kod) { const k = String(kod || "").toUpperCase(); const m = k.match(KOD_EK_RE); return m ? k.slice(0, -m[1].length) : k; }
+function kodEk(kod) { const m = String(kod || "").toUpperCase().match(KOD_EK_RE); return m ? m[1] : ""; }
+function siradakiKodlar(onek, tumKodlar, adet) {
+  const on = String(onek || "").toUpperCase(); if (!on) return Array(adet).fill("");
+  const re = new RegExp("^" + on.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(\\d+)");
+  let max = 0, hane = 3; const dolu = new Set();
+  tumKodlar.forEach(k => { const m = String(k || "").toUpperCase().match(re); if (m) { const n = parseInt(m[1], 10); dolu.add(n); if (n > max) max = n; hane = Math.max(hane, m[1].length); } });
+  const out = []; let n = max;
+  while (out.length < adet) { n++; if (!dolu.has(n)) out.push(on + String(n).padStart(hane, "0")); }
+  return out;
 }
 function silinenSuz(liste, t) { if (!Array.isArray(liste) || !t || !Object.keys(t).length) return liste; return liste.filter(x => !(x && t[String(x.id)])); }
 // Okuma: silinmiş işaretli siparişler listeden çıkar; sunucuda geri dönmüş kalıntılar arka planda temizlenir
@@ -13802,6 +13815,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
   const [editK,   setEditK]   = useState(null);
   const [editM,   setEditM]   = useState(null);
   const [delOnay, setDelOnay] = useState(null);
+  const [tasiModal, setTasiModal] = useState(null); // { idler:[modelId], hedefKi, kokYeni:{eskiKok:yeniKok} }
   const [kopyalaModal, setKopyalaModal] = useState(null); // {model, hedefKolId}
   const [seciliModeller, setSeciliModeller] = useState(new Set()); // seçili model id'leri
   const [detayModel, setDetayModel] = useState(null); // model detay/büyük foto modalı
@@ -15298,7 +15312,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
       const kad = (kollar.find(k => k.id === kid) || {}).ad || "Diğer";
       return kad === onEkF;
     });
-    if (arama.trim()) { const q = arama.toLowerCase(); r = r.filter(m => (m.ad||"").toLowerCase().includes(q) || (m.kod||"").toLowerCase().includes(q) || (m.etiketler||[]).some(e => e.includes(q))); }
+    if (arama.trim()) { const q = arama.toLowerCase(); r = r.filter(m => (m.ad||"").toLowerCase().includes(q) || (m.kod||"").toLowerCase().includes(q) || (m.etiketler||[]).some(e => e.includes(q)) || (m.eskiKodlar||[]).some(e => String(e.kod||"").toLowerCase().includes(q))); }
     const kodSirala = (a,b,ters) => {
       const ka=a.kod||"", kb=b.kod||"";
       // "ALT79", "ALT80", "ALT80-A", "ALT100" → ["ALT", 79, ""], ["ALT", 80, ""], ["ALT", 80, "-A"], ["ALT", 100, ""]
@@ -16153,6 +16167,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                   <>
                     <button onClick={()=>{ const hepsi = new Set(gorunen.map(m=>m.id)); setSeciliModeller(hepsi); }} style={{ ...GH, fontSize:9, padding:"5px 9px" }}>Tümünü Seç ({gorunen.length})</button>
                     <button onClick={()=>setTopluKopyalaModal(true)} style={{ ...BG, fontSize:9, padding:"5px 12px" }}>📋 Kopyala ({seciliModeller.size})</button>
+                    <button onClick={()=>setTasiModal({ idler:[...seciliModeller], hedefKi:"", kokYeni:{} })} style={{ ...GH, fontSize:9, padding:"5px 12px" }}>Taşı / yeni kod ({seciliModeller.size})</button>
                     <button onClick={()=>setSeciliModeller(new Set())} style={{ ...GH, fontSize:9, padding:"5px 9px" }}>İptal</button>
                   </>
                 )}
@@ -16480,6 +16495,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                         <div style={{ padding:"8px 10px 9px", borderTop:"1px solid "+(psTemaAcik(T)?"#dedee2":"rgba(var(--vurgu-rgb),0.1)"), display:"grid", gridTemplateRows:"20px 17px 16px", rowGap:3 }}>
                           <div style={{ display:"flex", alignItems:"center", gap:6, minWidth:0 }}>
                             <span title={m.kod} style={{ fontSize:13.5, fontWeight:700, color:T.text, ...sabit }}>{m.kod || "—"}</span>
+                            {(m.eskiKodlar||[]).length>0 && <span title={"Eski kod: "+m.eskiKodlar.map(e=>e.kod).join(", ")} style={{ fontSize:10, color:T.dim, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis", minWidth:0 }}>eski {m.eskiKodlar[m.eskiKodlar.length-1].kod}</span>}
                             {versiyon && <span title="Versiyon" style={{ fontSize:8.5, fontWeight:700, color:"#5b9bd5", border:"1px solid rgba(91,155,213,0.45)", borderRadius:4, padding:"0 4px", lineHeight:"13px", flexShrink:0 }}>V</span>}
                             <span style={{ marginLeft:"auto", display:"flex", alignItems:"center", gap:4, flexShrink:0 }}>
                               <span style={{ position:"relative" }} onClick={e=>e.stopPropagation()}>
@@ -16489,6 +16505,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                                   <div style={{ position:"absolute", right:0, bottom:"calc(100% + 6px)", zIndex:41, minWidth:180, background:T.bg2, border:"1px solid "+T.border, borderRadius:10, padding:4, boxShadow:"0 8px 24px rgba(0,0,0,0.35)" }}>
                                     {it(secili ? "✓ Seçimi kaldır" : "Seç", ()=>setSeciliModeller(prev=>{ const s2=new Set(prev); s2.has(m.id)?s2.delete(m.id):s2.add(m.id); return s2; }))}
                                     {it("Kopyala", ()=>setKopyalaModal({ model:m, hedefKolId:"" }))}
+                                    {it("Taşı / yeni kod…", ()=>setTasiModal({ idler: secili && seciliModeller.size>1 ? [...seciliModeller] : [m.id], hedefKi:"", kokYeni:{} }))}
                                     {tabloVar && it(AKTIF_SIRKET_ONEK === "bsp2_" ? "Ayar / gram tablosu" : (Array.isArray(m.setParcalari)&&m.setParcalari.length ? "Set parçaları" : "Kâr tablosu"), ()=>setKartTablo(m.id))}
                                     {m.foto && <>
                                       <div style={{ height:1, background:T.border, margin:"4px 6px" }}/>
@@ -22243,6 +22260,82 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
       </Modal>
 
       {/* KOLEKSİYONLARI HİZALA MODAL */}
+      <Modal open={!!tasiModal} onClose={()=>setTasiModal(null)} title="Taşı / yeni kod" wide T={T}>
+        {tasiModal && (() => {
+          const secM = modeller.filter(m => tasiModal.idler.includes(m.id));
+          // kök aileleri: seçilen modelin kökü + aynı koleksiyondaki versiyonları
+          const aileler = []; const gor = new Set();
+          secM.forEach(m => { const kok = kodKok(m.kod); const a = m.ki + "|" + kok; if (gor.has(a)) return; gor.add(a); aileler.push({ ki: m.ki, kok, uyeler: modeller.filter(x => x.ki === m.ki && kodKok(x.kod) === kok) }); });
+          aileler.sort((a,b) => a.kok.localeCompare(b.kok, "tr", { numeric:true }));
+          const hedef = kollar.find(k => k.id === tasiModal.hedefKi);
+          const oneri = hedef ? siradakiKodlar(hedef.on, modeller.map(x => x.kod), aileler.length) : [];
+          const yeniKok = (a, i) => ((tasiModal.kokYeni[a.ki+"|"+a.kok] ?? oneri[i]) || "").toUpperCase().trim();
+          // değişim haritası: eski kod → yeni kod (aile üyeleri + başka koleksiyondaki aynı kodlu kopyalar)
+          const plan = aileler.map((a, i) => { const yk = yeniKok(a, i); return { a, yk, kodlar: a.uyeler.map(u => ({ eski: u.kod, yeni: yk ? yk + kodEk(u.kod) : "" })) }; });
+          const harita = {}; plan.forEach(p => p.kodlar.forEach(k => { if (k.yeni) harita[String(k.eski).toUpperCase()] = k.yeni; }));
+          const kopyalar = modeller.filter(x => harita[String(x.kod||"").toUpperCase()] && !aileler.some(a => a.ki === x.ki && kodKok(x.kod) === a.kok));
+          const sipEtki = siparisler.filter(sp => (sp.kalemler||[]).some(k => harita[String(k.kod||"").toUpperCase()]));
+          const yeniler = Object.values(harita);
+          const cakisma = yeniler.filter(y => modeller.some(x => String(x.kod||"").toUpperCase() === y && !harita[String(x.kod||"").toUpperCase()]));
+          const tekrar = yeniler.filter((y, i) => yeniler.indexOf(y) !== i);
+          const eksik = plan.some(p => !p.yk);
+          const hazir = hedef && !eksik && !cakisma.length && !tekrar.length;
+          const uygula = () => {
+            if (!hazir) return;
+            const t = Date.now();
+            const degisen = [];
+            modeller.forEach(x => {
+              const yk = harita[String(x.kod||"").toUpperCase()]; if (!yk) return;
+              const aile = aileler.some(a => a.ki === x.ki && kodKok(x.kod) === a.kok);
+              degisen.push({ ...x, kod: yk, ...(aile ? { ki: hedef.id } : {}), eskiKodlar: [...(x.eskiKodlar||[]), { kod: x.kod, ki: x.ki, t }] });
+            });
+            svMUpsert(degisen);
+            if (sipEtki.length) {
+              const liste = (siparislerRefGuvenli.current || []).map(sp => {
+                if (!(sp.kalemler||[]).some(k => harita[String(k.kod||"").toUpperCase()])) return sp;
+                return { ...sp, kalemler: sp.kalemler.map(k => { const yk = harita[String(k.kod||"").toUpperCase()]; return yk ? { ...k, kod: yk, eskiKod: k.eskiKod || k.kod } : k; }) };
+              });
+              svS(liste, { gecmisOto: false });
+            }
+            islemKaydet(AKTIF_SIRKET_ONEK, "düzenle", "model", "Taşındı → " + hedef.ad + ": " + Object.entries(harita).map(([e,y]) => e + "→" + y).join(", ") + (sipEtki.length ? " · " + sipEtki.length + " siparişte kod güncellendi" : ""));
+            toastGoster("ok", degisen.length + " model taşındı / kodlandı" + (sipEtki.length ? " · " + sipEtki.length + " sipariş güncellendi" : ""));
+            setSeciliModeller(new Set()); setTasiModal(null);
+          };
+          return (
+            <div>
+              <Fl label="Hedef koleksiyon" T={T}>
+                <select value={tasiModal.hedefKi} onChange={e => setTasiModal(p => ({ ...p, hedefKi: e.target.value, kokYeni: {} }))} style={IS}>
+                  <option value="">-- Seç --</option>
+                  {kollar.map(k => <option key={k.id} value={k.id}>{k.ust ? "   ↳ " : ""}{kolAdGoster(k.ad)}{k.on ? " (" + k.on + ")" : ""}</option>)}
+                </select>
+              </Fl>
+              {hedef && !hedef.on && <div style={{ fontSize:12, color:"#e8833a", marginTop:6 }}>Bu koleksiyonun kod ön eki yok — yeni kodları elle yazın.</div>}
+              <div style={{ marginTop:12, display:"flex", flexDirection:"column", gap:8 }}>
+                {plan.map((p, i) => (
+                  <div key={p.a.ki+p.a.kok} style={{ border:"1px solid "+T.border, borderRadius:9, padding:"8px 10px" }}>
+                    <div style={{ display:"flex", alignItems:"center", gap:10, flexWrap:"wrap" }}>
+                      <b style={{ fontSize:14, minWidth:90 }}>{p.a.kok}</b><span style={{ color:T.sub }}>→</span>
+                      <input value={tasiModal.kokYeni[p.a.ki+"|"+p.a.kok] ?? (oneri[i] || "")} onChange={e => { const v = e.target.value; setTasiModal(q => ({ ...q, kokYeni: { ...q.kokYeni, [p.a.ki+"|"+p.a.kok]: v } })); }} placeholder="Yeni kod" style={{ ...IS, width:140, padding:"6px 9px", fontSize:13, fontWeight:700, textTransform:"uppercase" }}/>
+                      <span style={{ fontSize:12, color:T.sub }}>{(kollar.find(k=>k.id===p.a.ki)||{}).ad || ""} · {p.a.uyeler.length} model</span>
+                    </div>
+                    {p.kodlar.length > 1 && <div style={{ fontSize:11.5, color:T.sub, marginTop:5 }}>{p.kodlar.map(k => k.eski + " → " + (k.yeni || "?")).join(" · ")}</div>}
+                  </div>
+                ))}
+              </div>
+              <div style={{ fontSize:12.5, color:T.sub, marginTop:12, lineHeight:1.6 }}>
+                {kopyalar.length > 0 && <div>Başka koleksiyondaki {kopyalar.length} kopya da yeni kodu alır (kendi koleksiyonunda kalır).</div>}
+                <div>{sipEtki.length} siparişte (açık ve kapalı) kod güncellenir; her kalemde eski kod da saklanır.</div>
+                <div>Fotoğraf, taş, fiyat ve satış sayısı korunur. Modelde "eski kod" kaydı tutulur, aramada eski kodla da bulunur.</div>
+              </div>
+              {(cakisma.length > 0 || tekrar.length > 0) && <div style={{ fontSize:12.5, color:"#e85a4f", marginTop:8 }}>Bu kodlar zaten kullanılıyor ya da tekrar ediyor: {[...new Set([...cakisma, ...tekrar])].join(", ")}</div>}
+              <div style={{ display:"flex", gap:8, marginTop:14 }}>
+                <button onClick={() => setTasiModal(null)} style={{ ...GH, flex:1 }}>Vazgeç</button>
+                <button disabled={!hazir} onClick={uygula} style={{ ...BG, flex:2, opacity:hazir?1:0.5 }}>Taşı ve kodla</button>
+              </div>
+            </div>
+          );
+        })()}
+      </Modal>
       <Modal open={hizalaModal} onClose={()=>setHizalaModal(false)} title="Koleksiyonları Hizala" wide T={T}>
         <div style={{ fontSize:10, color:"#998a6e", marginBottom:10 }}>
           Koleksiyonların ana sayfada hangi sırayla görüneceğini belirleyin.
