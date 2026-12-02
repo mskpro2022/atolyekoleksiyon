@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "2 Ara 23:50"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "3 Ara 00:05"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -608,7 +608,7 @@ const _bkMerkez = new Map(); const _bkDinle = new Set();
 function bilekMerkez(url) {
   if (!url) return null;
   if (_bkMerkez.has(url)) return _bkMerkez.get(url);
-  try { const c = JSON.parse(localStorage.getItem("bkm3:" + url) || "null"); if (c) { _bkMerkez.set(url, c); return c; } } catch {}
+  try { const c = JSON.parse(localStorage.getItem("bkm5:" + url) || "null"); if (c) { _bkMerkez.set(url, c); return c; } } catch {}
   _bkMerkez.set(url, null);
   const im = new Image(); im.crossOrigin = "anonymous";
   im.onload = () => {
@@ -616,13 +616,17 @@ function bilekMerkez(url) {
       const W = 240, H = Math.max(1, Math.round(W * im.naturalHeight / im.naturalWidth));
       const cv = document.createElement("canvas"); cv.width = W; cv.height = H; const cx = cv.getContext("2d"); cx.drawImage(im, 0, 0, W, H);
       const d = cx.getImageData(0, 0, W, H).data; const px = (x, y) => { const i = (y * W + x) * 4; return [d[i], d[i+1], d[i+2]]; };
-      const kose = [px(2,2), px(W-3,2), px(2,H-3), px(W-3,H-3)]; const bg = [0,1,2].map(k => kose.reduce((a,c)=>a+c[k],0)/4);
+      // zemin: kenar piksellerinden yalnız AÇIK ve RENKSİZ olanlar (ürün kenara değiyorsa altın pikseller sayılmaz); yoksa standart açık gri
+      const kenar = []; for (let x = 0; x < W; x += 2) { kenar.push(px(x, 0), px(x, H - 1)); } for (let y = 0; y < H; y += 2) { kenar.push(px(0, y), px(W - 1, y)); }
+      const acik = kenar.filter(p => Math.min(...p) > 185 && Math.max(...p) - Math.min(...p) < 22);
+      const bg = acik.length >= 12 ? [0,1,2].map(k => acik.reduce((a,c)=>a+c[k],0) / acik.length) : [243,243,243];
       const farkli = (x, y) => { const p = px(x, y); const sat = Math.max(...p) - Math.min(...p); return Math.abs(p[0]-bg[0]) + Math.abs(p[1]-bg[1]) + Math.abs(p[2]-bg[2]) > 70 || sat > 45; };
       let x0 = W, x1 = -1, y0 = H, y1 = -1;
       // ürün satırı = satırın en az %15'i farklı (yazı / rozet / tek tük leke sayılmaz; bileklik satırı boydan boya uzanır)
       for (let y = 0; y < H; y++) { let n = 0, a = W, b = -1; for (let x = 0; x < W; x++) if (farkli(x, y)) { n++; if (x < a) a = x; if (x > b) b = x; } if (n > W * 0.15) { if (y < y0) y0 = y; if (y > y1) y1 = y; if (a < x0) x0 = a; if (b > x1) x1 = b; } }
-      const c = (x1 > x0 && y1 > y0) ? { x: (x0 + x1) / 2 / W, y: (y0 + y1) / 2 / H, h: Math.max(0.02, (y1 - y0 + 1) / H), a: W / H } : { x: 0.5, y: 0.5 };
-      _bkMerkez.set(url, c); try { localStorage.setItem("bkm3:" + url, JSON.stringify(c)); } catch {}
+      const zemin = "rgb(" + bg.map(v => Math.round(v)).join(",") + ")"; // fotoğrafın kendi zemin rengi → kart zemini (kenar blokları görünmesin)
+      const c = (x1 > x0 && y1 > y0) ? { x: (x0 + x1) / 2 / W, y: (y0 + y1) / 2 / H, h: Math.max(0.02, (y1 - y0 + 1) / H), a: W / H, bg: zemin } : { x: 0.5, y: 0.5, bg: zemin };
+      _bkMerkez.set(url, c); try { localStorage.setItem("bkm5:" + url, JSON.stringify(c)); } catch {}
     } catch { _bkMerkez.set(url, { x: 0.5, y: 0.5 }); }
     _bkDinle.forEach(f => { try { f(); } catch {} });
   };
@@ -11856,13 +11860,13 @@ function VitrinModu({ kod, onizleme }) {
     const bilekSatir = vitrinSutun >= 3 ? 2 : 1; // satırda en fazla 2 bileklik (telefon / yakın görünüm: 1)
     const bilekGenis = bilek; // fotoğraf tam kaplar (boşluk kırpılır)
     return (
-    <div key={m.id} className="vm-card" style={{ gridColumn: "span "+(bilek ? (vitrinSutun*6)/bilekSatir : genis ? vitrinSutun*2 : 6) }}>
+    <div key={m.id} className="vm-card" style={{ gridColumn: "span "+(bilek ? (vitrinSutun*6)/bilekSatir : genis ? vitrinSutun*2 : 6), ...(bilek && bilekSatir === 1 ? { width:"100%", maxWidth:820, justifySelf:"center" } : {}) }}>
       <div onClick={()=>{ setDetayModel(m); if(vitrinMusteri && !onizleme) vitrinAktiviteKaydetGuvenli(vitrinMusteri.kod, vitrinMusteri.onek, "model", kolAdi, m.kod, m.ad); }}
         onMouseMove={(genis || bilekGenis) ? (e => { const img = e.currentTarget.querySelector("img.vm-ph-z"); if (!img) return; const r = bilek ? img.getBoundingClientRect() : e.currentTarget.getBoundingClientRect(); img.style.transformOrigin = ((e.clientX - r.left) / r.width * 100).toFixed(1) + "% " + ((e.clientY - r.top) / r.height * 100).toFixed(1) + "%"; }) : undefined}
-        style={{ ...(bilek ? { height: "var(--bk-h)" } : { aspectRatio: genis ? String(5*vitrinSutun)+"/12" : "5/4" }), aspectRatio: bilek ? "auto" : genis ? String(5*vitrinSutun)+"/12" : "5/4", background: genis ? "#f3f3f3" : "#ededed", borderRadius: kucuk?9:12, position:"relative", overflow:"hidden", boxShadow: sec?"0 0 0 1px rgba(0,0,0,0.4), 0 0 0 3px var(--vurgu), 0 0 0 5px rgba(var(--vurgu-rgb),0.35)":"none" }}>
+        style={{ ...(bilek ? { height: "var(--bk-h)" } : { aspectRatio: genis ? String(5*vitrinSutun)+"/12" : "5/4" }), aspectRatio: bilek ? "auto" : genis ? String(5*vitrinSutun)+"/12" : "5/4", background: bilek ? ((bilekMerkez(m.foto) || {}).bg || "#f3f3f3") : genis ? "#f3f3f3" : "#ededed", borderRadius: kucuk?9:12, position:"relative", overflow:"hidden", boxShadow: sec?"0 0 0 1px rgba(0,0,0,0.4), 0 0 0 3px var(--vurgu), 0 0 0 5px rgba(var(--vurgu-rgb),0.35)":"none" }}>
         {m.foto && bilek ? (() => { const c = bilekMerkez(m.foto) || { x: 0.5, y: 0.5 }; return (
             <div style={{ position:"absolute", left:"50%", top:"50%", width: (c.h && c.a) ? "min(100%, calc(var(--bk-h) * " + (0.85 * c.a / c.h).toFixed(2) + "))" : "100%", transform:"translate(" + (-c.x * 100).toFixed(1) + "%," + (-c.y * 100).toFixed(1) + "%)", pointerEvents:"none" }}>
-              <img className="vm-ph vm-ph-z" src={m.foto} alt="" style={{ width:"100%", height:"auto", display:"block" }}/>
+              <img className="vm-ph vm-ph-z" src={m.foto} alt="" style={{ width:"100%", height:"auto", display:"block", WebkitMaskImage:"linear-gradient(90deg,transparent,#000 5%,#000 95%,transparent), linear-gradient(180deg,transparent,#000 8%,#000 92%,transparent)", WebkitMaskComposite:"source-in", maskImage:"linear-gradient(90deg,transparent,#000 5%,#000 95%,transparent), linear-gradient(180deg,transparent,#000 8%,#000 92%,transparent)", maskComposite:"intersect" }}/>
             </div>
           ); })()
           : m.foto
