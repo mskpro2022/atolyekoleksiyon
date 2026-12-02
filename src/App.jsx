@@ -1,7 +1,7 @@
 import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, yedekGetir, bugunYedekVarMi, tabloModelleriSenkron, tabloModelleriToplu, tabloModelSil, tabloSiparisleriSenkron, tabloSiparisleriToplu, tabloSiparisSil, tabloMusterileriYaz, akilliModelOku, akilliSiparisOku, akilliMusteriOku, islemKaydet, islemGecmisiGetir, realtimeBaslat, tabloKoleksiyonlariYaz, tabloKasaYaz, akilliKoleksiyonOku, akilliKasaOku, tabloKoleksiyonlariOku, tabloKasaOku, saglikDenetimi, ekranSunucuFarki, toptanciKaydet, toptancilariGetir, toptanciSil, vitrinGecmisiGetir, vitrinEnCokBakilan, vitrinOzetGetir, vitrinAnaliz, vitrinGetirGuvenli, siparisOlusturGuvenli, siparislerimGetirGuvenli, siparisIptalGuvenli, siparisGuncelleGuvenli, siparisMusteriGizleGuvenli, vitrinAktiviteKaydetGuvenli, vitrinSupheliCihazlar, vitrinCevrimiciMusteriler, radarTrendleriOku, radarKaynaklariOku, radarKanitlariOku, radarTumKanitlariOku, radarTrendGuncelle, radarTrendSil, radarManuelKanitEkle } from "./supabase.js";
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 
-const SURUM_TARIH = "2 Ara 12:00"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "2 Ara 12:25"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -587,6 +587,11 @@ function sipBirlestir(base, mine, srv) {
     if (mm === undefined) delete r[k]; else r[k] = mm;
   });
   return r;
+}
+// Koleksiyon adı tamamen BÜYÜK harfse kartta normal yazımla gösterilir (kayıtlı ad değişmez)
+function kolAdGoster(ad) {
+  const a = String(ad || ""); if (!a || a !== a.toLocaleUpperCase("tr-TR") || !/[A-Za-zÇĞİÖŞÜçğıöşü]/.test(a)) return a;
+  return a.toLowerCase().replace(/(^|[\s/(\-&])(\S)/g, (m, o, h) => o + h.toLocaleUpperCase("tr-TR"));
 }
 function silinenSuz(liste, t) { if (!Array.isArray(liste) || !t || !Object.keys(t).length) return liste; return liste.filter(x => !(x && t[String(x.id)])); }
 // Okuma: silinmiş işaretli siparişler listeden çıkar; sunucuda geri dönmüş kalıntılar arka planda temizlenir
@@ -16059,7 +16064,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                 const kRozet = kA ? { background:"rgba(255,255,255,0.88)", color:"#16181c", boxShadow:"0 1px 4px rgba(0,0,0,0.14)" } : { background:"rgba(15,15,16,0.72)", color:"#fff", backdropFilter:"blur(6px)" };
                 return (
                   <div key={kol.id} onClick={() => { if (altlar.length > 0) { setAcikUstKol(kol.id); return; } setAktifKol(kol); setSayfa("modeller"); setFiltre("all"); setEtiketF(""); setArama(""); setSirala("kod_yeni"); }}
-                    style={{ position:"relative", background:kA?"#f3f3f3":"#151516", border:"1px solid "+(kA?"#e2e2e2":"#232325"), borderRadius:16, cursor:"pointer", transition:"all .3s ease", animation:"cardin .4s ease "+(i*.05)+"s both" }}
+                    style={{ position:"relative", background:kA?"#ececee":"#1f1f22", border:"1px solid "+(kA?"#e0e0e3":"#2a2a2e"), borderRadius:16, boxShadow:kA?"0 6px 18px rgba(0,0,0,0.08)":"0 6px 18px rgba(0,0,0,0.4)", cursor:"pointer", transition:"all .3s ease", animation:"cardin .4s ease "+(i*.05)+"s both" }}
                     onMouseOver={e => { e.currentTarget.style.transform="translateY(-3px)"; }}
                     onMouseOut={e  => { e.currentTarget.style.transform="none"; }}>
                     <div style={{ position:"relative" }}>
@@ -16072,14 +16077,29 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                         ))}
                       </div>
                     </div>
-                    {/* KOD ROZETİ */}
-                    {kol.on && <span style={{ position:"absolute", top:12, left:12, ...kRozet, padding:"4px 10px", borderRadius:8, fontSize:10, fontWeight:700, letterSpacing:"0.1em", zIndex:2 }}>{kol.on}</span>}
-                    {/* ⋯ MENÜSÜ */}
-                    <div style={{ position:"absolute", top:12, right:12, zIndex:3 }} onClick={e => e.stopPropagation()}>
-                      <button onClick={() => setKolMenu(kolMenu===kol.id ? null : kol.id)} title="İşlemler" style={{ width:34, height:34, borderRadius:"50%", ...kRozet, border:"none", fontSize:17, fontWeight:800, cursor:"pointer", lineHeight:1, letterSpacing:1, display:"flex", alignItems:"center", justifyContent:"center" }}>⋯</button>
+                    </div>
+                    {(() => {
+                      const kmE = km.map(m => ekliModel(m, ekParcalar));
+                      const gramlar14 = kmE.filter(m => Number(m.gram) > 0).map(m => gramDonustur(Number(m.gram), m.refAyar||"14K", "14K", Number(m.tasGram)||0));
+                      const ortGram14 = gramlar14.length > 0 ? gramlar14.reduce((a,x)=>a+x,0)/gramlar14.length : 0;
+                      let ortMly = 0;
+                      if (AKTIF_SIRKET_ONEK !== "bsp2_" && altinKgUSD > 0 && km.length > 0) {
+                        // Net satış milyemi: (işçilik + taş geliri − maliyet − taş kesintisi) ÷ gram — hesapla().karHas maliyet düşülmüş değerdir
+                        const milyemler = kmE.map(m => { const h = hesapla(m, m.refAyar, altinKgUSD, madenCarpan); return h.mamulGram > 0 ? h.karHas / h.mamulGram : 0; }).filter(x => x > 0);
+                        ortMly = milyemler.length > 0 ? milyemler.reduce((a,x)=>a+x,0)/milyemler.length : 0;
+                      }
+                      return (
+                        <div style={{ padding:"12px 14px 13px 16px", borderTop:"1px solid "+(kA?"#dedee2":"#2a2a2e"), display:"flex", alignItems:"center", gap:10, color:kYazi }}>
+                          <div style={{ minWidth:0, flex:1 }}>
+                            <div style={{ fontSize:16, fontWeight:600, lineHeight:1.3 }}>{kolAdGoster(kol.ad)}</div>
+                            <div title="Ortalama net kâr milyemi — maliyet milyemi düşülmüş" style={{ fontSize:12.5, color:kAlt, marginTop:4 }}>{km.length} model{altlar.length > 0 ? " · " + altlar.length + " alt koleksiyon" : ""}{ortGram14 > 0 && <> · {fN(ortGram14,2)} gr ort.</>}{ortMly > 0 && <> · <span style={{ color:"#2e8b57", fontWeight:600 }}>{fN(ortMly,3)} mly</span></>}</div>
+                          </div>
+                          {kol.on && <span style={{ fontSize:10, fontWeight:700, letterSpacing:"0.1em", color:kAlt, border:"1px solid "+(kA?"#d4d4d9":"#34343a"), borderRadius:6, padding:"2px 7px", flexShrink:0 }}>{kol.on}</span>}
+                          <div style={{ position:"relative", zIndex:3, flexShrink:0 }} onClick={e => e.stopPropagation()}>
+                      <button onClick={() => setKolMenu(kolMenu===kol.id ? null : kol.id)} title="İşlemler" style={{ width:26, height:26, borderRadius:"50%", background:"transparent", color:kAlt, border:"1px solid "+(kA?"#d4d4d9":"#34343a"), fontSize:12, fontWeight:800, cursor:"pointer", lineHeight:1, letterSpacing:1, display:"flex", alignItems:"center", justifyContent:"center" }}>⋯</button>
                       {kolMenu===kol.id && <>
                         <div onClick={() => setKolMenu(null)} style={{ position:"fixed", inset:0, zIndex:40 }}/>
-                        <div style={{ position:"absolute", right:0, top:"calc(100% + 6px)", zIndex:41, minWidth:190, background:T.bg2, border:"1px solid "+T.border, borderRadius:10, padding:4, boxShadow:"0 8px 24px rgba(0,0,0,0.4)" }}>
+                        <div style={{ position:"absolute", right:0, bottom:"calc(100% + 6px)", zIndex:41, minWidth:190, background:T.bg2, border:"1px solid "+T.border, borderRadius:10, padding:4, boxShadow:"0 8px 24px rgba(0,0,0,0.4)" }}>
                           {(() => {
                             const it = (label, fn, renk) => <button key={label} onClick={() => { setKolMenu(null); fn(); }} style={{ display:"block", width:"100%", textAlign:"left", background:"none", border:"none", borderRadius:6, padding:"8px 11px", color:renk || T.text, fontSize:12, fontWeight:600, cursor:"pointer" }}>{label}</button>;
                             return <>
@@ -16094,21 +16114,6 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                         </div>
                       </>}
                     </div>
-                    </div>
-                    {(() => {
-                      const kmE = km.map(m => ekliModel(m, ekParcalar));
-                      const gramlar14 = kmE.filter(m => Number(m.gram) > 0).map(m => gramDonustur(Number(m.gram), m.refAyar||"14K", "14K", Number(m.tasGram)||0));
-                      const ortGram14 = gramlar14.length > 0 ? gramlar14.reduce((a,x)=>a+x,0)/gramlar14.length : 0;
-                      let ortMly = 0;
-                      if (AKTIF_SIRKET_ONEK !== "bsp2_" && altinKgUSD > 0 && km.length > 0) {
-                        // Net satış milyemi: (işçilik + taş geliri − maliyet − taş kesintisi) ÷ gram — hesapla().karHas maliyet düşülmüş değerdir
-                        const milyemler = kmE.map(m => { const h = hesapla(m, m.refAyar, altinKgUSD, madenCarpan); return h.mamulGram > 0 ? h.karHas / h.mamulGram : 0; }).filter(x => x > 0);
-                        ortMly = milyemler.length > 0 ? milyemler.reduce((a,x)=>a+x,0)/milyemler.length : 0;
-                      }
-                      return (
-                        <div style={{ padding:"13px 18px 15px", display:"flex", justifyContent:"space-between", alignItems:"baseline", gap:10, color:kYazi }}>
-                          <div style={{ minWidth:0, fontSize:17, fontWeight:700, lineHeight:1.25 }}>{kol.ad}<span style={{ fontSize:13, fontWeight:400, color:kAlt, marginLeft:7 }}>{km.length}{altlar.length > 0 ? " · " + altlar.length + " alt" : ""}</span></div>
-                          {(ortGram14 > 0 || ortMly > 0) && <div title="Ortalama net kâr milyemi — maliyet milyemi düşülmüş" style={{ fontSize:13, whiteSpace:"nowrap", opacity:0.9 }}>{ortGram14 > 0 && <><b style={{ fontWeight:600 }}>{fN(ortGram14,2)}</b> gr</>}{ortGram14 > 0 && ortMly > 0 ? " · " : ""}{ortMly > 0 && <><b style={{ fontWeight:600 }}>{fN(ortMly,3)}</b> mly</>}</div>}
                         </div>
                       );
                     })()}
@@ -16246,7 +16251,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                 <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fill,minmax(150px,1fr))", gap:9, marginBottom:12 }}>
                   {kaynakBilgi.map(({ ka, adet, kapaklar }) => (
                     <div key={ka} onClick={()=>setOnEkF(ka)}
-                      style={{ borderRadius:10, overflow:"hidden", background:T.card, border:"1px solid "+T.border, cursor:"pointer" }}>
+                      style={{ borderRadius:10, overflow:"hidden", background:psTemaAcik(T)?"#ececee":T.card, border:"1px solid "+(psTemaAcik(T)?"#e0e0e3":T.border), cursor:"pointer" }}>
                       <div style={{ aspectRatio:"4/3", background:"#f3f3f3", display:"grid", gridTemplateColumns:"1fr 1fr", gridTemplateRows:"1fr 1fr", gap:1 }}>
                         {kapaklar.length > 0 ? [0,1,2,3].map(i => (
                           <div key={i} style={{ overflow:"hidden", background:"#eee" }}>
@@ -16275,7 +16280,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                 const katSut = katSutSayisi;
                 const genisKart = bilMi && katSut >= 3; // ızgara 3×sütun ince sütun: normal = 3, bileklik/kolye = sütun sayısı → satırda 3 bileklik
                 return (
-                  <div key={m.id} style={{ background:ik?"rgba(var(--vurgu-rgb),0.07)":"rgba(var(--vurgu-rgb),0.02)", border:"1px solid", borderColor:ik?"rgba(var(--vurgu-rgb),0.28)":"rgba(var(--vurgu-rgb),0.07)", borderRadius:11, overflow:"hidden", animation:"cardin .3s ease "+(i*.03)+"s both", gridColumn:"span "+(genisKart ? katSut : 3) }}>
+                  <div key={m.id} style={{ background:psTemaAcik(T)?(ik?"#e6e4dc":"#ececee"):(ik?"rgba(var(--vurgu-rgb),0.07)":"rgba(var(--vurgu-rgb),0.02)"), border:"1px solid", borderColor:ik?"rgba(var(--vurgu-rgb),0.28)":(psTemaAcik(T)?"#e0e0e3":"rgba(var(--vurgu-rgb),0.07)"), borderRadius:11, overflow:"hidden", animation:"cardin .3s ease "+(i*.03)+"s both", gridColumn:"span "+(genisKart ? katSut : 3) }}>
                     <div className="model-foto-wrap" style={{ position:"relative", ...(bilMi ? (katSut>=3 ? { aspectRatio: (5*katSut)+"/12" } : { height:264 }) : { aspectRatio:"5/4" }), background: bilMi ? "#f3f3f3" : "#f0f0f0", overflow:"hidden" }}>
                       {m.foto ? <img onClick={()=>openEM(m)} src={m.foto} alt="" style={{ ...(bilMi ? { width:"100%", height:"100%" } : { position:"absolute", top:"8.5%", left:"8.5%", width:"83%", height:"83%", ...FOTO_KENAR_SOLUK }), objectFit:"cover", objectPosition: m.kategori==="kolye" ? "50% 85%" : "center center", display:"block", ...(m.kategori==="kolye" ? { width:"72%", margin:"0 auto", ...FOTO_KENAR_SOLUK } : {}), cursor:"pointer" }}/> : <div onClick={()=>openEM(m)} style={{ width:"100%", height:"100%", display:"flex", alignItems:"center", justifyContent:"center", color:"rgba(var(--vurgu-rgb),0.1)", fontSize:24, cursor:"pointer" }}>-</div>}
                       {m.fotoTemiz && <div title="Arka planı temiz" style={{ position:"absolute", top:7, left:7, width:11, height:11, borderRadius:"50%", background:"#34c759", border:"2px solid #fff", boxShadow:"0 1px 4px rgba(0,0,0,0.35)", zIndex:5 }}/>}
