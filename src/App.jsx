@@ -1,7 +1,7 @@
 import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, yedekGetir, bugunYedekVarMi, tabloModelleriSenkron, tabloModelleriToplu, tabloModelSil, tabloSiparisleriSenkron, tabloSiparisleriToplu, tabloSiparisSil, tabloMusterileriYaz, akilliModelOku, akilliSiparisOku, akilliMusteriOku, islemKaydet, islemGecmisiGetir, realtimeBaslat, tabloKoleksiyonlariYaz, tabloKasaYaz, akilliKoleksiyonOku, akilliKasaOku, tabloKoleksiyonlariOku, tabloKasaOku, saglikDenetimi, ekranSunucuFarki, toptanciKaydet, toptancilariGetir, toptanciSil, vitrinGecmisiGetir, vitrinEnCokBakilan, vitrinOzetGetir, vitrinAnaliz, vitrinGetirGuvenli, siparisOlusturGuvenli, siparislerimGetirGuvenli, siparisIptalGuvenli, siparisGuncelleGuvenli, siparisMusteriGizleGuvenli, vitrinAktiviteKaydetGuvenli, vitrinSupheliCihazlar, vitrinCevrimiciMusteriler, radarTrendleriOku, radarKaynaklariOku, radarKanitlariOku, radarTumKanitlariOku, radarTrendGuncelle, radarTrendSil, radarManuelKanitEkle } from "./supabase.js";
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 
-const SURUM_TARIH = "30 Kas 19:00"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "1 Ara 14:10"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -90,10 +90,45 @@ const DURUMLAR = [
   { id: "cila",       l: "Cilada",        c: "#d4a017", s: 6 },
   { id: "tas_dus",    l: "Tas Dusuk",     c: "#c27ba0", s: 7 },
   { id: "kalite",     l: "Kalite",        c: "#9b59b6", s: 8 },
-  { id: "tamam",      l: "Tamamlandi",    c: "#6abf69", s: 9 },
-  { id: "teslim",     l: "Teslime Hazir", c: "#2ecc71", s: 10 },
+  { id: "teslim",     l: "Bitti (kasada)", c: "#2ecc71", s: 9 },   // MSK: üretim bitti, kasada, müşteriye teslim bekliyor (BSP: "Müşteriye teslim edildi" adıyla kullanır)
+  { id: "tamam",      l: "Teslim edildi", c: "#6abf69", s: 10 },  // MSK: müşteriye teslim edildi
   { id: "hurda",      l: "Hurda",         c: "#e85a4f", s: -1 },
 ];
+
+// MSK: siparişi KALEM bazında aylara dağıtır. Teslim edilen kalem teslim ayında kalır (gramı yalnız orada sayılır);
+// devredilmiş siparişin bitmemiş kalemleri "hayalet" (soluk, ay toplamına girmez); Bitti (kasada) kalemler net.
+// Tek parçaysa siparişin kendisini döndürür (hiçbir şey değişmez); bölünürse {..s, kalemler:alt küme, _dilim:{ay,tur,n,top}} dilimleri.
+function sipAyDilimle(s, ayAn, bitisT) {
+  if (!s || s.gecmisYukleme || ["bekliyor","red","iptal"].includes(s.onayDurum) || !(s.kalemler||[]).length) return [s];
+  const P = s.planAy || ayAn(s.tarih);
+  const kd = s.kalemDurumlar||{}, td = s.kalemTeslimTarih||{}, tm = s.kalemTamamTarih||{};
+  const devir = !!s.ayDevirKaynak && P > s.ayDevirKaynak;
+  const gr = {}; const hurdalar = [];
+  s.kalemler.forEach(k => {
+    const st = kd[k.id]||k.durum||"baslanmadi";
+    if (st==="hurda") { hurdalar.push(k); return; }
+    let ay = P, tur = "net";
+    if (st==="tamam") { const t = td[k.id]||tm[k.id]; if (t) ay = ayAn(t); else if (devir) ay = s.ayDevirKaynak; else { const b = bitisT(s); if (b) ay = ayAn(b); } }
+    else if (st!=="teslim" && devir) tur = "hay";
+    const a = ay+"|"+tur; (gr[a] = gr[a] || { ay, tur, kl: [], son: 0 }).kl.push(k);
+    if (st==="tamam") gr[a].son = Math.max(gr[a].son, td[k.id]||tm[k.id]||0);
+  });
+  const anahtar = Object.keys(gr); if (!anahtar.length) return [s];
+  if (anahtar.length===1 && gr[anahtar[0]].tur==="net" && gr[anahtar[0]].ay===P) return [s];
+  const ana = anahtar.sort((a,b)=>gr[b].kl.length-gr[a].kl.length)[0]; hurdalar.forEach(k => gr[ana].kl.push(k));
+  const top = s.kalemler.length; const orijG = s.durumGecmisi||[];
+  return anahtar.map(a => {
+    const g = gr[a]; const ds = g.kl.map(k => kd[k.id]||k.durum||"baslanmadi").filter(d=>d!=="hurda");
+    const acik = ds.filter(d=>d!=="tamam"); const pool = acik.length ? acik : ds;
+    const dom = pool.length ? [...pool].sort((x,y)=>pool.filter(v=>v===y).length-pool.filter(v=>v===x).length)[0] : "baslanmadi";
+    let gec = [...orijG];
+    if (orijG.length || dom==="tamam") {
+      if (dom!=="tamam" && dom!=="teslim") while (gec.length && ["tamam","teslim"].includes(gec[gec.length-1].durum)) gec.pop();
+      if (!gec.length || gec[gec.length-1].durum!==dom) gec.push({ durum: dom, tarih: g.son || (orijG.length ? orijG[orijG.length-1].tarih : s.tarih) || Date.now(), manuel: false });
+    }
+    return { ...s, kalemler: g.kl, durumGecmisi: gec, _dilim: { ay: g.ay, tur: g.tur, n: g.kl.length, top, tamam: !acik.length && ds.length>0 } };
+  });
+}
 
 const MIN_KAR = 0.05;
 const MIN_MLY = 0.020; // milyem/gr — bu altındaki modeller düşük karlı sayılır
@@ -14428,15 +14463,17 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     const _tam = (x) => x==="tamam" || x==="teslim";
     d = d.map(sp => {
       const ob = onceki.find(x => String(x.id)===String(sp.id)); if (!ob) return sp;
-      const kd = sp.kalemDurumlar||{}, od = ob.kalemDurumlar||{}; let tt = sp.kalemTamamTarih; let ag = sp.kalemAsamaGecmis;
+      const kd = sp.kalemDurumlar||{}, od = ob.kalemDurumlar||{}; let tt = sp.kalemTamamTarih; let ag = sp.kalemAsamaGecmis; let td = sp.kalemTeslimTarih; // td: kalem "tamam" (müşteriye teslim edildi) olduğu an
       (sp.kalemler||[]).forEach(k => {
         const yeni = kd[k.id]||k.durum||"baslanmadi", eski = od[k.id]||k.durum||"baslanmadi";
         // Aşama geçiş kaydı (Karlılık raporu › Aşama süreleri için): kalem aşama değiştirince {d: yeni aşama, t: zaman}
         if (yeni !== eski) ag = { ...(ag||{}), [k.id]: [ ...(((ag||{})[k.id])||[]), { d: yeni, t: Date.now() } ] };
         if (_tam(yeni) && !_tam(eski)) tt = { ...(tt||{}), [k.id]: Date.now() };
         else if (!_tam(yeni) && tt && tt[k.id]) { const c = { ...tt }; delete c[k.id]; tt = c; }
+        if (yeni==="tamam" && eski!=="tamam") td = { ...(td||{}), [k.id]: Date.now() };
+        else if (yeni!=="tamam" && td && td[k.id]) { const c = { ...td }; delete c[k.id]; td = c; }
       });
-      return (tt===sp.kalemTamamTarih && ag===sp.kalemAsamaGecmis) ? sp : { ...sp, kalemTamamTarih: tt, kalemAsamaGecmis: ag };
+      return (tt===sp.kalemTamamTarih && ag===sp.kalemAsamaGecmis && td===sp.kalemTeslimTarih) ? sp : { ...sp, kalemTamamTarih: tt, kalemAsamaGecmis: ag, kalemTeslimTarih: td };
     });
     let _gecmisN = 0;
     if (AKTIF_SIRKET_ONEK === "" && !(opts && opts.gecmisOto === false) && onceki.length > 0) {
@@ -14936,6 +14973,42 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     setDelOnay(null);
     if (m) islemKaydet(AKTIF_SIRKET_ONEK, "sil", "model", (m.kod || "") + " · " + (m.ad || ""));
   };
+  // OTOMATİK AY DEVRİ (yalnız MSK): ay değişince, geride kalan tamamlanmamış siparişler bu aya alınır. Ay başına bir kez; işaret v7aydevir_oto'da.
+  const ayDevirRef = useRef(false);
+  useEffect(() => {
+    if (AKTIF_SIRKET_ONEK !== "" || ayDevirRef.current || !siparisler.length) return;
+    ayDevirRef.current = true;
+    setTimeout(async () => {
+      try {
+        const ayAn = t => { const d = new Date(t); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); };
+        const bk = ayAn(Date.now());
+        const isaret = await ld("v7aydevir_oto2", {});
+        if (isaret && isaret.ay === bk) return;
+        const liste = siparislerRefGuvenli.current || [];
+        let n = 0, m = 0;
+        const yeni = liste.map(sp => {
+          if (!sp || sp.gecmisYukleme || ["bekliyor", "red", "iptal"].includes(sp.onayDurum)) return sp;
+          const sonD = (sp.durumGecmisi || []).slice(-1)[0];
+          const ay = sp.planAy || ayAn(sp.tarih);
+          const kdx0 = sp.kalemDurumlar || {}; const act = (sp.kalemler || []).map(k => kdx0[k.id] || k.durum || "baslanmadi").filter(d => d !== "hurda");
+          // tümü müşteriye teslim edildi ("tamam") → bittiği ayda durur; Bitti (kasada) teslim bekleyen sayılır → devreder. Kalem durumu hiç yoksa (eski kayıt) sipariş durumuna bakılır.
+          const tumTeslim = (act.length > 0 && act.every(d => d === "tamam")) || (!Object.keys(kdx0).length && !!sonD && sonD.durum === "tamam");
+          if (tumTeslim) {
+            const tds = Object.values(sp.kalemTeslimTarih || {}).concat(Object.values(sp.kalemTamamTarih || {})); const mt = tds.length ? Math.max(...tds) : 0;
+            const bAy = mt ? ayAn(mt) : (sonD && sonD.tarih ? ayAn(sonD.tarih) : ""); if (bAy && bAy > ay && bAy <= bk) { m++; return { ...sp, planAy: bAy }; } return sp;
+          }
+          if (ay >= bk) return sp;
+          // ertelenme kaydı (analiz için): hangi aydan hangi aya, ne zaman, hangi aşamada takılıydı
+          const dl = act.filter(d => d !== "tamam");
+          const asama = dl.length ? [...dl].sort((a, b) => dl.filter(v => v === b).length - dl.filter(v => v === a).length)[0] : "baslanmadi";
+          const eski = Array.isArray(sp.ayDevirGecmisi) ? sp.ayDevirGecmisi : [];
+          n++; return { ...sp, planAy: bk, ayDevirKaynak: ay, ayDevirTarih: Date.now(), ayDevirGecmisi: [...eski, { k: ay, h: bk, t: Date.now(), o: true, a: asama }] };
+        });
+        await sv("v7aydevir_oto2", { ay: bk, n, zaman: Date.now() });
+        if (n + m > 0) { svS(yeni, { gecmisOto: false }); toastGoster("ok", n + " tamamlanmayan sipariş bu aya (" + bk + ") devredildi"); islemKaydet(AKTIF_SIRKET_ONEK, "güncelle", "sipariş", "Otomatik ay devri: " + n + " sipariş → " + bk); }
+      } catch {}
+    }, 4000);
+  }, [siparisler.length]); // eslint-disable-line
   const delSip = id => {
     const sip = siparisler.find(s => s.id === id);
     if (sip && Array.isArray(sip.kalemler) && sip.kalemler.length > 0) {
@@ -16724,7 +16797,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     if (s.onayDurum==="bekliyor") return 0;
     if (s.onayDurum==="red"||s.onayDurum==="iptal") return 4;
     const son = SON(s); if (!son) return baslandiMi(s) ? 2 : 1;
-    return ["tamam","teslim"].includes(son.durum) ? 3 : 2;
+    return (AKTIF_SIRKET_ONEK==="" ? son.durum==="tamam" : ["tamam","teslim"].includes(son.durum)) ? 3 : 2; // MSK: "Bitti (kasada)" teslim bekliyor → tamamlanan sayılmaz
   };
   const GRUP_AD = ["Onay bekliyor","Başlanmadı","Üretimde","Tamamlanan","İptal / Red"];
   const chip = s => {
@@ -16802,7 +16875,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     if ((sipAsama==="tamam"||sipAsama==="teslim") && (s.tarih||0) < Date.now()-366*86400000) return false; // Tamamlandı: son 12 ay
     if (sipAsama) { if (s.onayDurum==="bekliyor"||s.onayDurum==="red"||s.onayDurum==="iptal") return false; const kd0=s.kalemDurumlar||{}; if (!(s.kalemler||[]).some(k=>{ const q0=kd0[k.id]||k.durum||"baslanmadi"; return (q0==="cizimde"?"baslanmadi":q0)===sipAsama; })) return false; }
     const son = SON(s);
-    if (tumuF && !sipAsama && !sipMusF && ["tamam","teslim"].includes(son?.durum)) return false; // Tümü: tamamlanan siparişler gizli (arama yapılınca bulunur)
+    if (tumuF && !sipAsama && !sipMusF && (AKTIF_SIRKET_ONEK==="" ? son?.durum==="tamam" : ["tamam","teslim"].includes(son?.durum))) return false; // Tümü: tamamlanan siparişler gizli (arama yapılınca bulunur)
     if (sipFiltre==="aktif") { if (!son||BIT.includes(son.durum)) return false; }
     if (sipFiltre==="baslanmadi") { if (s.durumGecmisi?.length || baslandiMi(s)) return false; }
     if (sipFiltre==="dokumde") { if (son?.durum!=="dokum") return false; }
@@ -16827,7 +16900,9 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     const kendi = ayAnahtar(s.tarih);
     const mevcut = s.planAy || kendi;
     if (mevcut===key) return;
-    svS(siparisler.map(sp=>{ if (sp.id!==s.id) return sp; const yeni={...sp}; if (key===kendi) delete yeni.planAy; else yeni.planAy=key; return yeni; }));
+    svS(siparisler.map(sp=>{ if (sp.id!==s.id) return sp; const yeni={...sp}; if (key===kendi) delete yeni.planAy; else yeni.planAy=key;
+      if (key > mevcut) { const kdx = sp.kalemDurumlar||{}; const dl = (sp.kalemler||[]).map(k=>kdx[k.id]||k.durum||"baslanmadi").filter(d=>d!=="hurda"); const asama = dl.length ? [...dl].sort((a,b)=>dl.filter(v=>v===b).length-dl.filter(v=>v===a).length)[0] : "baslanmadi"; yeni.ayDevirGecmisi = [...(Array.isArray(sp.ayDevirGecmisi)?sp.ayDevirGecmisi:[]), { k: mevcut, h: key, t: Date.now(), o: false, a: asama }]; } // elle ileri ay: ertelenme kaydı
+      return yeni; }));
     toastGoster("ok", (s.musKod||s.musteri||"Sipariş")+" → "+ayAdi(key)+" (planlanan ay)");
   };
   const filtreler = [
@@ -17095,14 +17170,16 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     const bugun = new Date(); const bk = ayAnahtar(bugun.getTime());
     // Aşama: Tamamlandı/Teslim seçiliyken sipariş, bittiği ayın sekmesinde görünür (planlanan ay değil)
     const bitisTarih = s => { const g = s.durumGecmisi || []; for (let i = g.length - 1; i >= 0; i--) if (["tamam","teslim"].includes(g[i].durum) && g[i].tarih) return g[i].tarih; return 0; };
-    const planAy = s => { if (sipAsama==="tamam" || sipAsama==="teslim") { const bt = bitisTarih(s); if (bt) return ayAnahtar(bt); } return s.planAy || ayAnahtar(s.tarih); };
-    const keys = new Set(liste.map(planAy)); keys.add(bk);
+    const planAy = s => { if (s._dilim) return s._dilim.ay; if (sipAsama==="tamam" || sipAsama==="teslim") { const bt = bitisTarih(s); if (bt) return ayAnahtar(bt); } return s.planAy || ayAnahtar(s.tarih); };
+    const listeD = (AKTIF_SIRKET_ONEK==="" && !(sipAsama==="tamam" || sipAsama==="teslim")) ? liste.flatMap(s => sipAyDilimle(s, ayAnahtar, bitisTarih)) : liste; // MSK: kalem bazlı ay dilimleri (teslim edilenler teslim ayında, devreden bitmemişler hayalet)
+    const gnD = s => (s._dilim && s._dilim.tur==="hay") ? 5 : grupNo(s); // 5 = hayalet (devreden, bitmemiş)
+    const keys = new Set(listeD.map(planAy)); keys.add(bk);
     for (let i=1;i<=2;i++) keys.add(ayAnahtar(new Date(bugun.getFullYear(),bugun.getMonth()+i,1).getTime()));
     const sirKeys = [...keys].sort();
-    const bitti = s => { const g=grupNo(s); return g===3||g===4; };
+    const bitti = s => { const g=gnD(s); return g===3||g===4; };
     const tamAsamaF = sipAsama==="tamam" || sipAsama==="teslim";
     const gorunen = (() => { const f = sipAyAcik.filter(k=>sirKeys.includes(k)); const base = f.length ? f : [bk];
-      if (tamAsamaF && !base.some(k=>liste.some(s=>planAy(s)===k))) { const ks = sirKeys.filter(k=>liste.some(s=>planAy(s)===k)); if (ks.length) return [ks[ks.length-1]]; }
+      if (tamAsamaF && !base.some(k=>listeD.some(s=>planAy(s)===k))) { const ks = sirKeys.filter(k=>listeD.some(s=>planAy(s)===k)); if (ks.length) return [ks[ks.length-1]]; }
       return base; })();
     const gorKeys = sirKeys.filter(k=>gorunen.includes(k));
     const coklu = gorKeys.length>1;
@@ -17112,13 +17189,13 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     const kartGen = (ayGen - 24*(nSut-1)) / nSut;
     const kartZoom = 0.95 * (sipSutun>0 ? Math.min(1, Math.max(0.4, kartGen/560)) : 1);
     const sekmeBirak = (e,key) => { e.preventDefault(); const sp=siparisler.find(x=>x.id===(sipSurukle||e.dataTransfer.getData("text/plain"))); setSipSurukle(""); setSipHedefAy(""); if (sp) aya_tasi(sp,key); };
-    const sekmeKeys = sirKeys.filter(k => k===bk || gorunen.includes(k) || liste.some(s=>planAy(s)===k));
+    const sekmeKeys = sirKeys.filter(k => k===bk || gorunen.includes(k) || listeD.some(s=>planAy(s)===k));
     return (
       <div>
       {AKTIF_SIRKET_ONEK==="" && <HaftaSerit T={T} siparisler={siparisler} altinKgUSD={altinKgUSD} madenCarpan={madenCarpan} aktif={sipFiltre==="hbitecek"} onTikla={()=>{ setSipAsama(""); setSipFiltre(sipFiltre==="hbitecek" ? "tumu" : "hbitecek"); }}/>}
       <div className="sm-ay" style={{ display:"flex", gap:6, flexWrap:"wrap", alignItems:"center", marginBottom:12 }}>
         {sekmeKeys.map(k => {
-          const sk = liste.filter(s=>planAy(s)===k);
+          const sk = listeD.filter(s=>planAy(s)===k);
           const gec = sk.some(s=>!bitti(s) && ozet(s).gecikti);
           const on = gorunen.includes(k);
           return (
@@ -17143,10 +17220,12 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
 @media(max-width:700px){.sm-grid{grid-template-columns:minmax(0,1fr)!important;gap:10px!important}.sm-oc{zoom:1!important;padding:12px 14px!important}.sm-oc-eski{display:none!important}.sm-oc-yeni{display:block}.sm-mbar{height:6px!important}.sm-mgr{flex-wrap:nowrap!important;overflow-x:auto;gap:8px!important;-webkit-overflow-scrolling:touch}.sm-mgr>div{flex:0 0 auto;background:rgba(128,128,128,.12);border-radius:10px;padding:5px 10px}.sm-mgr>div[style*="margin-left"]{margin-left:0!important;text-align:left!important}}`}</style>
       <div style={{ display:"flex", gap:12, paddingBottom:10, alignItems:"stretch", minHeight:"calc(100vh - 340px)" }}>
         {gorKeys.map(key => {
-          const sl = liste.filter(s=>planAy(s)===key).sort((a,b)=> tamAsamaF ? ((bitisTarih(b)||b.tarih||0)-(bitisTarih(a)||a.tarih||0)) : (((grupNo(a)===3)-(grupNo(b)===3)) || (b.tarih-a.tarih))); // tamamlananlar en sonda (Tamamlandı filtresinde: en yeni biten üstte)
+          const sl = listeD.filter(s=>planAy(s)===key).sort((a,b)=> tamAsamaF ? ((bitisTarih(b)||b.tarih||0)-(bitisTarih(a)||a.tarih||0)) : (((gnD(a)===3?2:gnD(a)===5?1:0)-(gnD(b)===3?2:gnD(b)===5?1:0)) || (b.tarih-a.tarih))); // tamamlananlar en sonda (Tamamlandı filtresinde: en yeni biten üstte)
           const oz = sl.map(s=>ozet(s));
-          const nTam = sl.filter(s=>grupNo(s)===3).length, tamAcikAy = !!sipTamAcik[key] || tamAsamaF;
-          const ozAcik = oz.filter((o,ix)=>grupNo(sl[ix])!==3); // ay toplamı: tamamlananlar düşülür
+          const nTam = sl.filter(s=>gnD(s)===3).length, tamAcikAy = !!sipTamAcik[key] || tamAsamaF;
+          const ozAcik = oz.filter((o,ix)=>gnD(sl[ix])!==3 && gnD(sl[ix])!==1 && gnD(sl[ix])!==5); // ay toplamı: tamamlananlar ve henüz başlanmamışlar (ayrı gösterilir) düşülür
+          const ozBas = oz.filter((o,ix)=>gnD(sl[ix])===1);
+          const ozHay = oz.filter((o,ix)=>gnD(sl[ix])===5); // devreden, bitmemiş (hayalet): ay kg'sine girmez // Başlanmadı: ay kg'sini meşgul etmesin, ayrı tutulur
           const topGum = ozAcik.reduce((a,o)=>a+o.gumus,0), topAlt = ozAcik.reduce((a,o)=>a+o.altin,0);
           const ayTop = {}; ozAcik.forEach(o=>Object.entries(o.ayarlar).forEach(([a,g])=>{ ayTop[a]=(ayTop[a]||0)+g; }));
           const hedef = sipHedefAy===key && sipSurukle;
@@ -17157,7 +17236,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
               onDrop={e=>{ e.preventDefault(); const sp=siparisler.find(x=>x.id===(sipSurukle||e.dataTransfer.getData("text/plain"))); setSipSurukle(""); setSipHedefAy(""); if (sp) aya_tasi(sp,key); }}
               style={{ flex:"1 1 0", minWidth:0, background:hedef?"rgba(var(--vurgu-rgb),0.12)":(_acikTema?T.card:"#000"), backdropFilter:"blur(6px)", WebkitBackdropFilter:"blur(6px)", border:"1px "+(hedef?"dashed":"solid")+" "+(hedef?"var(--vurgu)":"rgba(128,128,128,0.2)"), boxShadow:"0 2px 18px rgba(0,0,0,0.05), inset 0 1px 0 rgba(255,255,255,0.25)", borderRadius:20, padding:14, minHeight:200 }}>
               {(() => {
-                const aktifSl = sl.map((s,ix)=>({s,o:oz[ix],g:grupNo(s)})).filter(x=>x.g!==4);
+                const aktifSl = sl.map((s,ix)=>({s,o:oz[ix],g:gnD(s)})).filter(x=>x.g!==4 && x.g!==1 && x.g!==5);
                 const topGr = aktifSl.reduce((a,x)=>a+x.o.gram,0);
                 const tamG = aktifSl.filter(x=>x.g===3).reduce((a,x)=>a+x.o.gram,0);
                 const uretG = aktifSl.filter(x=>x.g===2).reduce((a,x)=>a+x.o.gram,0);
@@ -17169,18 +17248,22 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                 { const acikT = ozAcik.reduce((a,o)=>a+(sipMetal==="gumus"?o.acikGumus:o.acikAltin),0), toplT = sipMetal==="gumus"?topGum:topAlt; if (toplT-acikT > 0.05) sutunlar.push(["Bitmemiş", acikT, false]); } // bitmiş kalem varsa: kalem bazlı bitmemiş gram
                 if (sipMetal!=="gumus" && altinAyar.length>1) altinAyar.forEach(([a,g])=>sutunlar.push([a,g,false]));
                 if (sipMetal==="tumu" && topGum>0) sutunlar.push(["925 gümüş", topGum, false]);
+                const basGr = ozBas.reduce((a,o)=>a+(sipMetal==="gumus"?o.gumus:o.altin),0);
+                if (ozBas.length > 0 && !sipAsama) sutunlar.push(["Başlanmadı · "+ozBas.length+" sipariş", basGr, false, true]);
+                const hayGr = ozHay.reduce((a,o)=>a+(sipMetal==="gumus"?o.gumus:o.altin),0);
+                if (ozHay.length > 0 && !sipAsama) sutunlar.push(["Devreden · "+ozHay.length+" sipariş (bitmemiş)", hayGr, false, true]);
                 return (
                   <div style={{ padding:"0 2px 10px" }}>
                     <div style={{ display:"flex", justifyContent:"space-between", alignItems:"baseline", gap:8 }}>
                       <span style={{ fontSize:15, fontWeight:600, color:key===bk?GOLD:"var(--goldtext)" }}>{ayAdi(key)}{key===bk && <span style={{ fontSize:10, marginLeft:6, color:"#6abf69", fontWeight:500 }}>● bu ay</span>}{sipAsama && <span onClick={()=>setSipAsama("")} title="Aşama filtresini kaldır" style={{ fontSize:11, marginLeft:8, color:"var(--goldtext)", fontWeight:500, border:"1px solid rgba(var(--vurgu-rgb),0.4)", background:"rgba(var(--vurgu-rgb),0.12)", borderRadius:8, padding:"2px 8px", cursor:"pointer" }}>Aşama: {asamaAd}  ×</span>}</span>
-                      <span style={{ fontSize:11, color:"#998a6e" }}>{sipAsama ? sl.length+" sipariş "+asamaAd.toLowerCase()+" · "+fN(asamaGr,0)+" gr" : (sl.length-nTam)+" açık"+(nTam>0 ? " · "+nTam+" tamamlanan" : "")}</span>
+                      <span style={{ fontSize:11, color:"#998a6e" }}>{sipAsama ? sl.length+" sipariş "+asamaAd.toLowerCase()+" · "+fN(asamaGr,0)+" gr" : (sl.length-nTam-ozBas.length-ozHay.length)+" açık"+(ozBas.length>0 ? " · "+ozBas.length+" başlanmadı" : "")+(ozHay.length>0 ? " · "+ozHay.length+" devreden" : "")+(nTam>0 ? " · "+nTam+" tamamlanan" : "")}</span>
                     </div>
                     <div className="sm-mbar" title={"%"+Math.round(pTam)+" tamamlandı · %"+Math.round(pUret)+" üretimde"} style={{ display:"flex", height:3, borderRadius:2, overflow:"hidden", background:"rgba(128,128,128,0.2)", margin:"8px 0 7px" }}>
                       <div style={{ width:pTam+"%", background:"#5fae6e" }}/><div style={{ width:pUret+"%", background:"#d4a017", opacity:.7 }}/>
                     </div>
                     <div className="sm-mgr" style={{ display:"flex", gap:16, flexWrap:"wrap" }}>
-                      {sutunlar.map(([e,g,ana])=>(
-                        <div key={e}>
+                      {sutunlar.map(([e,g,ana,soluk])=>(
+                        <div key={e} style={soluk ? { opacity:.65, borderLeft:"1px solid rgba(128,128,128,0.3)", paddingLeft:12 } : undefined}>
                           <div style={{ fontSize:10, color:"#998a6e", letterSpacing:.3 }}>{e}</div>
                           <div style={{ fontSize:ana?15:13, fontWeight:ana?600:500, color:e.startsWith("925")||e==="Gümüş"?"#9aa4b2":T.text }}>{fN(g,1)}{ana && <span style={{ fontSize:10, color:"#998a6e", fontWeight:500 }}> gr</span>}</div>
                         </div>
@@ -17193,7 +17276,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
               <div className="sm-grid" style={{ display:"grid", gridTemplateColumns:sipSutun>0 ? "repeat("+sipSutun+", minmax(0, 1fr))" : "repeat(auto-fill, minmax(max("+(coklu?520:560)+"px, calc((100% - 72px) / 4)), 1fr))", gridAutoRows:nTam>0?"auto":"1fr", gap:24, alignItems:"stretch" }}>
                 {sl.length===0 && <div style={{ gridColumn:"1 / -1", color:"#665d4a", fontSize:12, textAlign:"center", padding:"24px 0" }}>Buraya sürükleyip bırak</div>}
                 {sl.map((s,i) => {
-                  const tamSip = grupNo(s)===3;
+                  const tamSip = gnD(s)===3;
                   if (tamSip && !tamAcikAy) return (i===sl.length-nTam) ? <button key={"tamBaslik"+key} onClick={()=>setSipTamAcik(p=>({...p,[key]:true}))} style={{ gridColumn:"1 / -1", background:"transparent", border:"1px dashed "+T.border, borderRadius:10, padding:"10px 14px", color:T.sub, fontSize:13, fontWeight:600, cursor:"pointer", textAlign:"left" }}>▸ Tamamlanan ({nTam}) — göstermek için tıkla</button> : null;
                   const o = oz[i], c = chip(s);
                   const teslimT = s.teslimTarihi ? new Date(s.teslimTarihi).getTime() : 0;
@@ -17205,11 +17288,11 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                     : { ...o, altin:o.acikAltin, gumus:o.acikGumus, adet:o.acikAdet, ayarlar:o.acikAyarlar };
                   const fotoHepsi = (s.kalemler||[]).filter(k=>k.foto && (!kismiOzet || (tamAsamaF ? bitKalem(k) : !bitKalem(k)))); const fotolar = fotoHepsi.slice(0,8);
                   return (
-                    <Fragment key={s.id}>
+                    <Fragment key={s.id+(s._dilim ? "|"+s._dilim.ay+s._dilim.tur : "")}>
                     {tamSip && !tamAsamaF && i===sl.length-nTam && <button onClick={()=>setSipTamAcik(p=>({...p,[key]:false}))} style={{ gridColumn:"1 / -1", background:"transparent", border:"1px dashed "+T.border, borderRadius:10, padding:"10px 14px", color:T.sub, fontSize:13, fontWeight:600, cursor:"pointer", textAlign:"left" }}>▾ Tamamlanan ({nTam}) — gizlemek için tıkla</button>}
                     <div draggable={!bitti(s)} onDragStart={e=>{ setSipSurukle(s.id); e.dataTransfer.setData("text/plain", s.id); e.dataTransfer.effectAllowed="move"; }} onDragEnd={()=>{ setSipSurukle(""); setSipHedefAy(""); }}
                       onClick={()=>setSipDrawer(s.id)}
-                      className="sm-oc" style={{ display:"flex", flexDirection:"column", cursor:bitti(s)?"default":"grab", opacity:sipSurukle===s.id?0.4:1, zoom:kartZoom, padding:"12px 14px", borderRadius:12, background:_acikTema?"#f8f8f9":"#0c0c0c", color:_yazi, ...isik(c.c), border:"1px solid "+(_acikTema?T.border:"#2c2c2c"), borderLeft:"3px solid "+c.c }}>
+                      className="sm-oc" style={{ display:"flex", flexDirection:"column", cursor:bitti(s)?"default":"grab", opacity:sipSurukle===s.id?0.4:(s._dilim && s._dilim.tur==="hay" ? 0.45 : 1), zoom:kartZoom, padding:"12px 14px", borderRadius:12, background:_acikTema?"#f8f8f9":"#0c0c0c", color:_yazi, ...isik(c.c), border:"1px solid "+(_acikTema?T.border:"#2c2c2c"), borderLeft:"3px solid "+c.c }}>
                       {/* Telefon: sade kart (masaüstünde gizli) */}
                       <div className="sm-oc-yeni">
                         <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start", gap:8 }}>
@@ -17256,6 +17339,8 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                       </div>
                       <div style={{ display:"flex", gap:9, flexWrap:"nowrap", marginTop:8, alignItems:"center" }}>
                         <span style={kutuS()}>Sip. {gTarihU(s.tarih)}</span>
+                        {s._dilim && (s._dilim.tur==="hay" ? <span style={kutuS()} title="Devreden, henüz bitmemiş kalemler: ay toplamına girmez">Devreden · {s._dilim.n}/{s._dilim.top} kalem</span> : s._dilim.n < s._dilim.top && <span style={kutuS()} title="Siparişin diğer kalemleri başka ayda">{s._dilim.tamam ? "Teslim edilen" : "Bu ay"} {s._dilim.n}/{s._dilim.top} kalem</span>)}
+                        {s.ayDevirKaynak && s.planAy && s.planAy > s.ayDevirKaynak && <span style={kutuS()} title="Tamamlanmadığı için otomatik devredildi">Devir: {ayAdi(s.ayDevirKaynak).split(" ")[0]}</span>}
                         <span style={kutuS({ color:gecikti?"#ff5a4d":_yazi, fontWeight:gecikti?600:400 })}>Teslim {s.teslimTarihi?gTarihU(teslimT):"—"}{gecikti && " ⚠"}</span>
                         {kfAdm && (() => { const z = kfOz(s, o); const c = z.dusuk ? "#ff5a4d" : (_acikTema ? "#1f8a4c" : "#6abf69");
                           return <span title={"Sipariş işçilik toplamı · net kâr (has) · net kâr milyemi (maliyet düşülmüş). Minimum "+fN(z.min,3)} style={{ minWidth:0, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap", fontSize:12.1, lineHeight:"17px", color:_yazi }}><b>{kfUSD(o.isc)}</b>{z.has && <span style={{ color:c, fontWeight:600 }}> · {fN(o.kar,3)} has · {fN(z.net,3)} mly{z.dusuk && " ⚠ min "+fN(z.min,3)}</span>}</span>; })()}
