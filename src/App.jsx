@@ -1,7 +1,7 @@
 import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, yedekGetir, bugunYedekVarMi, tabloModelleriSenkron, tabloModelleriToplu, tabloModelSil, tabloSiparisleriSenkron, tabloSiparisleriToplu, tabloSiparisSil, tabloMusterileriYaz, akilliModelOku, akilliSiparisOku, akilliMusteriOku, islemKaydet, islemGecmisiGetir, realtimeBaslat, tabloKoleksiyonlariYaz, tabloKasaYaz, akilliKoleksiyonOku, akilliKasaOku, tabloKoleksiyonlariOku, tabloKasaOku, saglikDenetimi, ekranSunucuFarki, toptanciKaydet, toptancilariGetir, toptanciSil, vitrinGecmisiGetir, vitrinEnCokBakilan, vitrinOzetGetir, vitrinAnaliz, vitrinGetirGuvenli, siparisOlusturGuvenli, siparislerimGetirGuvenli, siparisIptalGuvenli, siparisGuncelleGuvenli, siparisMusteriGizleGuvenli, vitrinAktiviteKaydetGuvenli, vitrinSupheliCihazlar, vitrinCevrimiciMusteriler, radarTrendleriOku, radarKaynaklariOku, radarKanitlariOku, radarTumKanitlariOku, radarTrendGuncelle, radarTrendSil, radarManuelKanitEkle } from "./supabase.js";
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 
-const SURUM_TARIH = "2 Ara 12:40"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "2 Ara 13:10"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -15157,6 +15157,8 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
   };
   const [kartGeri, setKartGeri] = useState({});
   const [kartDurum, setKartDurum] = useState({});
+  const [kartMenu, setKartMenu] = useState(null);   // model kartı ⋯ menüsü
+  const [kartTablo, setKartTablo] = useState(null); // model kartı: kâr / ayar tablosu katmanı (kart boyutu değişmez)
   const [kartKoru, setKartKoru] = useState({});
   const [kartKoruModal, setKartKoruModal] = useState(null);
   const blobDataUrl = (blob) => new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(blob); });
@@ -16280,7 +16282,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                 const katSut = katSutSayisi;
                 const genisKart = bilMi && katSut >= 3; // ızgara 3×sütun ince sütun: normal = 3, bileklik/kolye = sütun sayısı → satırda 3 bileklik
                 return (
-                  <div key={m.id} style={{ background:psTemaAcik(T)?(ik?"#e6e4dc":"#ececee"):(ik?"rgba(var(--vurgu-rgb),0.07)":"rgba(var(--vurgu-rgb),0.02)"), border:"1px solid", borderColor:ik?"rgba(var(--vurgu-rgb),0.28)":(psTemaAcik(T)?"#e0e0e3":"rgba(var(--vurgu-rgb),0.07)"), borderRadius:11, overflow:"hidden", animation:"cardin .3s ease "+(i*.03)+"s both", gridColumn:"span "+(genisKart ? katSut : 3) }}>
+                  <div key={m.id} style={{ background:psTemaAcik(T)?(ik?"#e6e4dc":"#ececee"):(ik?"rgba(var(--vurgu-rgb),0.07)":"rgba(var(--vurgu-rgb),0.02)"), border:"1px solid", borderColor:ik?"rgba(var(--vurgu-rgb),0.28)":(psTemaAcik(T)?"#e0e0e3":"rgba(var(--vurgu-rgb),0.07)"), borderRadius:11, overflow:"hidden", animation:"cardin .3s ease "+(i*.03)+"s both", gridColumn:"span "+(genisKart ? katSut : 3), display:"flex", flexDirection:"column", position:"relative" }} className="mk-kart">
                     <div className="model-foto-wrap" style={{ position:"relative", ...(bilMi ? (katSut>=3 ? { aspectRatio: (5*katSut)+"/12" } : { height:264 }) : { aspectRatio:"5/4" }), background: bilMi ? "#f3f3f3" : "#f0f0f0", overflow:"hidden" }}>
                       {m.foto ? <img onClick={()=>openEM(m)} src={m.foto} alt="" style={{ ...(bilMi ? { width:"100%", height:"100%" } : { position:"absolute", top:"8.5%", left:"8.5%", width:"83%", height:"83%", ...FOTO_KENAR_SOLUK }), objectFit:"cover", objectPosition: m.kategori==="kolye" ? "50% 85%" : "center center", display:"block", ...(m.kategori==="kolye" ? { width:"72%", margin:"0 auto", ...FOTO_KENAR_SOLUK } : {}), cursor:"pointer" }}/> : <div onClick={()=>openEM(m)} style={{ width:"100%", height:"100%", display:"flex", alignItems:"center", justifyContent:"center", color:"rgba(var(--vurgu-rgb),0.1)", fontSize:24, cursor:"pointer" }}>-</div>}
                       {m.fotoTemiz && <div title="Arka planı temiz" style={{ position:"absolute", top:7, left:7, width:11, height:11, borderRadius:"50%", background:"#34c759", border:"2px solid #fff", boxShadow:"0 1px 4px rgba(0,0,0,0.35)", zIndex:5 }}/>}
@@ -16306,13 +16308,12 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                       {seciliModeller.has(m.id) && <div style={{ position:"absolute", inset:0, background:"rgba(91,155,213,0.15)", border:"2px solid rgba(91,155,213,0.5)", pointerEvents:"none" }}/>}
                       {h&&h.karUyari&&!h.gumusMu&&AKTIF_SIRKET_ONEK !== "bsp2_" && <div style={{ position:"absolute", bottom:3, left:3, background:"rgba(232,90,79,0.88)", color:"#fff", padding:"1px 5px", borderRadius:3, fontSize:6, fontWeight:800 }}>⚠ {fN(h.karMly,3)} mly/gr</div>}
                       {(m.satisSayisi||0)>0 && <div style={{ position:"absolute", top:4, left:4, background:"rgba(106,191,105,0.85)", color:"#fff", padding:"1px 5px", borderRadius:3, fontSize:6, fontWeight:800 }}>{m.satisSayisi}x</div>}
-                    </div>
                     {m.foto && (() => {
                       const mesgul = !!kartDurum[m.id];
                       const gecmis = (kartGeri[m.id] || []).length;
                       const ib = { background:"transparent", border:"none", borderRadius:5, padding:"1px 7px", color:T.sub, fontSize:13, fontWeight:700, cursor:mesgul?"wait":"pointer", lineHeight:"20px", opacity:mesgul?0.45:1 };
                       return (
-                        <div onClick={e=>e.stopPropagation()} style={{ display:"flex", gap:2, padding:"4px 8px 0", alignItems:"center", flexWrap:"wrap" }}>
+                        <div className="mk-arac" onClick={e=>e.stopPropagation()} style={{ position:"absolute", left:6, right:6, bottom:6, display:"flex", gap:2, padding:"2px 6px", alignItems:"center", justifyContent:"center", flexWrap:"wrap", background:"rgba(255,255,255,0.94)", borderRadius:8, boxShadow:"0 2px 8px rgba(0,0,0,0.14)", zIndex:6 }}>
                           <button onClick={()=>kartFotoAI(m)} disabled={mesgul} title={m.fotoTemiz ? "Arka planı yeniden sil" : "Arka planı sil"} style={{ ...ib, color:"var(--vurgu)" }}>{mesgul ? "⏳" : "✨"}</button>
                           <button onClick={()=>setKartKoruModal(m)} disabled={mesgul} title="Korunacak bölgeleri işaretle" style={{ ...ib, ...(kartKoru[m.id] ? { color:"#e0175f" } : {}) }}>🖌{kartKoru[m.id] ? "✓" : ""}</button>
                           <span style={{ width:1, height:14, background:T.border, margin:"0 3px" }}/>
@@ -16323,25 +16324,9 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                         </div>
                       );
                     })()}
-                    <div style={{ padding:"6px 8px" }}>
-                      <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:2 }}>
-                        {m.kategori && <span style={{ background:"rgba(var(--vurgu-rgb),0.12)", color:GOLD, padding:"1px 5px", borderRadius:3, fontSize:7, fontWeight:600 }}>{(KATEGORILER.find(k=>k.id===m.kategori)||{l:m.kategori}).l}</span>}
-                        {m.kod && m.kod.match(/[-_](R|B|Y|V?\d+)$/i) && <span style={{ background:"rgba(91,155,213,0.12)", color:"#5b9bd5", padding:"1px 5px", borderRadius:3, fontSize:7, fontWeight:700 }}>VERSİYON</span>}
-                        {m.kod && <span style={{ fontSize:9, color:GOLD, fontWeight:700 }}>{m.kod}</span>}
-                      </div>
-                      {m.ac && <div style={{ fontSize:13, fontWeight:700, color:"var(--goldtext)", marginBottom:2 }}>{m.ac}</div>}
-                      <div style={{ display:"flex", gap:3, flexWrap:"wrap", marginBottom:2 }}>
-                        {m.gram>0 && <span style={{ fontSize:6, color:T.sub, background:"rgba(var(--vurgu-rgb),0.07)", padding:"1px 3px", borderRadius:2, fontWeight:600 }}>{m.gram}gr</span>}
-                        {m.refAyar && <span style={{ fontSize:6, color:T.sub, background:"rgba(var(--vurgu-rgb),0.07)", padding:"1px 3px", borderRadius:2, fontWeight:600 }}>{m.refAyar}</span>}
-                        {m.tasGram>0 && <span style={{ fontSize:6, color:"#5b9bd5", background:"rgba(91,155,213,0.08)", padding:"1px 3px", borderRadius:2, fontWeight:600 }}>
-                          {m.taslar?.length>0 ? m.taslar.map(t=>t.sekil+" "+t.boyut+"×"+t.adet).join(" + ")+" = "+fN(m.tasGram,4)+"gr" : (m.tasSekil&&m.tasBoyut&&m.tasAdet ? m.tasSekil+" "+m.tasBoyut+"mm ×"+m.tasAdet+" = "+fN(m.tasGram,4)+"gr" : "Tas:"+fN(m.tasGram,4)+"gr")}
-                        </span>}
-                        {AKTIF_SIRKET_ONEK !== "bsp2_" && m.iscilikDolar>0 && <span title="Genel işçilik (ayar bazlı fiyatı olmayan ayarlarda bu geçerli)" style={{ fontSize:6, color:"#e8833a", background:"rgba(232,131,58,0.08)", padding:"1px 3px", borderRadius:2, fontWeight:600 }}>{m.iscilikBirim==="milyem" ? fN(m.iscilikDolar,3)+" mly" : fUSD(m.iscilikDolar)+"/gr"}</span>}
-                        {AKTIF_SIRKET_ONEK !== "bsp2_" && Object.entries(m.iscilikAyarlar||{}).sort((a,b)=>(parseInt(a[0])||0)-(parseInt(b[0])||0)).map(([ay,v]) => (
-                          <span key={ay} title={ay+" için ayrı işçilik"} style={{ fontSize:6, color:"#e8833a", background:"rgba(232,131,58,0.14)", border:"1px solid rgba(232,131,58,0.3)", padding:"0px 3px", borderRadius:2, fontWeight:700 }}>{ay}: {(v.birim==="milyem") ? fN(Number(v.dolar)||0,3)+" mly" : fUSD(Number(v.dolar)||0)+"/gr"}</span>
-                        ))}
-                        {(m.etiketler||[]).slice(0,2).map(e => <span key={e} style={{ fontSize:6, color:"#a78bfa", background:"rgba(167,139,250,0.08)", padding:"1px 3px", borderRadius:2, fontWeight:600 }}>#{e}</span>)}
-                      </div>
+                      {kartTablo===m.id && (
+                        <div onClick={e=>e.stopPropagation()} style={{ position:"absolute", inset:0, background:psTemaAcik(T)?"rgba(248,248,249,0.97)":"rgba(16,16,18,0.96)", zIndex:8, overflowY:"auto", padding:"8px 8px 6px" }}>
+                          <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:4 }}><span style={{ fontSize:10, fontWeight:700, color:T.sub }}>{m.kod}</span><button onClick={()=>setKartTablo(null)} style={{ background:"transparent", border:"none", color:T.sub, fontSize:13, cursor:"pointer", padding:"0 4px" }}>✕</button></div>
                       {AKTIF_SIRKET_ONEK === "bsp2_" ? (
                         <div style={{ background:T.header, border:"1px solid "+T.border, borderRadius:6, padding:"4px 6px", marginTop:2 }}>
                           {Array.isArray(m.setParcalari) && m.setParcalari.length > 0 ? (
@@ -16433,18 +16418,69 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                         </div>
                       )}
                       </>)}
-                      <div style={{ display:"flex", gap:3, marginTop:4, justifyContent:"flex-end" }}>
-                        <button onClick={e=>{ e.stopPropagation(); setSeciliModeller(prev=>{ const s=new Set(prev); s.has(m.id)?s.delete(m.id):s.add(m.id); return s; }); }} style={{ background:seciliModeller.has(m.id)?"rgba(91,155,213,0.2)":"rgba(91,155,213,0.06)", border:"1px solid "+(seciliModeller.has(m.id)?"rgba(91,155,213,0.5)":"rgba(91,155,213,0.15)"), borderRadius:3, padding:"2px 5px", color:"#5b9bd5", fontSize:7, fontWeight:700, cursor:"pointer" }}>{seciliModeller.has(m.id)?"✓ Seçildi":"□ Seç"}</button>
-                        <button onClick={()=>setKopyalaModal({ model:m, hedefKolId:"" })} style={{ background:"rgba(91,155,213,0.09)", border:"none", borderRadius:3, padding:"2px 5px", color:"#5b9bd5", fontSize:7, fontWeight:700, cursor:"pointer" }}>Kopyala</button>
-                        <button onClick={()=>setDelOnay({ type:"mod", id:m.id })} style={{ background:"rgba(232,90,79,0.07)", border:"none", borderRadius:3, padding:"2px 4px", color:"#e85a4f", fontSize:7, fontWeight:700, cursor:"pointer" }}>Sil</button>
-                      </div>
+                        </div>
+                      )}
                     </div>
+                    {(() => {
+                      const katAd = m.kategori ? (KATEGORILER.find(k=>k.id===m.kategori)||{l:m.kategori}).l : "";
+                      const versiyon = !!(m.kod && m.kod.match(/[-_](R|B|Y|V?\d+)$/i));
+                      const fiyat = AKTIF_SIRKET_ONEK !== "bsp2_" && m.iscilikDolar>0 ? (m.iscilikBirim==="milyem" ? fN(m.iscilikDolar,3)+" mly" : fUSD(m.iscilikDolar)+"/gr") : "";
+                      const tasN = m.taslar?.length>0 ? m.taslar.reduce((a,t)=>a+(Number(t.adet)||0),0) : (Number(m.tasAdet)||0);
+                      const tasAcik = m.tasGram>0 ? (m.taslar?.length>0 ? m.taslar.map(t=>t.sekil+" "+t.boyut+"×"+t.adet).join(" + ")+" = "+fN(m.tasGram,4)+" gr" : (m.tasSekil&&m.tasBoyut&&m.tasAdet ? m.tasSekil+" "+m.tasBoyut+"mm ×"+m.tasAdet+" = "+fN(m.tasGram,4)+" gr" : "Taş: "+fN(m.tasGram,4)+" gr")) : "";
+                      const ekler = [ ...(AKTIF_SIRKET_ONEK !== "bsp2_" ? Object.entries(m.iscilikAyarlar||{}).sort((a,b)=>(parseInt(a[0])||0)-(parseInt(b[0])||0)).map(([ay,v]) => ay+": "+((v.birim==="milyem") ? fN(Number(v.dolar)||0,3)+" mly" : fUSD(Number(v.dolar)||0)+"/gr")) : []), ...(m.etiketler||[]).map(e=>"#"+e) ];
+                      const tabloVar = (Array.isArray(m.setParcalari) && m.setParcalari.length>0) || (AKTIF_SIRKET_ONEK === "bsp2_" ? (Number(m.gram)>0 || m.taslar?.length>0) : !!h);
+                      const secili = seciliModeller.has(m.id);
+                      const it = (l, f, renk) => <button key={l} onClick={()=>{ setKartMenu(null); f(); }} style={{ display:"block", width:"100%", textAlign:"left", background:"none", border:"none", borderRadius:6, padding:"7px 10px", color:renk||T.text, fontSize:12, fontWeight:600, cursor:"pointer", whiteSpace:"nowrap" }}>{l}</button>;
+                      const sabit = { whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" };
+                      return (
+                        <div style={{ padding:"8px 10px 9px", borderTop:"1px solid "+(psTemaAcik(T)?"#dedee2":"rgba(var(--vurgu-rgb),0.1)"), display:"grid", gridTemplateRows:"20px 17px 16px", rowGap:3 }}>
+                          <div style={{ display:"flex", alignItems:"center", gap:6, minWidth:0 }}>
+                            <span title={m.kod} style={{ fontSize:13.5, fontWeight:700, color:T.text, ...sabit }}>{m.kod || "—"}</span>
+                            {versiyon && <span title="Versiyon" style={{ fontSize:8.5, fontWeight:700, color:"#5b9bd5", border:"1px solid rgba(91,155,213,0.45)", borderRadius:4, padding:"0 4px", lineHeight:"13px", flexShrink:0 }}>V</span>}
+                            <span style={{ marginLeft:"auto", display:"flex", alignItems:"center", gap:4, flexShrink:0 }}>
+                              {fiyat && <span onClick={e=>{ if (tabloVar) { e.stopPropagation(); setKartTablo(kartTablo===m.id?null:m.id); } }} title={tabloVar ? "Kâr / ayar tablosu" : "Genel işçilik"} style={{ fontSize:11.5, fontWeight:600, color:T.sub, cursor:tabloVar?"pointer":"default", textDecoration:tabloVar?"underline dotted":"none", textUnderlineOffset:3 }}>{fiyat}</span>}
+                              <span style={{ position:"relative" }} onClick={e=>e.stopPropagation()}>
+                                <button onClick={()=>setKartMenu(kartMenu===m.id?null:m.id)} title="İşlemler" style={{ width:22, height:22, borderRadius:"50%", background:"transparent", border:"1px solid "+(psTemaAcik(T)?"#d4d4d9":T.border), color:T.sub, fontSize:11, fontWeight:800, cursor:"pointer", lineHeight:1, display:"flex", alignItems:"center", justifyContent:"center", padding:0 }}>⋯</button>
+                                {kartMenu===m.id && <>
+                                  <div onClick={()=>setKartMenu(null)} style={{ position:"fixed", inset:0, zIndex:40 }}/>
+                                  <div style={{ position:"absolute", right:0, bottom:"calc(100% + 6px)", zIndex:41, minWidth:180, background:T.bg2, border:"1px solid "+T.border, borderRadius:10, padding:4, boxShadow:"0 8px 24px rgba(0,0,0,0.35)" }}>
+                                    {it(secili ? "✓ Seçimi kaldır" : "Seç", ()=>setSeciliModeller(prev=>{ const s2=new Set(prev); s2.has(m.id)?s2.delete(m.id):s2.add(m.id); return s2; }))}
+                                    {it("Kopyala", ()=>setKopyalaModal({ model:m, hedefKolId:"" }))}
+                                    {tabloVar && it(AKTIF_SIRKET_ONEK === "bsp2_" ? "Ayar / gram tablosu" : (Array.isArray(m.setParcalari)&&m.setParcalari.length ? "Set parçaları" : "Kâr tablosu"), ()=>setKartTablo(m.id))}
+                                    {m.foto && <>
+                                      <div style={{ height:1, background:T.border, margin:"4px 6px" }}/>
+                                      {it(m.fotoTemiz ? "Arka planı yeniden sil" : "Arka planı sil", ()=>kartFotoAI(m))}
+                                      {it("Korunacak bölgeler", ()=>setKartKoruModal(m))}
+                                      {it("Yakınlaştır", ()=>kartFotoIslem(m, ()=>fotoZoomlaDonusumlu(m.foto, 1.18), false))}
+                                      {it("Uzaklaştır", ()=>kartFotoIslem(m, ()=>fotoZoomlaDonusumlu(m.foto, 0.85), false))}
+                                      {it("Yatay çevir", ()=>kartFotoIslem(m, ()=>fotoCevir(m.foto), false))}
+                                      {(kartGeri[m.id]||[]).length>0 && it("Son foto işlemini geri al", ()=>kartFotoGeriAl(m))}
+                                    </>}
+                                    <div style={{ height:1, background:T.border, margin:"4px 6px" }}/>
+                                    {it("Sil…", ()=>setDelOnay({ type:"mod", id:m.id }), "#e85a4f")}
+                                  </div>
+                                </>}
+                              </span>
+                            </span>
+                          </div>
+                          <div title={m.ac||""} style={{ fontSize:11.5, lineHeight:"17px", color:m.ac?"var(--goldtext)":T.dim, fontWeight:m.ac?600:400, ...sabit }}>{m.ac || "—"}</div>
+                          <div style={{ display:"flex", alignItems:"center", gap:6, fontSize:11, lineHeight:"16px", color:T.sub, minWidth:0 }}>
+                            <span style={{ ...sabit, minWidth:0 }}>{m.gram>0 && <b style={{ color:T.text, fontWeight:600 }}>{m.gram} gr</b>}{m.refAyar && <>{m.gram>0?" · ":""}{m.refAyar}</>}{tasN>0 && <span title={tasAcik} style={{ color:"#5b9bd5" }}> · {tasN} taş</span>}{!tasN && m.tasGram>0 && <span title={tasAcik} style={{ color:"#5b9bd5" }}> · taşlı</span>}</span>
+                            <span style={{ marginLeft:"auto", flexShrink:0, display:"flex", gap:5, alignItems:"center" }}>
+                              {katAd && <span style={{ color:T.dim }}>{katAd}</span>}
+                              {ekler.length>0 && <span title={ekler.join("\n")} style={{ fontSize:10, fontWeight:700, color:"#e8833a" }}>+{ekler.length}</span>}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 );
               };
               const gridStil = { display:"grid", gridTemplateColumns:`repeat(${katSutSayisi * 3},1fr)`, gap:9 };
+              const mkCss = <style key="mkcss">{`.mk-kart .mk-arac{opacity:0;pointer-events:none;transition:opacity .15s}.mk-kart:hover .mk-arac{opacity:1;pointer-events:auto}@media (hover:none){.mk-kart .mk-arac{display:none}}`}</style>;
               // Klasör sistemi gruplama işini yapıyor → burada hep düz liste
-              return <div ref={katGridRef} style={gridStil}>{gorunen.map((m,i)=>renderKart(m,i))}</div>;
+              return <div ref={katGridRef} style={gridStil}>{mkCss}{gorunen.map((m,i)=>renderKart(m,i))}</div>;
             })()}
 
             {/* ALTTA + MODEL + EKSİK KOD TESPİTİ */}
