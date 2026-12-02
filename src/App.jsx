@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "2 Ara 23:05"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "2 Ara 23:50"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -593,6 +593,15 @@ function sipBirlestir(base, mine, srv) {
 function kolAdGoster(ad) {
   const a = String(ad || ""); if (!a || a !== a.toLocaleUpperCase("tr-TR") || !/[A-Za-zÇĞİÖŞÜçğıöşü]/.test(a)) return a;
   return a.toLowerCase().replace(/(^|[\s/(\-&])(\S)/g, (m, o, h) => o + h.toLocaleUpperCase("tr-TR"));
+}
+// ── ZİNCİR GENİŞLİĞİ (mm): açıklamanın başına "5 mm" yazılır; eski mm yazısı değiştirilir ──
+const MM_RE = /^\s*\d+(?:[.,]\d+)?\s*mm\b\s*(?:[·•\-,]\s*)?/i;
+function acMmYaz(ac, mm) {
+  const govde = String(ac || "").replace(MM_RE, "").trim();
+  const n = Number(String(mm || "").replace(",", "."));
+  if (!n || !isFinite(n)) return govde;
+  const etk = (Number.isInteger(n) ? String(n) : String(n).replace(".", ",")) + " mm";
+  return govde ? etk + " · " + govde : etk;
 }
 // ── BİLEKLİK ORTALAMA: fotoğrafta ürünün (arka plandan farklı piksellerin) merkezini bulur → kartta tam ortaya alınır ──
 const _bkMerkez = new Map(); const _bkDinle = new Set();
@@ -11825,7 +11834,8 @@ function VitrinModu({ kod, onizleme }) {
   };
 
   // Model ızgarası stili — sütun sayısı sağ alttaki büyüt/küçült kontrolüyle değişir
-  const modelGridStil = { display:"grid", gridTemplateColumns:`repeat(${vitrinSutun*6},1fr)`, gap: vitrinSutun >= 5 ? 6 : vitrinSutun === 4 ? 8 : vitrinSutun === 3 ? 10 : 14 };
+  const sadeceBileklik = koldaki.length > 0 && koldaki.every(m => m.kategori === "bileklik");
+  const modelGridStil = { display:"grid", gridTemplateColumns:`repeat(${vitrinSutun*6},1fr)`, ...(sadeceBileklik ? { columnGap: vitrinSutun >= 3 ? 28 : 14, rowGap: 26 } : { gap: vitrinSutun >= 5 ? 6 : vitrinSutun === 4 ? 8 : vitrinSutun === 3 ? 10 : 14 }) };
   // Tek model kartı — hem koleksiyon içi hem "Tüm Koleksiyonlar" görünümünde kullanılır
   const vKart = (m) => {
     const sec = secili.has(m.id);
@@ -11843,7 +11853,7 @@ function VitrinModu({ kod, onizleme }) {
     const genis = bilMi && vitrinSutun >= 3;
     // Bileklik: kart HER ZAMAN aynı yatay oranda; + / − yalnız satırdaki bileklik sayısını değiştirir (5-6 sütun: 3 · 3-4 sütun: 2 · 1-2 sütun: 1)
     const bilek = m.kategori === "bileklik";
-    const bilekSatir = vitrinSutun >= 5 ? 3 : vitrinSutun >= 3 ? 2 : 1;
+    const bilekSatir = vitrinSutun >= 3 ? 2 : 1; // satırda en fazla 2 bileklik (telefon / yakın görünüm: 1)
     const bilekGenis = bilek; // fotoğraf tam kaplar (boşluk kırpılır)
     return (
     <div key={m.id} className="vm-card" style={{ gridColumn: "span "+(bilek ? (vitrinSutun*6)/bilekSatir : genis ? vitrinSutun*2 : 6) }}>
@@ -11860,13 +11870,6 @@ function VitrinModu({ kod, onizleme }) {
           : <div style={{ width:"100%", height:"100%", display:"flex", alignItems:"center", justifyContent:"center", color:"#d2d2d7", fontSize:26 }}>◇</div>}
         {yeni && !cokKucuk && <span className="vm-yeni-badge" style={{ position:"absolute", top: kucuk?6:10, left: kucuk?6:10, background:"var(--vurgu)", color:"#1d1d1f", fontSize: kucuk?9:12, padding: kucuk?"3px 8px":"5px 13px", borderRadius:980, fontWeight:700, letterSpacing:"0.05em", boxShadow:"0 2px 10px rgba(0,0,0,0.35)" }}>{ce("yeni")}</span>}
         {yeni && cokKucuk && <span style={{ position:"absolute", top:5, left:5, width:8, height:8, borderRadius:"50%", background:"var(--vurgu)", boxShadow:"0 1px 4px rgba(0,0,0,0.4)" }}/>}
-        {(bilMi || m.setId) && !aktifKol?.setId && (() => { const st = modelSetiBul(m, kollar, modeller); if (!st) return null; return (
-          <span onClick={e => { e.stopPropagation(); kolAc(st.kol); window.scrollTo && window.scrollTo({ top:0, behavior:"smooth" }); }} title={kolAdGoster(st.kol.ad)}
-            style={{ position:"absolute", right:8, bottom:8, zIndex:4, display:"flex", alignItems:"center", gap:4, background:"rgba(255,255,255,0.9)", backdropFilter:"blur(6px)", WebkitBackdropFilter:"blur(6px)", borderRadius:11, padding: cokKucuk ? "3px 6px 3px 3px" : "4px 8px 4px 4px", boxShadow:"0 2px 8px rgba(0,0,0,0.1)", cursor:"pointer" }}>
-            {st.digerleri.slice(0, cokKucuk ? 1 : kucuk ? 2 : 3).map(x => { const bo = m.kategori==="bileklik" ? (cokKucuk ? 18 : kucuk ? 22 : 28) : (cokKucuk ? 24 : kucuk ? 30 : 38); return <span key={x.id} style={{ width: bo, height: bo, borderRadius:7, background:"#f3f3f3 url(\""+x.foto+"\") center/cover no-repeat", flexShrink:0 }}/>; })}
-            <b style={{ fontSize: cokKucuk ? 9.5 : 11, color:"#1d1d1f", marginLeft:3, whiteSpace:"nowrap" }}>Set ›</b>
-          </span>
-        ); })()}
         {Array.isArray(m.detayNoktalari) && m.detayNoktalari.length > 0 && !cokKucuk && (
           <span style={{ position:"absolute", bottom:8, left:8, background:"rgba(28,28,30,0.75)", backdropFilter:"blur(6px)", color:"#fff", fontSize: kucuk?9:10, width: kucuk?20:22, height: kucuk?20:22, borderRadius:"50%", display:"flex", alignItems:"center", justifyContent:"center" }}>🔍</span>
         )}
@@ -11885,7 +11888,16 @@ function VitrinModu({ kod, onizleme }) {
         })() : (
           <span style={{ fontSize:gramBoyut, color:"var(--vt1)", fontWeight:600, letterSpacing:"-0.01em", whiteSpace:"nowrap" }}>{g || "—"}<span style={{ fontSize: cokKucuk?8:11, color:"var(--vt2)", marginLeft:1 }}>g</span></span>
         )}
-        <span style={{ fontSize:kodBoyut, color:"var(--vt3)", fontWeight:600, letterSpacing:"0.01em", whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>{m.kod}</span>
+        <span style={{ display:"flex", alignItems:"center", gap:8, minWidth:0 }}>
+          {(bilMi || m.setId) && !aktifKol?.setId && (() => { const st = modelSetiBul(m, kollar, modeller); if (!st) return null; return (
+            <span onClick={e => { e.stopPropagation(); kolAc(st.kol); window.scrollTo && window.scrollTo({ top:0, behavior:"smooth" }); }} title={kolAdGoster(st.kol.ad)}
+              style={{ display:"inline-flex", alignItems:"center", gap:3, border:"1px solid rgba(var(--voverlay-rgb),0.18)", borderRadius:20, padding: cokKucuk ? "1px 6px 1px 1px" : "2px 8px 2px 2px", cursor:"pointer", flexShrink:0, background:"var(--vcard)" }}>
+              {st.digerleri.slice(0, cokKucuk ? 1 : 2).map(x => <span key={x.id} style={{ width: cokKucuk ? 14 : 18, height: cokKucuk ? 14 : 18, borderRadius:"50%", background:"#f3f3f3 url(\""+x.foto+"\") center/cover no-repeat", flexShrink:0 }}/>)}
+              <b style={{ fontSize: cokKucuk ? 9 : 10.5, color:"var(--vt1)", marginLeft:2, whiteSpace:"nowrap" }}>Set ›</b>
+            </span>
+          ); })()}
+          <span style={{ fontSize:kodBoyut, color:"var(--vt3)", fontWeight:600, letterSpacing:"0.01em", whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>{m.kod}</span>
+        </span>
       </div>
     </div>
     );
@@ -14088,6 +14100,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
   const [fEkParca,     setFEkParca]    = useState([]); // modele bağlı ek parça id'leri
   const [fSetKodu,     setFSetKodu]    = useState(""); // set kodu - aynı sete ait modelleri eşler
   const [fAc,          setFAc]         = useState("");
+  const [fMm,          setFMm]         = useState(""); // zincir genişliği (bileklik / kolye)
   const [fFoto,        setFFoto]       = useState("");
   const [kirpModal,    setKirpModal]   = useState(null); // foto kırpma aracı — data-URL tutuyor, null=kapalı
   // Büyük foto önizlemesi (220px) editördeki 4:3 kutudan FARKLI bir en/boy oranında —
@@ -15024,7 +15037,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
   }, [kollar]);
 
   const rkf = () => { setFkAd(""); setFkAc(""); setFkOn(""); setFkUst(""); setFkSet(false); };
-  const rmf = () => { setFAd(""); setFKod(""); setFGram(""); setFRefAyar("14K"); setFTasGram(""); setFTasBoy(""); setFTaslar([]); setFTasSekil("ROUND"); setFTasTur("N"); setFTasBoyut(""); setFTasAdet(""); setFTasOzelIsim(""); setFMadenC(""); setFIscilikDolar(""); setFIscilikBirim("dolar"); setFIscilikAyarlar({}); setFEkMaliyet(""); setFKategori("yuzuk"); setFSetKodu(""); setFAc(""); setFFoto(""); setFKolId(""); setFDurum("baslanmadi"); setFEtiketler([]); setFEkParca([]); setFYeniEtiket(""); setFDetayNoktalari([]); setFDetayAcik(false); setFSetModu(false); setFSetKod1(""); setFSetKod2(""); setFSetM1(null); setFSetM2(null); };
+  const rmf = () => { setFAd(""); setFKod(""); setFGram(""); setFRefAyar("14K"); setFTasGram(""); setFTasBoy(""); setFTaslar([]); setFTasSekil("ROUND"); setFTasTur("N"); setFTasBoyut(""); setFTasAdet(""); setFTasOzelIsim(""); setFMadenC(""); setFIscilikDolar(""); setFIscilikBirim("dolar"); setFIscilikAyarlar({}); setFEkMaliyet(""); setFKategori("yuzuk"); setFSetKodu(""); setFAc(""); setFMm(""); setFFoto(""); setFKolId(""); setFDurum("baslanmadi"); setFEtiketler([]); setFEkParca([]); setFYeniEtiket(""); setFDetayNoktalari([]); setFDetayAcik(false); setFSetModu(false); setFSetKod1(""); setFSetKod2(""); setFSetM1(null); setFSetM2(null); };
 
   const saveKol = () => {
     if (!fkAd.trim()) return;
@@ -15085,7 +15098,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     const hesaplananTasGram = fTaslar.length > 0 && toplamTasGram > 0
       ? toplamTasGram
       : (Number(fTasGram)||0);
-    const obj = { ad: fAd.trim(), kod: fKod.trim().toUpperCase(), kategori: fKategori, gram: Number(fGram)||0, refAyar: fRefAyar, tasGram: hesaplananTasGram, taslar: fTaslar, tasKarDus: fTaslar.reduce((a,t)=>a+(Number(t.kd)||0),0), tasBoy: fTasBoy.trim(), tasSekil: fTasSekil, tasTur: fTasTur, tasBoyut: fTasBoyut, tasAdet: Number(fTasAdet)||0, madenCarpan: Number(fMadenC)||0, iscilikDolar: Number(fIscilikDolar)||0, iscilikBirim: fIscilikBirim, iscilikAyarlar: fIscilikAyarlar, ekMaliyet: Number(fEkMaliyet)||0, ac: fAc.trim(), foto: fFoto, fotoTemiz: _temizFotolar.has(fFoto), ki: fKolId, durum: fDurum, etiketler: fEtiketler, ekParcaIds: fEkParca, detayNoktalari: fDetayNoktalari };
+    const obj = { ad: fAd.trim(), kod: fKod.trim().toUpperCase(), kategori: fKategori, gram: Number(fGram)||0, refAyar: fRefAyar, tasGram: hesaplananTasGram, taslar: fTaslar, tasKarDus: fTaslar.reduce((a,t)=>a+(Number(t.kd)||0),0), tasBoy: fTasBoy.trim(), tasSekil: fTasSekil, tasTur: fTasTur, tasBoyut: fTasBoyut, tasAdet: Number(fTasAdet)||0, madenCarpan: Number(fMadenC)||0, iscilikDolar: Number(fIscilikDolar)||0, iscilikBirim: fIscilikBirim, iscilikAyarlar: fIscilikAyarlar, ekMaliyet: Number(fEkMaliyet)||0, ac: ((fKategori==="bileklik"||fKategori==="kolye") && String(fMm).trim() ? acMmYaz(fAc, fMm) : fAc.trim()), mm: ((fKategori==="bileklik"||fKategori==="kolye") && Number(String(fMm).replace(",","."))>0) ? Number(String(fMm).replace(",",".")) : null, foto: fFoto, fotoTemiz: _temizFotolar.has(fFoto), ki: fKolId, durum: fDurum, etiketler: fEtiketler, ekParcaIds: fEkParca, detayNoktalari: fDetayNoktalari };
     if (!obj.id) obj.olusturma = Date.now();
     // Aynı kodlu diğer modeller var mı kontrol et
     // NOT: aynı kod İKİ FARKLI SEBEPLE oluşabilir:
@@ -15246,7 +15259,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     setFAd(m.ad); setFKod(m.kod||""); setFGram(String(m.gram||"")); setFRefAyar(m.refAyar||"14K");
     setFTasGram(String(m.tasGram||"")); setFTasBoy(m.tasBoy||""); setFTaslar(m.taslar||[]); setFTasSekil(m.tasSekil||"ROUND"); setFTasTur(m.tasTur||"N"); setFTasBoyut(m.tasBoyut||""); setFTasAdet(String(m.tasAdet||"")); setFMadenC(String(m.madenCarpan||""));
     setFIscilikDolar(String(m.iscilikDolar||"")); setFIscilikBirim(m.iscilikBirim||"dolar"); setFIscilikAyarlar(m.iscilikAyarlar||{}); setFEkMaliyet(String(m.ekMaliyet||""));
-    setFAc(m.ac||""); setFFoto(m.foto||""); setFKolId(m.ki||""); setFDurum(m.durum||"baslanmadi");
+    setFAc(m.ac||""); setFMm(m.mm ? String(m.mm) : (() => { const x = String(m.ac||"").match(/^\s*(\d+(?:[.,]\d+)?)\s*mm\b/i); return x ? x[1].replace(",", ".") : ""; })()); setFFoto(m.foto||""); setFKolId(m.ki||""); setFDurum(m.durum||"baslanmadi");
     setFKategori(m.kategori||"yuzuk"); setFEtiketler(m.etiketler||[]); setFEkParca(Array.isArray(m.ekParcaIds)?m.ekParcaIds:[]); setFDetayNoktalari(m.detayNoktalari||[]); setEditM(m); setShowMM(true);
     setFSetModu(false); setFSetKod1(""); setFSetKod2(""); setFSetM1(null); setFSetM2(null); // her model açılışında SET modu sıfırlansın — bir önceki modelden yapışık kalmasın
   };
@@ -16584,11 +16597,13 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                       const secili = seciliModeller.has(m.id);
                       const it = (l, f, renk) => <button key={l} onClick={()=>{ setKartMenu(null); f(); }} style={{ display:"block", width:"100%", textAlign:"left", background:"none", border:"none", borderRadius:6, padding:"7px 10px", color:renk||T.text, fontSize:12, fontWeight:600, cursor:"pointer", whiteSpace:"nowrap" }}>{l}</button>;
                       const sabit = { whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" };
+                      const bilekK = m.kategori === "bileklik"; // bileklik: alt bilgi 2 satır (açıklama kodun yanında)
                       return (
-                        <div style={{ padding:"8px 10px 9px", borderTop:"1px solid "+(psTemaAcik(T)?"#dedee2":"rgba(var(--vurgu-rgb),0.1)"), display:"grid", gridTemplateRows:"20px 17px 16px", rowGap:3 }}>
+                        <div style={{ padding: bilekK ? "6px 10px 7px" : "8px 10px 9px", borderTop:"1px solid "+(psTemaAcik(T)?"#dedee2":"rgba(var(--vurgu-rgb),0.1)"), display:"grid", gridTemplateRows: bilekK ? "20px 16px" : "20px 17px 16px", rowGap: bilekK ? 2 : 3 }}>
                           <div style={{ display:"flex", alignItems:"center", gap:6, minWidth:0 }}>
                             <span title={m.kod} style={{ fontSize:13.5, fontWeight:700, color:T.text, ...sabit }}>{m.kod || "—"}</span>
                             {(m.eskiKodlar||[]).length>0 && <span title={"Eski kod: "+m.eskiKodlar.map(e=>e.kod).join(", ")} style={{ fontSize:10, color:T.dim, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis", minWidth:0 }}>eski {m.eskiKodlar[m.eskiKodlar.length-1].kod}</span>}
+                            {bilekK && m.ac && <span title={m.ac} style={{ fontSize:11.5, color:"var(--goldtext)", fontWeight:600, minWidth:0, ...sabit }}>· {m.ac}</span>}
                             {versiyon && <span title="Versiyon" style={{ fontSize:8.5, fontWeight:700, color:"#5b9bd5", border:"1px solid rgba(91,155,213,0.45)", borderRadius:4, padding:"0 4px", lineHeight:"13px", flexShrink:0 }}>V</span>}
                             <span style={{ marginLeft:"auto", display:"flex", alignItems:"center", gap:6, flexShrink:0 }}>
                               {(() => { const st = modelSetiBul(m, kollar, modeller); if (!st) return null; return (
@@ -16625,7 +16640,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                               </span>
                             </span>
                           </div>
-                          <div title={m.ac||""} style={{ fontSize:11.5, lineHeight:"17px", color:m.ac?"var(--goldtext)":T.dim, fontWeight:m.ac?600:400, ...sabit }}>{m.ac || "—"}</div>
+                          {!bilekK && <div title={m.ac||""} style={{ fontSize:11.5, lineHeight:"17px", color:m.ac?"var(--goldtext)":T.dim, fontWeight:m.ac?600:400, ...sabit }}>{m.ac || "—"}</div>}
                           <div title={tasAcik} style={{ display:"flex", alignItems:"center", gap:5, fontSize:11, lineHeight:"16px", color:T.sub, minWidth:0, ...sabit }}>
                             {urGr>0 ? <b style={{ color:T.text, fontWeight:600 }}>{m.gram} gr</b> : <span style={{ color:T.dim }}>—</span>}
                             {tasN>0 && <span style={{ color:"#5b9bd5" }}>· {tasN} taş</span>}
@@ -22875,6 +22890,16 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
           </div>
         </div>
 
+        {(fKategori==="bileklik" || fKategori==="kolye") && (
+          <Fl label="Zincir genişliği (mm)" hint="Seçilen genişlik açıklamanın başına yazılır (vitrin ve PDF'te görünür); versiyon gruplamada kalınlık olarak kullanılır." T={T}>
+            <div style={{ display:"flex", gap:5, flexWrap:"wrap", alignItems:"center" }}>
+              {["2","2.5","3","3.5","4","5","6","7","8","10","12"].map(v => { const on = String(fMm).replace(",",".") === v; return (
+                <button key={v} type="button" onClick={() => { const yeni = on ? "" : v; setFMm(yeni); setFAc(a => acMmYaz(a, yeni)); }} style={{ padding:"5px 10px", borderRadius:14, fontSize:11.5, fontWeight:600, cursor:"pointer", border:"1px solid "+(on?T.text:T.border), background:on?T.text:"transparent", color:on?(T.bg2||"#fff"):T.sub }}>{v.replace(".",",")} mm</button>
+              ); })}
+              <input value={fMm} onChange={e => { const v = e.target.value.replace(/[^0-9.,]/g,""); setFMm(v); setFAc(a => acMmYaz(a, v)); }} placeholder="diğer" inputMode="decimal" style={{ ...IS, width:70, padding:"5px 8px", fontSize:11.5 }}/>
+            </div>
+          </Fl>
+        )}
         <Fl label="Aciklama" T={T}><textarea value={fAc} onChange={e=>setFAc(e.target.value)} placeholder="Detaylar..." rows={2} style={{ ...IS, resize:"vertical" }}/></Fl>
 
         {fSetModu && (
