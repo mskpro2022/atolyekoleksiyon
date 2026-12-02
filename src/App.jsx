@@ -1,7 +1,7 @@
 import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, yedekGetir, bugunYedekVarMi, tabloModelleriSenkron, tabloModelleriToplu, tabloModelSil, tabloSiparisleriSenkron, tabloSiparisleriToplu, tabloSiparisSil, tabloMusterileriYaz, akilliModelOku, akilliSiparisOku, akilliMusteriOku, islemKaydet, islemGecmisiGetir, realtimeBaslat, tabloKoleksiyonlariYaz, tabloKasaYaz, akilliKoleksiyonOku, akilliKasaOku, tabloKoleksiyonlariOku, tabloKasaOku, saglikDenetimi, ekranSunucuFarki, toptanciKaydet, toptancilariGetir, toptanciSil, vitrinGecmisiGetir, vitrinEnCokBakilan, vitrinOzetGetir, vitrinAnaliz, vitrinGetirGuvenli, siparisOlusturGuvenli, siparislerimGetirGuvenli, siparisIptalGuvenli, siparisGuncelleGuvenli, siparisMusteriGizleGuvenli, vitrinAktiviteKaydetGuvenli, vitrinSupheliCihazlar, vitrinCevrimiciMusteriler, radarTrendleriOku, radarKaynaklariOku, radarKanitlariOku, radarTumKanitlariOku, radarTrendGuncelle, radarTrendSil, radarManuelKanitEkle } from "./supabase.js";
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 
-const SURUM_TARIH = "1 Ara 14:10"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "2 Ara 10:50"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -539,6 +539,32 @@ function sipGecmisTamamla(sp) {
   if (g.length && g[g.length-1].tarih > T) T = g[g.length-1].tarih;
   const kd = { ...(sp.kalemDurumlar || {}) }; (sp.kalemler || []).forEach(k => { if ((kd[k.id] || k.durum) !== "hurda") kd[k.id] = "tamam"; });
   return { ...sp, kalemDurumlar: kd, durumGecmisi: [...g, { durum:"tamam", tarih:T, manuel:false, gecmis:true }], gecmisYukleme: true, islemTarih: sp.islemTarih || T };
+}
+// ── KAYIT ÇAKIŞMASI: aynı siparişi iki ekran değiştirdiyse alan/kalem bazında birleştir ──
+// base = bu ekranın değişiklikten önce bildiği hali, mine = bu ekranın yeni hali, srv = sunucudaki güncel hal.
+// Bu ekranın değiştirmediği alanlar sunucudan gelir; kalem haritalarında (durum, hurda, iade…) yalnız bu ekranın değiştirdiği kalemler yazılır.
+const SIP_ESKI = new WeakSet(); // yerini yenisine bırakmış sipariş nesneleri (eski ekran kopyası tespiti)
+const SIP_HARITA_ALAN = new Set(["kalemDurumlar","kalemHurda","kalemIade","kalemTamir","kalemDevir","kalemTamamTarih","kalemTeslimTarih","kalemAsamaGecmis"]);
+function sipBirlestir(base, mine, srv) {
+  if (!srv || !base || !mine) return mine;
+  const J = v => JSON.stringify(v === undefined ? null : v);
+  if (J(srv) === J(base)) return mine; // sunucuda başkası değiştirmemiş
+  const r = { ...srv };
+  new Set([...Object.keys(base), ...Object.keys(mine)]).forEach(k => {
+    const bm = base[k], mm = mine[k], sm = srv[k];
+    if (J(mm) === J(bm)) return; // bu ekran değiştirmedi → sunucudaki kalır
+    if (SIP_HARITA_ALAN.has(k) && mm && typeof mm === "object" && !Array.isArray(mm)) {
+      const o = { ...((sm && typeof sm === "object") ? sm : {}) }; const b = bm || {};
+      new Set([...Object.keys(b), ...Object.keys(mm)]).forEach(x => { if (J(mm[x]) !== J(b[x])) { if (mm[x] === undefined) delete o[x]; else o[x] = mm[x]; } });
+      r[k] = o; return;
+    }
+    if ((k === "durumGecmisi" || k === "ayDevirGecmisi") && Array.isArray(mm) && Array.isArray(sm) && J(sm) !== J(bm)) { // ikisi de eklemiş: birleşim, tarih sırası
+      const gor = new Set(); const u = [...mm, ...sm].filter(e => { const j = J(e); if (gor.has(j)) return false; gor.add(j); return true; });
+      u.sort((a, b) => ((a && (a.tarih || a.t)) || 0) - ((b && (b.tarih || b.t)) || 0)); r[k] = u; return;
+    }
+    if (mm === undefined) delete r[k]; else r[k] = mm;
+  });
+  return r;
 }
 function silinenSuz(liste, t) { if (!Array.isArray(liste) || !t || !Object.keys(t).length) return liste; return liste.filter(x => !(x && t[String(x.id)])); }
 // Okuma: silinmiş işaretli siparişler listeden çıkar; sunucuda geri dönmüş kalıntılar arka planda temizlenir
@@ -14162,7 +14188,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
             } catch {}
           }
         }
-        if (vs && vs !== guncel.v7s) {
+        if (vs && vs !== guncel.v7s && Date.now() - sonKendiYazma.current > 12000) { // kendi kaydımız sürerken eski tabloyu ekrana getirme
           const yeni = await siparisOkuSuzulmus(AKTIF_SIRKET_ONEK);
           setSiparisler(yeni);
           versiyonRef.current.v7s = vs;
@@ -14454,11 +14480,19 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     }
   }, []);
   const siparislerRefGuvenli = useRef([]);
+  const sipSonDizi = useRef(null);
+  if (sipSonDizi.current && sipSonDizi.current !== siparisler) { const ys = new Set(siparisler); sipSonDizi.current.forEach(x => { if (x && typeof x === "object" && !ys.has(x)) SIP_ESKI.add(x); }); }
+  sipSonDizi.current = siparisler;
   siparislerRefGuvenli.current = siparisler;
+  const sipKayitKuyruk = useRef(Promise.resolve());
   const svS = useCallback(async (d, opts) => {
     // GÜVENLİ SİLME: tabloyu "listede olmayanı sil" diye senkronlamak yerine sadece upsert yap;
     // silinecek = bu ekranın BİLDİĞİ listeden bu işlemle çıkarılanlar (eski/eksik listeli ekran başkasının siparişini silemez)
     const onceki = siparislerRefGuvenli.current || [];
+    { // eski ekran kopyasından gelen, bu işlemde DEĞİŞMEMİŞ siparişler → güncel halleri (başka işlemin değişikliği geri alınmasın)
+      const gm = new Map(onceki.map(x => [String(x && x.id), x]));
+      d = d.filter(x => !(x && SIP_ESKI.has(x) && !gm.has(String(x.id)))).map(x => (x && SIP_ESKI.has(x)) ? gm.get(String(x.id)) : x);
+    }
     // Kalem "tamamlandı/teslime hazır" olduğu anın tarihini kaydet (kapasite ölçümü için); geri alınırsa kaydı sil
     const _tam = (x) => x==="tamam" || x==="teslim";
     d = d.map(sp => {
@@ -14488,23 +14522,55 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     }
     let _uyumN = 0;
     d = d.map(sp => { const y = sipBitisUyumla(sp); if (y !== sp) _uyumN++; return y; });
-    const _silT = await silinenSiparisler();
-    d = silinenSuz(d, _silT); // eski sayfanın geri getirmeye çalıştığı, daha önce silinmiş siparişler
     const yeniIdler = new Set(d.map(x => String(x.id)));
-    const silinen = onceki.filter(x => !yeniIdler.has(String(x.id)) && !_silT[String(x.id)]).map(x => String(x.id));
-    if (silinen.length > 1 && !window.confirm("⚠ Bu işlem " + silinen.length + " siparişi SİLECEK. Emin misiniz?")) { toastGoster("hata","İptal edildi — siparişler korundu"); return; }
-    await silinenIsaretle(silinen); // önce işaretle: aynı anda kaydeden başka sayfa görsün
+    const silinen0 = onceki.filter(x => !yeniIdler.has(String(x.id))).map(x => String(x.id));
+    if (silinen0.length > 1 && !window.confirm("⚠ Bu işlem " + silinen0.length + " siparişi SİLECEK. Emin misiniz?")) { toastGoster("hata","İptal edildi — siparişler korundu"); return; }
+    // Bu işlemin DEĞİŞTİRDİĞİ siparişler — yalnız bunlar sunucuya yazılır (diğer ekranların değişikliklerinin üzerine yazılmaz)
+    const oncekiMap = new Map(onceki.map(x => [String(x.id), x]));
+    const degisen = d.filter(x => { const o = oncekiMap.get(String(x.id)); return !o || (o !== x && JSON.stringify(o) !== JSON.stringify(x)); });
+    // Ekran HEMEN güncellenir (sunucu beklenmez) — art arda işlemler birbirini silmez
+    { const ys = new Set(d); onceki.forEach(x => { if (x && typeof x === "object" && !ys.has(x)) SIP_ESKI.add(x); }); }
+    siparislerRefGuvenli.current = d; sipSonDizi.current = d; setSiparisler(d);
+    sonKendiYazma.current = Date.now();
     if (_uyumN > 0) toastGoster("ok", _uyumN + " siparişin genel durumu, kalemlerin hepsi tamamlandığı için Tamamlandı yapıldı");
     if (_gecmisN > 0) toastGoster("ok", _gecmisN + " sipariş geçmiş aya ait olduğu için tamamlandı olarak işaretlendi");
-    setSiparisler(d);
-    await guvenliKaydet("v7s", d);
-    sonKendiYazma.current = Date.now();
-    (async () => {
+    if (!degisen.length && !silinen0.length) return;
+    const isle = async () => {
+      const _silT = await silinenSiparisler();
+      const silinen = silinen0.filter(id => !_silT[id]);
+      await silinenIsaretle(silinen); // önce işaretle: aynı anda kaydeden başka sayfa görsün
+      // Sunucudaki güncel hal (tablo) ile birleştir
+      const degMap = new Map(degisen.map(x => [String(x.id), x])); const bMap = new Map();
+      let sunucuOk = false;
       try {
-        await tabloSiparisleriToplu(AKTIF_SIRKET_ONEK, d);
+        const ids = [...degMap.keys()]; const srvMap = new Map();
+        for (let i = 0; i < ids.length; i += 100) {
+          const { data, error } = await supabase.from("siparisler").select("id,veri").eq("onek", AKTIF_SIRKET_ONEK).in("id", ids.slice(i, i + 100));
+          if (error) throw error; (data || []).forEach(r => srvMap.set(String(r.id), r.veri));
+        }
+        degMap.forEach((m, id) => bMap.set(id, sipBirlestir(oncekiMap.get(id), m, srvMap.get(id))));
+        sunucuOk = true;
+      } catch (e) { console.error("Sipariş birleştirme okuması:", e.message); degMap.forEach((m, id) => bMap.set(id, m)); }
+      // Ekranda: bu arada yerelde tekrar değişmemiş siparişler birleştirilmiş haliyle
+      let tam = d.map(x => bMap.get(String(x.id)) || x);
+      if (sunucuOk && [...bMap].some(([id, v]) => v !== degMap.get(id))) {
+        const dMap = new Map(d.map(x => [String(x.id), x]));
+        setSiparisler(prev => { const r = prev.map(p => { const id = String(p.id); if (bMap.has(id) && dMap.get(id) === p) { SIP_ESKI.add(p); return bMap.get(id); } return p; }); siparislerRefGuvenli.current = r; sipSonDizi.current = r; tam = r; return r; });
+      }
+      tam = silinenSuz(tam, _silT);
+      await guvenliKaydet("v7s", tam);
+      sonKendiYazma.current = Date.now();
+      try {
+        const yaz = silinenSuz([...bMap.values()], _silT);
+        if (yaz.length) await tabloSiparisleriToplu(AKTIF_SIRKET_ONEK, yaz);
         for (const id of silinen) await tabloSiparisSil(id);
-      } catch (e) { console.error("Sipariş tablo (arka plan):", e.message); }
-    })();
+        sonKendiYazma.current = Date.now();
+      } catch (e) { console.error("Sipariş tablo:", e.message); toastGoster("hata", "Sipariş sunucuya yazılamadı — tekrar deneyin"); }
+    };
+    // Kayıtlar sırayla: önceki kayıt bitmeden sonraki başlamaz
+    const p = sipKayitKuyruk.current.then(isle, isle);
+    sipKayitKuyruk.current = p.catch(() => {});
+    return p;
   }, [guvenliKaydet]);
 
   // ── Model kartında işçilik fiyatı değişince AÇIK siparişlere yansıt (sadece MSK) ──
@@ -14649,7 +14715,8 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
   };
   // Sipariş durum geçmişini güncelle (opsiyonel manuel tarih)
   const sipDurumKaydet = useCallback((sipId, yeniDurum, manuelTarih, dokumBilgi) => {
-    setSiparisler(prev => {
+    { // güncel listeden hesapla ve svS ile kaydet (önceden yalnız yedek depoya yazıyordu, tabloya gitmiyordu; aynı anda yapılan kalem kaydı bunu siliyordu)
+      const prev = siparislerRefGuvenli.current || [];
       const yeni = prev.map(sp => {
         if (sp.id !== sipId) return sp;
         const gecmis = sp.durumGecmisi || [];
@@ -14688,9 +14755,8 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
 
         return { ...sp, durumGecmisi: yeniGecmis };
       });
-      versiyonDamgala("v7s", yeni);
-      return yeni;
-    });
+      if (yeni.some((x, i) => x !== prev[i])) svS(yeni, { gecmisOto: false });
+    }
     // Döküme geçince → otomatik dökümcü borç kaydı
     if (yeniDurum === "dokum") {
       setSiparisler(prevSip => {
@@ -14723,7 +14789,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
         return yeniKasa;
       });
     }
-  }, [versiyonDamgala]);
+  }, [versiyonDamgala, svS]);
   const svMus = useCallback(async d => {
     setMusteriler(d);
     await versiyonDamgala("v7u", d);
@@ -21770,15 +21836,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                             // Son aşamaya tıklanınca geri al
                             if (aktif && gecmis.length > 1) {
                               if (!window.confirm(durObj.l + " aşaması geri alınsın mı?")) return;
-                              setSiparisler(prev => {
-                                const yeni = prev.map(sp => {
-                                  if (sp.id !== s.id) return sp;
-                                  const yeniGecmis = sp.durumGecmisi.slice(0, -1);
-                                  return { ...sp, durumGecmisi: yeniGecmis };
-                                });
-                                versiyonDamgala("v7s", yeni);
-                                return yeni;
-                              });
+                              svS((siparislerRefGuvenli.current || []).map(sp => sp.id !== s.id ? sp : { ...sp, durumGecmisi: (sp.durumGecmisi || []).slice(0, -1) }), { gecmisOto: false });
                             }
                           }}
                           style={{ width:42, height:42, borderRadius:21, background:durObj.c+"33", border:"2px solid "+durObj.c+(aktif&&!tamamlandi?"":"99"), margin:"0 auto 5px", display:"flex", alignItems:"center", justifyContent:"center", boxShadow:aktif&&!tamamlandi?"0 0 14px "+durObj.c+"88":"none", cursor: aktif && gecmis.length > 1 ? "pointer" : "default" }}
@@ -22022,7 +22080,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
               <button onClick={()=>{
                 const yeniTarih = new Date(manuelTarihModal.tarih).getTime();
                 if (isNaN(yeniTarih)) { alert("Geçersiz tarih!"); return; }
-                setSiparisler(prev => {
+                { const prev = siparislerRefGuvenli.current || [];
                   const yeni = prev.map(sp => {
                     if (sp.id !== manuelTarihModal.sipId) return sp;
                     const gecmis = [...(sp.durumGecmisi||[])];
@@ -22033,9 +22091,8 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                     }
                     return { ...sp, durumGecmisi: gecmis };
                   });
-                  versiyonDamgala("v7s", yeni);
-                  return yeni;
-                });
+                  svS(yeni, { gecmisOto: false });
+                }
                 setManuelTarihModal(null);
               }} style={{ flex:1, padding:"9px", background:"var(--vurgu)", border:"none", borderRadius:8, color:"#0a0a0a", fontSize:11, fontWeight:800, cursor:"pointer" }}>Kaydet</button>
             </div>
