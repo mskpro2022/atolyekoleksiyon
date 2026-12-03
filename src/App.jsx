@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "3 Ara 16:05"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "3 Ara 16:20"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -16527,7 +16527,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
               );
             })()}
 
-            {gorunen.length===0 && <p style={{ color:"#665d4a", textAlign:"center", padding:"30px", fontSize:12 }}>Model bulunamadi</p>}
+            {gorunen.length===0 && !setBolumBul() && <p style={{ color:"#665d4a", textAlign:"center", padding:"30px", fontSize:12 }}>Model bulunamadi</p>}
             {(() => {
               // Klasör kartları kaldırıldı — ızgara HER ZAMAN gösterilir (tüm modeller düz liste)
               const renderKart = (m,i,rg) => {
@@ -22804,7 +22804,15 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
               </div>}
               {q.length > 0 && adaylar.length === 0 && <div style={{ fontSize:12, color:T.dim, marginBottom:12 }}>Eşleşen ürün yok.</div>}
               <div style={{ display:"flex", gap:8, marginTop:6 }}>
-                {ana && ana.setId && <button onClick={() => setSetModal(p => ({ ...p, uyeIdler: [p.modelId] }))} style={{ ...GH, color:"#e85a4f" }}>Seti çöz</button>}
+                {ana && ana.setId && <button onClick={() => {
+                  if (!window.confirm("Bu set silinsin mi?\n\nParçalar (" + uyeler.map(x => x.kod).join(", ") + ") kendi koleksiyonlarında kalır, sadece set bağlantısı kalkar.")) return;
+                  const sid = ana.setId;
+                  const degisen = modeller.filter(x => x.setId === sid).map(x => { const y = { ...x }; delete y.setId; delete y.setAd; delete y.setKol; return y; });
+                  if (degisen.length) svMUpsert(degisen);
+                  islemKaydet(AKTIF_SIRKET_ONEK, "düzenle", "model", "Set silindi: " + uyeler.map(x => x.kod).join(" · "));
+                  toastGoster("ok", "Set silindi — parçalar yerinde");
+                  setSetModal(null);
+                }} style={{ ...GH, color:"#e85a4f" }}>Seti sil</button>}
                 <button onClick={() => setSetModal(null)} style={{ ...GH, flex:1 }}>Vazgeç</button>
                 <button onClick={kaydet} style={{ ...BG, flex:2 }}>Kaydet</button>
               </div>
@@ -23226,7 +23234,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
         )}
 
         {!editM && !fSetModu && (
-          <button type="button" onClick={() => { const hedef = (kollar.find(k => k.id === fKolId && k.set) || kollar.find(k => k.set) || {}).id || ""; setShowMM(false); rmf(); setEditM(null); setSetOlustur({ ad:"", sec:{}, ara:{}, kol: hedef }); }}
+          <button type="button" onClick={() => { const hedef = (kollar.find(k => k.id === fKolId && k.set) || (kollar.filter(k => k.set).length === 1 ? kollar.find(k => k.set) : null) || {}).id || ""; setShowMM(false); rmf(); setEditM(null); setSetOlustur({ ad:"", sec:{}, ara:{}, kol: hedef }); }}
             style={{ display:"flex", alignItems:"center", gap:8, background:"rgba(64,200,192,0.08)", border:"1px solid rgba(64,200,192,0.35)", borderRadius:10, padding:"10px 12px", marginBottom:6, cursor:"pointer", width:"100%", fontSize:12, fontWeight:700, color:"#2a9d96" }}>
             🔗 Set oluştur — Kolye · Yüzük · Küpe · Bileklik (mevcut modellerden)
           </button>
