@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "3 Ara 12:20"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "3 Ara 14:05"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -596,6 +596,23 @@ function kolAdGoster(ad) {
 }
 // ── ZİNCİR GENİŞLİĞİ (mm): açıklamanın başına "5 mm" yazılır; eski mm yazısı değiştirilir ──
 const MM_RE = /^\s*\d+(?:[.,]\d+)?\s*mm\b\s*(?:[·•\-,]\s*)?/i;
+// ── RENK VERSİYONLARI: altın rengi (kodda -Y/-R/-W) + taş rengi (Ayarlar listesinden kısaltma; beyaz = orijinal, eksiz) ──
+const ALTIN_RENKLER = [{ k:"Y", ad:"Sarı", c:"#e3c065" }, { k:"R", ad:"Rose", c:"#e5a990" }, { k:"W", ad:"Beyaz", c:"#d6dbe1" }];
+const TAS_RENK_VARSAYILAN = [{ ad:"Pembe", k:"PK", c:"#f2a7c3" }, { ad:"Safir / Mavi", k:"BL", c:"#4a78d0" }, { ad:"Yeşil", k:"GR", c:"#3faa6b" }, { ad:"Kırmızı / Yakut", k:"RD", c:"#d23a3a" }, { ad:"Siyah", k:"BK", c:"#2a2a2a" }, { ad:"Mor", k:"PR", c:"#8a5cc7" }, { ad:"Şampanya", k:"CH", c:"#d9b77e" }];
+function renkKodCoz(kod, tasKlar) {
+  let k = String(kod || "").trim().toUpperCase(), tas = "", altin = "";
+  const tm = k.match(/-([A-Z]{2,3})$/); if (tm && (tasKlar || []).includes(tm[1])) { tas = tm[1]; k = k.slice(0, -(tm[1].length + 1)); }
+  const am = k.match(/-([YRW])$/); if (am) { altin = am[1]; k = k.slice(0, -2); }
+  return { kok: k, altin, tas };
+}
+// Kaynak modelden yeni renk versiyonunun kodu: altın değiştiyse -X eklenir/değişir, taş rengi sona -XX olarak eklenir
+function renkVersiyonKodu(kaynak, yeniAltin, yeniTas, tasKlar) {
+  const c = renkKodCoz(kaynak && kaynak.kod, tasKlar);
+  const kaynakAltin = (kaynak && kaynak.altinRenk) || c.altin;
+  if (c.altin && kaynakAltin && c.altin !== kaynakAltin) { c.kok += "-" + c.altin; c.altin = ""; } // ek renk değilmiş (ör. KL24-R sarı): kökün parçası say
+  const altinEk = yeniAltin && yeniAltin !== kaynakAltin ? "-" + yeniAltin : (c.altin ? "-" + c.altin : "");
+  return c.kok + altinEk + (yeniTas ? "-" + yeniTas : "");
+}
 function acMmYaz(ac, mm) {
   const govde = String(ac || "").replace(MM_RE, "").trim();
   const n = Number(String(mm || "").replace(",", "."));
@@ -13935,6 +13952,26 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
   const [editM,   setEditM]   = useState(null);
   const [delOnay, setDelOnay] = useState(null);
   const [tasiModal, setTasiModal] = useState(null);
+  const [renkBirlestir, setRenkBirlestir] = useState(null); // { idler:[...], renk:{ id:{a,t} }, hata }
+  const [renkAktif, setRenkAktif] = useState({}); // renk grubu kartında seçili model: { "grup|ki": modelId }
+  const [tasRenkleri, setTasRenkleri] = useState(TAS_RENK_VARSAYILAN);
+  const [fAltinRenk, setFAltinRenk] = useState(""); const [fTasRenk, setFTasRenk] = useState(""); const [fRenkGrup, setFRenkGrup] = useState("");
+  const [fRenkKaynak, setFRenkKaynak] = useState(null); const [fKaynakAltin, setFKaynakAltin] = useState("");
+  const [yeniTasRenk, setYeniTasRenk] = useState({ ad:"", k:"" });
+  useEffect(() => { ld("v7tasrenk", null).then(r => { if (Array.isArray(r) && r.length) setTasRenkleri(r); }); }, []);
+  const tasRenkKaydet = (liste) => { setTasRenkleri(liste); sv("v7tasrenk", liste); };
+  const tasKlar = tasRenkleri.map(t => t.k);
+  const renkVersiyonAc = (m) => {
+    openEM(m); setEditM(null); setFFoto(""); setFDetayNoktalari([]);
+    const c = renkKodCoz(m.kod, tasKlar);
+    const kAltin = m.altinRenk || c.altin || "Y";
+    const grup = m.renkGrup ? modeller.filter(x => x.renkGrup === m.renkGrup && x.ki === m.ki) : [m];
+    const var_ = (a, t) => grup.some(x => ((x.id === m.id ? kAltin : (x.altinRenk || renkKodCoz(x.kod, tasKlar).altin)) === a) && (x.tasRenk || "") === t);
+    const t0 = m.tasRenk || "";
+    const a0 = (ALTIN_RENKLER.find(r => !var_(r.k, t0)) || ALTIN_RENKLER[0]).k;
+    setFRenkKaynak(m); setFKaynakAltin(kAltin); setFRenkGrup(m.renkGrup || ""); setFAltinRenk(a0); setFTasRenk(t0);
+    setFKod(renkVersiyonKodu({ ...m, altinRenk:kAltin }, a0, t0, tasKlar));
+  };
   const [setModal, setSetModal] = useState(null); // { modelId, uyeIdler:[...], ara:"" } — Sete bağla // { idler:[modelId], hedefKi, kokYeni:{eskiKok:yeniKok} }
   const [kopyalaModal, setKopyalaModal] = useState(null); // {model, hedefKolId}
   const [seciliModeller, setSeciliModeller] = useState(new Set()); // seçili model id'leri
@@ -15074,7 +15111,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
   }, [kollar]);
 
   const rkf = () => { setFkAd(""); setFkAc(""); setFkOn(""); setFkUst(""); setFkSet(false); };
-  const rmf = () => { setFAd(""); setFKod(""); setFGram(""); setFRefAyar("14K"); setFTasGram(""); setFTasBoy(""); setFTaslar([]); setFTasSekil("ROUND"); setFTasTur("N"); setFTasBoyut(""); setFTasAdet(""); setFTasOzelIsim(""); setFMadenC(""); setFIscilikDolar(""); setFIscilikBirim("dolar"); setFIscilikAyarlar({}); setFEkMaliyet(""); setFKategori("yuzuk"); setFSetKodu(""); setFAc(""); setFMm(""); setFFoto(""); setFKolId(""); setFDurum("baslanmadi"); setFEtiketler([]); setFEkParca([]); setFYeniEtiket(""); setFDetayNoktalari([]); setFDetayAcik(false); setFSetModu(false); setFSetKod1(""); setFSetKod2(""); setFSetM1(null); setFSetM2(null); };
+  const rmf = () => { setFAd(""); setFKod(""); setFGram(""); setFRefAyar("14K"); setFTasGram(""); setFTasBoy(""); setFTaslar([]); setFTasSekil("ROUND"); setFTasTur("N"); setFTasBoyut(""); setFTasAdet(""); setFTasOzelIsim(""); setFMadenC(""); setFIscilikDolar(""); setFIscilikBirim("dolar"); setFIscilikAyarlar({}); setFEkMaliyet(""); setFKategori("yuzuk"); setFSetKodu(""); setFAc(""); setFMm(""); setFFoto(""); setFKolId(""); setFDurum("baslanmadi"); setFEtiketler([]); setFEkParca([]); setFYeniEtiket(""); setFDetayNoktalari([]); setFDetayAcik(false); setFSetModu(false); setFSetKod1(""); setFSetKod2(""); setFSetM1(null); setFSetM2(null); setFAltinRenk(""); setFTasRenk(""); setFRenkGrup(""); setFRenkKaynak(null); setFKaynakAltin(""); };
 
   const saveKol = () => {
     if (!fkAd.trim()) return;
@@ -15136,7 +15173,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     const hesaplananTasGram = fTaslar.length > 0 && toplamTasGram > 0
       ? toplamTasGram
       : (listeSilindi ? 0 : (Number(fTasGram)||0)); // taşların hepsi listeden silindiyse eski toplam kalmasın
-    const obj = { ad: fAd.trim(), kod: fKod.trim().toUpperCase(), kategori: fKategori, gram: Number(fGram)||0, refAyar: fRefAyar, tasGram: hesaplananTasGram, taslar: fTaslar, tasKarDus: fTaslar.reduce((a,t)=>a+(Number(t.kd)||0),0), tasBoy: fTasBoy.trim(), tasSekil: fTasSekil, tasTur: fTasTur, tasBoyut: fTasBoyut, tasAdet: Number(fTasAdet)||0, madenCarpan: Number(fMadenC)||0, iscilikDolar: Number(fIscilikDolar)||0, iscilikBirim: fIscilikBirim, iscilikAyarlar: fIscilikAyarlar, ekMaliyet: Number(fEkMaliyet)||0, ac: ((fKategori==="bileklik"||fKategori==="kolye") && String(fMm).trim() ? acMmYaz(fAc, fMm) : fAc.trim()), mm: ((fKategori==="bileklik"||fKategori==="kolye") && Number(String(fMm).replace(",","."))>0) ? Number(String(fMm).replace(",",".")) : null, foto: fFoto, fotoTemiz: _temizFotolar.has(fFoto), ki: fKolId, durum: fDurum, etiketler: fEtiketler, ekParcaIds: fEkParca, detayNoktalari: fDetayNoktalari };
+    const obj = { ad: fAd.trim(), kod: fKod.trim().toUpperCase(), kategori: fKategori, gram: Number(fGram)||0, refAyar: fRefAyar, tasGram: hesaplananTasGram, taslar: fTaslar, tasKarDus: fTaslar.reduce((a,t)=>a+(Number(t.kd)||0),0), tasBoy: fTasBoy.trim(), tasSekil: fTasSekil, tasTur: fTasTur, tasBoyut: fTasBoyut, tasAdet: Number(fTasAdet)||0, madenCarpan: Number(fMadenC)||0, iscilikDolar: Number(fIscilikDolar)||0, iscilikBirim: fIscilikBirim, iscilikAyarlar: fIscilikAyarlar, ekMaliyet: Number(fEkMaliyet)||0, ac: ((fKategori==="bileklik"||fKategori==="kolye") && String(fMm).trim() ? acMmYaz(fAc, fMm) : fAc.trim()), mm: ((fKategori==="bileklik"||fKategori==="kolye") && Number(String(fMm).replace(",","."))>0) ? Number(String(fMm).replace(",",".")) : null, foto: fFoto, fotoTemiz: _temizFotolar.has(fFoto), ki: fKolId, durum: fDurum, etiketler: fEtiketler, ekParcaIds: fEkParca, detayNoktalari: fDetayNoktalari, altinRenk: fAltinRenk || "", tasRenk: fTasRenk || "", renkGrup: fRenkGrup || "" };
     if (!obj.id) obj.olusturma = Date.now();
     // Aynı kodlu diğer modeller var mı kontrol et
     // NOT: aynı kod İKİ FARKLI SEBEPLE oluşabilir:
@@ -15146,9 +15183,9 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     //     müşteriye özel "MARKALAR" koleksiyonunda). Bu durumda fiyat DAHİL her şey senkronlanır — çünkü gerçekte
     //     tek bir ürün, sadece iki kataloğa da düşsün diye kopyalanmış; fiyatın ikisinde de aynı kalması gerekir.
     const SENKRON_DISI = ["iscilikDolar","iscilikBirim","iscilikAyarlar","ekMaliyet","madenCarpan",
-      "foto","taslar","tasKarDus","tasGram","tasBoy","tasSekil","tasTur","tasBoyut","tasAdet","tasOzelIsim","detayNoktalari"];
+      "foto","taslar","tasKarDus","tasGram","tasBoy","tasSekil","tasTur","tasBoyut","tasAdet","tasOzelIsim","detayNoktalari","altinRenk","tasRenk","renkGrup"];
     const syncObj = Object.fromEntries(Object.entries(obj).filter(([k]) => !SENKRON_DISI.includes(k))); // aynı koleksiyon — kısıtlı
-    const capraFotoHaric = ["id","ki","kaynakKi","t","olusturma"]; // çapraz koleksiyon — hemen hemen her şey (kendi konum bilgisi hariç)
+    const capraFotoHaric = ["id","ki","kaynakKi","t","olusturma","renkGrup"]; // çapraz koleksiyon — hemen hemen her şey (kendi konum bilgisi hariç)
     const capraSyncObj = Object.fromEntries(Object.entries(obj).filter(([k]) => !capraFotoHaric.includes(k))); // foto URL'si aşağıda ayrıca eklenir
     const ayniKodlular = modeller.filter(m => m.kod === obj.kod && (!editM || m.id !== editM.id));
 
@@ -15198,12 +15235,19 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
         }
         const detayYuklu = await detayFotolariYukle(yeniId, obj.detayNoktalari);
         const yeniModel = { id: yeniId, ...obj, foto: fotoURL, detayNoktalari: detayYuklu, t: Date.now() };
+        let renkEk = []; // "Renk versiyonu ekle": yeni model kaynakla aynı renk grubuna bağlanır
+        if (fRenkKaynak) {
+          const kay = modeller.find(x => x.id === fRenkKaynak.id) || fRenkKaynak;
+          const grupId = kay.renkGrup || fRenkGrup || uid();
+          yeniModel.renkGrup = grupId;
+          if (kay.renkGrup !== grupId || (kay.altinRenk || "") !== fKaynakAltin) renkEk = [{ ...kay, renkGrup: grupId, altinRenk: fKaynakAltin || kay.altinRenk || "" }];
+        }
         const capraObjURLliYeni = { ...capraSyncObj, foto: fotoURL };
         if (onayliSync && ayniKodlular.length > 0) {
           const digerDegisenler = modeller.filter(m => m.kod === obj.kod).map(m => ({ ...m, ...((m.ki !== obj.ki) ? capraObjURLliYeni : syncObj) }));
-          svMUpsert([...digerDegisenler, yeniModel]);
+          svMUpsert([...digerDegisenler, ...renkEk, yeniModel]);
         } else {
-          svMUpsert([yeniModel]);
+          svMUpsert([...renkEk, yeniModel]);
         }
         islemKaydet(AKTIF_SIRKET_ONEK, "ekle", "model", (obj.kod || "") + " · " + (obj.ad || ""));
       }
@@ -15295,10 +15339,11 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
   const openEM = m => {
     _fotoGecmis = []; _koruMaske = null; setFGeriVar(0); if (m.fotoTemiz && m.foto) _temizFotolar.add(m.foto);
     setFAd(m.ad); setFKod(m.kod||""); setFGram(String(m.gram||"")); setFRefAyar(m.refAyar||"14K");
-    setFTasGram((m.taslar||[]).length ? "" : String(m.tasGram||"")); setFTasBoy(m.tasBoy||""); setFTaslar(m.taslar||[]); // liste varsa elle-gram alanı boş: listeden taşlar silinince eski toplam geri gelmesin setFTasSekil(m.tasSekil||"ROUND"); setFTasTur(m.tasTur||"N"); setFTasBoyut(m.tasBoyut||""); setFTasAdet(String(m.tasAdet||"")); setFMadenC(String(m.madenCarpan||""));
+    setFTasGram((m.taslar||[]).length ? "" : String(m.tasGram||"")); setFTasBoy(m.tasBoy||""); setFTaslar(m.taslar||[]); /* liste varsa elle-gram alanı boş: listeden taşlar silinince eski toplam geri gelmesin */ setFTasSekil(m.tasSekil||"ROUND"); setFTasTur(m.tasTur||"N"); setFTasBoyut(m.tasBoyut||""); setFTasAdet(String(m.tasAdet||"")); setFMadenC(String(m.madenCarpan||""));
     setFIscilikDolar(String(m.iscilikDolar||"")); setFIscilikBirim(m.iscilikBirim||"dolar"); setFIscilikAyarlar(m.iscilikAyarlar||{}); setFEkMaliyet(String(m.ekMaliyet||""));
     setFAc(m.ac||""); setFMm(m.mm ? String(m.mm) : (() => { const x = String(m.ac||"").match(/^\s*(\d+(?:[.,]\d+)?)\s*mm\b/i); return x ? x[1].replace(",", ".") : ""; })()); setFFoto(m.foto||""); setFKolId(m.ki||""); setFDurum(m.durum||"baslanmadi");
     setFKategori(m.kategori||"yuzuk"); setFEtiketler(m.etiketler||[]); setFEkParca(Array.isArray(m.ekParcaIds)?m.ekParcaIds:[]); setFDetayNoktalari(m.detayNoktalari||[]); setEditM(m); setShowMM(true);
+    setFAltinRenk(m.altinRenk||""); setFTasRenk(m.tasRenk||""); setFRenkGrup(m.renkGrup||""); setFRenkKaynak(null); setFKaynakAltin("");
     setFSetModu(false); setFSetKod1(""); setFSetKod2(""); setFSetM1(null); setFSetM2(null); // her model açılışında SET modu sıfırlansın — bir önceki modelden yapışık kalmasın
   };
 
@@ -16312,6 +16357,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                     <button onClick={()=>{ const hepsi = new Set(gorunen.map(m=>m.id)); setSeciliModeller(hepsi); }} style={{ ...GH, fontSize:9, padding:"5px 9px" }}>Tümünü Seç ({gorunen.length})</button>
                     <button onClick={()=>setTopluKopyalaModal(true)} style={{ ...BG, fontSize:9, padding:"5px 12px" }}>📋 Kopyala ({seciliModeller.size})</button>
                     <button onClick={()=>setTasiModal({ idler:[...seciliModeller], hedefKi:"", kokYeni:{} })} style={{ ...GH, fontSize:9, padding:"5px 12px" }}>Taşı / yeni kod ({seciliModeller.size})</button>
+                    <button onClick={()=>{ const idler=[...seciliModeller]; const renk={}; idler.forEach(id=>{ const x=modeller.find(y=>y.id===id); if (x) renk[id]={ a: x.altinRenk || renkKodCoz(x.kod, tasKlar).altin, t: x.tasRenk || renkKodCoz(x.kod, tasKlar).tas }; }); setRenkBirlestir({ idler, renk, hata:"" }); }} style={{ ...GH, fontSize:9, padding:"5px 12px" }}>Renk birleştir ({seciliModeller.size})</button>
                     <button onClick={()=>setSeciliModeller(new Set())} style={{ ...GH, fontSize:9, padding:"5px 9px" }}>İptal</button>
                   </>
                 )}
@@ -16477,7 +16523,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
             {gorunen.length===0 && <p style={{ color:"#665d4a", textAlign:"center", padding:"30px", fontSize:12 }}>Model bulunamadi</p>}
             {(() => {
               // Klasör kartları kaldırıldı — ızgara HER ZAMAN gösterilir (tüm modeller düz liste)
-              const renderKart = (m,i) => {
+              const renderKart = (m,i,rg) => {
                 const ik  = konfList.find(x=>x.id===m.id);
                 const dur = DURUMLAR.find(d=>d.id===m.durum)||DURUMLAR[0];
                 const h   = altinKgUSD>0 ? hesapla(m, m.refAyar, altinKgUSD, madenCarpan) : null;
@@ -16644,6 +16690,20 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                             {bilekK && m.ac && <span title={m.ac} style={{ fontSize:11.5, color:"var(--goldtext)", fontWeight:600, minWidth:0, ...sabit }}>· {m.ac}</span>}
                             {versiyon && <span title="Versiyon" style={{ fontSize:8.5, fontWeight:700, color:"#5b9bd5", border:"1px solid rgba(91,155,213,0.45)", borderRadius:4, padding:"0 4px", lineHeight:"13px", flexShrink:0 }}>V</span>}
                             <span style={{ marginLeft:"auto", display:"flex", alignItems:"center", gap:6, flexShrink:0 }}>
+                              {rg && rg.uyeler.length > 1 && (() => {
+                                const altinOf = x => x.altinRenk || renkKodCoz(x.kod, tasKlar).altin;
+                                const altinlar = ALTIN_RENKLER.filter(r => rg.uyeler.some(x => altinOf(x) === r.k));
+                                const taslar = [...new Set(rg.uyeler.map(x => x.tasRenk || ""))];
+                                const sec = (x) => { if (x) setRenkAktif(p => ({ ...p, [rg.anahtar]: x.id })); };
+                                const nokta = (on, renk, baslik, onClick, key) => <span key={key} title={baslik} onClick={e => { e.stopPropagation(); onClick(); }} style={{ width:12, height:12, borderRadius:"50%", background:renk, border:"2px solid "+(psTemaAcik(T)?"#fff":"#1a1a1c"), boxShadow:"0 0 0 1px "+(on?T.text:"rgba(0,0,0,0.25)"), cursor:"pointer", flexShrink:0, transform:on?"scale(1.12)":"none" }}/>;
+                                return (
+                                  <span style={{ display:"flex", alignItems:"center", gap:4, flexShrink:0 }}>
+                                    {altinlar.length > 1 && altinlar.map(r => nokta(altinOf(m)===r.k, r.c, r.ad+" altın", () => sec(rg.uyeler.find(x => altinOf(x)===r.k && (x.tasRenk||"")===(m.tasRenk||"")) || rg.uyeler.find(x => altinOf(x)===r.k)), "a"+r.k))}
+                                    {altinlar.length > 1 && taslar.length > 1 && <span style={{ width:1, height:10, background:T.border, margin:"0 1px" }}/>}
+                                    {taslar.length > 1 && taslar.map(t => { const tr = tasRenkleri.find(r => r.k===t); return nokta((m.tasRenk||"")===t, t ? (tr ? tr.c : "#999") : "#ffffff", t ? ((tr ? tr.ad : t)+" taş") : "Beyaz taş (orijinal)", () => sec(rg.uyeler.find(x => (x.tasRenk||"")===t && altinOf(x)===altinOf(m)) || rg.uyeler.find(x => (x.tasRenk||"")===t)), "t"+t); })}
+                                  </span>
+                                );
+                              })()}
                               {(() => { const st = modelSetiBul(m, kollar, modeller); if (!st) return null; return (
                                 <span onClick={e => { e.stopPropagation(); if (st.kol.sanal) { setSetModal({ modelId:m.id, uyeIdler: st.uyeler.map(x=>x.id), ara:"" }); return; } setAltKolF(""); setAktifKol(st.kol); setSayfa("modeller"); }} title={st.kol.sanal ? st.kol.ad : "Set: " + kolAdGoster(st.kol.ad)}
                                   style={{ display:"flex", alignItems:"center", gap:3, border:"1px solid "+(psTemaAcik(T)?"#d4d4d9":T.border), borderRadius:7, padding:"1px 6px 1px 1px", cursor:"pointer" }}>
@@ -16658,6 +16718,8 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                                   <div onClick={e=>e.stopPropagation()} style={{ position:"fixed", right:kartMenuPos.sag, ...(kartMenuPos.ust != null ? { top:kartMenuPos.ust } : { bottom:kartMenuPos.alt }), maxHeight:Math.max(160, kartMenuPos.maxH), overflowY:"auto", zIndex:901, minWidth:200, background:T.bg2, border:"1px solid "+T.border, borderRadius:10, padding:4, boxShadow:"0 8px 24px rgba(0,0,0,0.35)" }}>
                                     {it(secili ? "✓ Seçimi kaldır" : "Seç", ()=>setSeciliModeller(prev=>{ const s2=new Set(prev); s2.has(m.id)?s2.delete(m.id):s2.add(m.id); return s2; }))}
                                     {it("Kopyala", ()=>setKopyalaModal({ model:m, hedefKolId:"" }))}
+                                    {it("Renk versiyonu ekle…", ()=>renkVersiyonAc(m))}
+                                    {m.renkGrup && it("Renk grubundan ayır", ()=>{ const kalan = modeller.filter(x => x.renkGrup===m.renkGrup && x.ki===m.ki && x.id!==m.id); const y = { ...m }; delete y.renkGrup; const ek = kalan.length===1 ? [(() => { const z = { ...kalan[0] }; delete z.renkGrup; return z; })()] : []; svMUpsert([y, ...ek]); islemKaydet(AKTIF_SIRKET_ONEK, "düzenle", "model", "Renk grubundan ayrıldı: " + m.kod); toastGoster("ok", m.kod + " renk grubundan ayrıldı"); })}
                                     {it("Taşı / yeni kod…", ()=>setTasiModal({ idler: secili && seciliModeller.size>1 ? [...seciliModeller] : [m.id], hedefKi:"", kokYeni:{} }))}
                                     {it(m.setId ? "Set bağlantısı…" : "Sete bağla…", ()=>{ const uy = m.setId ? setUyeleri(m.setId, modeller).map(x=>x.id) : [m.id]; setSetModal({ modelId:m.id, uyeIdler: uy.includes(m.id) ? uy : [m.id, ...uy], ara:"" }); })}
                                     {(m.eskiKodlar||[]).length>0 && it("Taşımayı geri al (→ " + m.eskiKodlar[m.eskiKodlar.length-1].kod + ")", ()=>tasimaGeriAl(m))}
@@ -16694,7 +16756,17 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
               const gridStil = { display:"grid", gridTemplateColumns:`repeat(${katSutSayisi * 3},1fr)`, gap:9 };
               const mkCss = <style key="mkcss">{`.mk-kart .mk-arac{opacity:0;pointer-events:none;transition:opacity .15s}.mk-kart:hover .mk-arac{opacity:1;pointer-events:auto}@media (hover:none){.mk-kart .mk-arac{display:none}}`}</style>;
               // Klasör sistemi gruplama işini yapıyor → burada hep düz liste
-              return <div ref={katGridRef} style={gridStil}>{mkCss}{gorunen.map((m,i)=>renderKart(m,i))}</div>;
+              // Renk grubu: aynı koleksiyondaki renk versiyonları TEK kart (seçili renk gösterilir); gorunen'in kendisi değişmez
+              const kartListe = []; const gGor = new Set();
+              gorunen.forEach(m => {
+                if (!m.renkGrup) { kartListe.push({ m }); return; }
+                const anahtar = m.renkGrup + "|" + m.ki; if (gGor.has(anahtar)) return; gGor.add(anahtar);
+                const uyeler = modeller.filter(x => x.renkGrup === m.renkGrup && x.ki === m.ki);
+                if (uyeler.length < 2) { kartListe.push({ m }); return; }
+                const aktif = uyeler.find(x => x.id === renkAktif[anahtar]) || m;
+                kartListe.push({ m: aktif, rg: { uyeler, anahtar } });
+              });
+              return <div ref={katGridRef} style={gridStil}>{mkCss}{kartListe.map((k,i)=>renderKart(k.m,i,k.rg))}</div>;
             })()}
 
             {/* ALTTA + MODEL + EKSİK KOD TESPİTİ */}
@@ -20864,6 +20936,28 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
             </div>
             </Akordiyon>
 
+            {/* TAŞ RENKLERİ — renk versiyonlarının kod kısaltmaları */}
+            <Akordiyon baslik="🎨 Taş Renkleri" T={T}>
+            <div style={{ background:T.card, border:"1px solid "+T.border, borderRadius:14, padding:"15px 16px" }}>
+              <div style={{ fontSize:9, color:T.dim, marginBottom:10 }}>Renk versiyonu eklerken taş rengi bu listeden seçilir; kısaltma koda eklenir (ör. FB194M3-Y-PK). Beyaz taş orijinal sayılır, kodda eki olmaz. Altın renkleri sabit: Sarı -Y · Rose -R · Beyaz -W.</div>
+              <div style={{ display:"flex", flexDirection:"column", gap:4, marginBottom:10 }}>
+                {tasRenkleri.map((t, i) => (
+                  <div key={t.k+i} style={{ display:"flex", alignItems:"center", gap:8, padding:"5px 10px", border:"1px solid "+T.border, borderRadius:7 }}>
+                    <input type="color" value={t.c||"#999999"} onChange={e => tasRenkKaydet(tasRenkleri.map((x,j) => j===i ? { ...x, c:e.target.value } : x))} style={{ width:22, height:22, border:"none", padding:0, background:"none", cursor:"pointer" }}/>
+                    <span style={{ fontSize:12, fontWeight:600, color:T.text, flex:1 }}>{t.ad}</span>
+                    <b style={{ fontSize:12, color:T.sub, minWidth:34 }}>-{t.k}</b>
+                    <button onClick={() => { if (modeller.some(m => m.tasRenk === t.k) && !window.confirm(t.ad + " kullanılan modeller var. Yine de listeden kaldırılsın mı? (modeller değişmez)")) return; tasRenkKaydet(tasRenkleri.filter((_,j) => j!==i)); }} style={{ background:"none", border:"none", color:"#e85a4f", cursor:"pointer", fontSize:13 }}>✕</button>
+                  </div>
+                ))}
+              </div>
+              <div style={{ display:"flex", gap:6 }}>
+                <input value={yeniTasRenk.ad} onChange={e => setYeniTasRenk(p => ({ ...p, ad:e.target.value }))} placeholder="Renk adı (ör. Turkuaz)" style={{ ...IS, flex:2 }}/>
+                <input value={yeniTasRenk.k} onChange={e => setYeniTasRenk(p => ({ ...p, k:e.target.value.toUpperCase().replace(/[^A-Z]/g,"").slice(0,3) }))} placeholder="Kısaltma (TQ)" style={{ ...IS, flex:1 }}/>
+                <button onClick={() => { const ad = yeniTasRenk.ad.trim(), k = yeniTasRenk.k.trim(); if (!ad || k.length < 2) { alert("Ad ve en az 2 harfli kısaltma girin."); return; } if (["Y","R","W"].includes(k) || tasRenkleri.some(x => x.k === k)) { alert(k + " kısaltması zaten kullanılıyor."); return; } tasRenkKaydet([...tasRenkleri, { ad, k, c:"#999999" }]); setYeniTasRenk({ ad:"", k:"" }); }} style={{ ...BG, padding:"8px 14px", fontSize:11 }}>+ Ekle</button>
+              </div>
+            </div>
+            </Akordiyon>
+
             {/* KOD YÖNETİMİ */}
             <Akordiyon baslik="🔑 Koleksiyon Kod Önekleri" T={T}>
             <div style={{ background:"rgba(106,191,105,0.04)", border:"1px solid rgba(106,191,105,0.1)", borderRadius:12, padding:"14px 16px" }}>
@@ -22415,6 +22509,53 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
       </Modal>
 
       {/* KOLEKSİYONLARI HİZALA MODAL */}
+      <Modal open={!!renkBirlestir} onClose={()=>setRenkBirlestir(null)} title="Renk birleştir" wide T={T}>
+        {renkBirlestir && (() => {
+          const uyeler = renkBirlestir.idler.map(id => modeller.find(x => x.id === id)).filter(Boolean);
+          const setR = (id, alan, v) => setRenkBirlestir(p => ({ ...p, hata:"", renk: { ...p.renk, [id]: { ...(p.renk[id]||{a:"",t:""}), [alan]: v } } }));
+          const pil = (on, onClick, renk, yazi, key) => <button key={key} type="button" onClick={onClick} style={{ display:"inline-flex", alignItems:"center", gap:5, padding:"3px 8px", borderRadius:12, fontSize:11, fontWeight:600, cursor:"pointer", border:"1px solid "+(on?T.text:T.border), background:on?T.text:"transparent", color:on?(T.bg2||"#fff"):T.sub }}>{renk && <span style={{ width:9, height:9, borderRadius:"50%", background:renk, border:"1px solid rgba(0,0,0,0.15)" }}/>}{yazi}</button>;
+          const kaydet = () => {
+            if (uyeler.length < 2) { setRenkBirlestir(p => ({ ...p, hata:"En az 2 model seçin." })); return; }
+            if (new Set(uyeler.map(x => x.ki)).size > 1) { setRenkBirlestir(p => ({ ...p, hata:"Modeller aynı koleksiyonda olmalı." })); return; }
+            const eksik = uyeler.filter(x => !(renkBirlestir.renk[x.id]||{}).a);
+            if (eksik.length) { setRenkBirlestir(p => ({ ...p, hata:"Altın rengi seçilmemiş: " + eksik.map(x=>x.kod).join(", ") })); return; }
+            const anahtarlar = uyeler.map(x => renkBirlestir.renk[x.id].a + "|" + (renkBirlestir.renk[x.id].t||""));
+            if (new Set(anahtarlar).size !== anahtarlar.length) { setRenkBirlestir(p => ({ ...p, hata:"Aynı altın + taş rengi iki modelde seçili — her renk bir kez olmalı." })); return; }
+            const eskiGruplar = new Set(uyeler.map(x => x.renkGrup).filter(Boolean));
+            const grupId = [...eskiGruplar][0] || uid();
+            const ki = uyeler[0].ki;
+            const degisen = uyeler.map(x => ({ ...x, renkGrup: grupId, altinRenk: renkBirlestir.renk[x.id].a, tasRenk: renkBirlestir.renk[x.id].t || "" }));
+            modeller.forEach(x => { if (x.ki === ki && x.renkGrup && eskiGruplar.has(x.renkGrup) && x.renkGrup !== grupId && !renkBirlestir.idler.includes(x.id)) degisen.push({ ...x, renkGrup: grupId }); }); // eski gruplar tek grupta toplanır
+            svMUpsert(degisen);
+            islemKaydet(AKTIF_SIRKET_ONEK, "düzenle", "model", "Renk birleştirildi: " + uyeler.map(x=>x.kod).join(" · "));
+            toastGoster("ok", "Renk grubu kaydedildi · " + uyeler.length + " model");
+            setRenkBirlestir(null); setSeciliModeller(new Set());
+          };
+          return (
+            <div>
+              <div style={{ fontSize:12.5, color:T.sub, marginBottom:10 }}>Seçilen modeller atölyede tek kartta toplanır; kartta renk noktasına tıklayınca o model görünür. Kodlar, sipariş ve PDF değişmez.</div>
+              <div style={{ display:"flex", flexDirection:"column", gap:6, marginBottom:12, maxHeight:420, overflowY:"auto" }}>
+                {uyeler.map(x => { const r = renkBirlestir.renk[x.id] || { a:"", t:"" }; return (
+                  <div key={x.id} style={{ display:"flex", alignItems:"center", gap:10, padding:"6px 8px", border:"1px solid "+T.border, borderRadius:9, flexWrap:"wrap" }}>
+                    <span style={{ width:44, height:44, borderRadius:7, background:"#f3f3f3"+(x.foto ? " url(\""+x.foto+"\") center/cover no-repeat" : ""), flexShrink:0 }}/>
+                    <div style={{ minWidth:110 }}><div style={{ fontWeight:700, fontSize:13 }}>{x.kod || "—"}</div><div style={{ fontSize:11, color:T.sub }}>{kolAdGoster((kollar.find(k=>k.id===x.ki)||{}).ad || "")}</div></div>
+                    <div style={{ display:"flex", flexDirection:"column", gap:4 }}>
+                      <div style={{ display:"flex", gap:4, flexWrap:"wrap" }}>{ALTIN_RENKLER.map(c => pil(r.a===c.k, () => setR(x.id, "a", c.k), c.c, c.ad, "a"+c.k))}</div>
+                      <div style={{ display:"flex", gap:4, flexWrap:"wrap" }}>{pil(!r.t, () => setR(x.id, "t", ""), "#ffffff", "Beyaz taş", "t0")}{tasRenkleri.map(c => pil(r.t===c.k, () => setR(x.id, "t", c.k), c.c, c.ad, "t"+c.k))}</div>
+                    </div>
+                  </div>
+                ); })}
+              </div>
+              {renkBirlestir.hata && <div style={{ fontSize:12, color:"#e85a4f", fontWeight:600, marginBottom:10 }}>{renkBirlestir.hata}</div>}
+              <div style={{ display:"flex", gap:8 }}>
+                <button onClick={() => setRenkBirlestir(null)} style={{ ...GH, flex:1 }}>Vazgeç</button>
+                <button onClick={kaydet} style={{ ...BG, flex:2 }}>Birleştir</button>
+              </div>
+            </div>
+          );
+        })()}
+      </Modal>
+
       <Modal open={!!setModal} onClose={()=>setSetModal(null)} title="Sete bağla" wide T={T}>
         {setModal && (() => {
           const ana = modeller.find(x => x.id === setModal.modelId);
@@ -22938,6 +23079,37 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
             </div>
           </Fl>
         )}
+        {(() => {
+          const pil = (on, onClick, renk, yazi, key) => (
+            <button key={key} type="button" onClick={onClick} style={{ display:"inline-flex", alignItems:"center", gap:6, padding:"5px 10px", borderRadius:14, fontSize:11.5, fontWeight:600, cursor:"pointer", border:"1px solid "+(on?T.text:T.border), background:on?T.text:"transparent", color:on?(T.bg2||"#fff"):T.sub }}>
+              {renk && <span style={{ width:10, height:10, borderRadius:"50%", background:renk, border:"1px solid rgba(0,0,0,0.15)", flexShrink:0 }}/>}{yazi}
+            </button>
+          );
+          const kodGuncelle = (a, t, ka) => { if (fRenkKaynak) setFKod(renkVersiyonKodu({ ...fRenkKaynak, altinRenk: ka }, a, t, tasKlar)); };
+          const kodVar = fRenkKaynak && fKod.trim() && modeller.some(x => String(x.kod||"").toUpperCase() === fKod.trim().toUpperCase());
+          const satir = { display:"flex", gap:5, flexWrap:"wrap", alignItems:"center", marginBottom:6 };
+          const etk = { fontSize:10.5, color:T.sub, minWidth:62 };
+          return (
+            <Fl label={fRenkKaynak ? "Renk versiyonu" : "Renk"} hint={fRenkKaynak ? "Kod otomatik verilir; kaydedince "+fRenkKaynak.kod+" ile aynı karta bağlanır. Sadece fotoğrafı yükleyin." : "Renk versiyonları kartta renk noktasıyla gösterilir."} T={T}>
+              {fRenkKaynak && (
+                <div style={{ ...satir, paddingBottom:6, borderBottom:"1px dashed "+T.border }}>
+                  <span style={etk}><b style={{ color:T.text }}>{fRenkKaynak.kod}</b> rengi</span>
+                  {ALTIN_RENKLER.map(r => pil(fKaynakAltin===r.k, () => { setFKaynakAltin(r.k); kodGuncelle(fAltinRenk, fTasRenk, r.k); }, r.c, r.ad, "k"+r.k))}
+                </div>
+              )}
+              <div style={satir}>
+                <span style={etk}>Altın</span>
+                {ALTIN_RENKLER.map(r => pil(fAltinRenk===r.k, () => { const a = fAltinRenk===r.k && !fRenkKaynak ? "" : r.k; setFAltinRenk(a); kodGuncelle(a, fTasRenk, fKaynakAltin); }, r.c, r.ad, "a"+r.k))}
+              </div>
+              <div style={{ ...satir, marginBottom:0 }}>
+                <span style={etk}>Taş</span>
+                {pil(!fTasRenk, () => { setFTasRenk(""); kodGuncelle(fAltinRenk, "", fKaynakAltin); }, "#ffffff", "Beyaz (orijinal)", "t0")}
+                {tasRenkleri.map(r => pil(fTasRenk===r.k, () => { const t = fTasRenk===r.k ? "" : r.k; setFTasRenk(t); kodGuncelle(fAltinRenk, t, fKaynakAltin); }, r.c, r.ad+" · "+r.k, "t"+r.k))}
+              </div>
+              {kodVar && <div style={{ marginTop:6, fontSize:11.5, color:"#e85a4f", fontWeight:600 }}>{fKod.trim().toUpperCase()} kodu zaten kullanılıyor — kodu elle değiştirin.</div>}
+            </Fl>
+          );
+        })()}
         <Fl label="Aciklama" T={T}><textarea value={fAc} onChange={e=>setFAc(e.target.value)} placeholder="Detaylar..." rows={2} style={{ ...IS, resize:"vertical" }}/></Fl>
 
         {fSetModu && (
