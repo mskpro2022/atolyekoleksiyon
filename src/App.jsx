@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "3 Ara 15:55"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "3 Ara 16:05"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -16286,13 +16286,13 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                 const kRozet = kA ? { background:"rgba(255,255,255,0.88)", color:"#16181c", boxShadow:"0 1px 4px rgba(0,0,0,0.14)" } : { background:"rgba(15,15,16,0.72)", color:"#fff", backdropFilter:"blur(6px)" };
                 return (
                   <div key={kol.id} onClick={() => { setAltKolF(""); setAktifKol(kol); setSayfa("modeller"); setFiltre("all"); setEtiketF(""); setArama(""); setSirala("kod_yeni"); }}
-                    style={{ position:"relative", aspectRatio:"1 / 1.08", borderRadius:14, overflow:"hidden", background:kA?"#e9e9ec":"#1f1f22", cursor:"pointer", transition:"transform .2s ease", animation:"cardin .4s ease "+(i*.05)+"s both" }}
-                    onMouseOver={e => { e.currentTarget.style.transform="translateY(-2px)"; }}
-                    onMouseOut={e  => { e.currentTarget.style.transform="none"; }}>
-                    <div style={{ position:"absolute", inset:0, display:"grid", gridTemplateColumns:"1fr 1fr", gridTemplateRows:"1fr 1fr", gap:1 }}>
+                    style={{ position:"relative", borderRadius:14, background:kA?"#ffffff":"#1f1f22", border:"1px solid "+(kA?"#e2e2e6":"#2c2c31"), boxShadow:kA?"0 1px 3px rgba(0,0,0,0.05)":"none", cursor:"pointer", transition:"transform .2s ease, box-shadow .2s ease", animation:"cardin .4s ease "+(i*.05)+"s both" }}
+                    onMouseOver={e => { e.currentTarget.style.transform="translateY(-2px)"; e.currentTarget.style.boxShadow=kA?"0 6px 18px rgba(0,0,0,0.09)":"0 6px 18px rgba(0,0,0,0.4)"; }}
+                    onMouseOut={e  => { e.currentTarget.style.transform="none"; e.currentTarget.style.boxShadow=kA?"0 1px 3px rgba(0,0,0,0.05)":"none"; }}>
+                    <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:6, padding:"10px 10px 0" }}>
                       {[0,1,2,3].map(x => (
-                        <div key={x} style={{ overflow:"hidden", background:"#f3f3f3" }}>
-                          {ft[x] ? <img src={ft[x].foto} alt="" style={{ width:"100%", height:"100%", objectFit:"cover", display:"block", ...fotoYStil(ft[x]) }}/> : null}
+                        <div key={x} style={{ aspectRatio:"1 / 1", background:"#f4f4f6", borderRadius:9, overflow:"hidden", display:"flex", alignItems:"center", justifyContent:"center" }}>
+                          {ft[x] ? <img src={ft[x].foto} alt="" style={{ width:"78%", height:"78%", objectFit:"contain", display:"block", mixBlendMode:"multiply", ...fotoYStil(ft[x]) }}/> : null}
                         </div>
                       ))}
                     </div>
@@ -16307,14 +16307,14 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                         ortMly = milyemler.length > 0 ? milyemler.reduce((a,x)=>a+x,0)/milyemler.length : 0;
                       }
                       return (
-                        <div style={{ position:"absolute", left:0, right:0, bottom:0, zIndex:2, background:kA?"rgba(255,255,255,0.84)":"rgba(24,24,27,0.82)", backdropFilter:"blur(12px)", WebkitBackdropFilter:"blur(12px)", borderTop:"1px solid "+(kA?"rgba(255,255,255,0.6)":"rgba(255,255,255,0.08)"), padding:"10px 10px 10px 14px", display:"flex", alignItems:"center", gap:8, color:kYazi }}>
+                        <div style={{ padding:"10px 12px 12px 14px", display:"flex", alignItems:"center", gap:8, color:kYazi }}>
                           <div style={{ minWidth:0, flex:1 }}>
-                            <div title={kolAdGoster(kol.ad)} style={{ fontSize:14, fontWeight:600, lineHeight:1.25, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>{kolAdGoster(kol.ad)}</div>
+                            <div title={kolAdGoster(kol.ad)} style={{ fontSize:14.5, fontWeight:600, lineHeight:1.25, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>{kolAdGoster(kol.ad)}</div>
                             <div title="Ortalama gram (14K) · ortalama net kâr milyemi" style={{ fontSize:11, color:kAlt, marginTop:2, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>{altlar.length > 0 ? altlar.length + " alt · " : ""}{ortGram14 > 0 ? fN(ortGram14,2) + " gr ort." : "—"}{ortMly > 0 && <> · <span style={{ color:kA?"#2e8b57":"#6abf69", fontWeight:600 }}>{fN(ortMly,3)} mly</span></>}</div>
                           </div>
-                          <span title={km.length + " model"} style={{ fontSize:12, fontWeight:700, background:kA?"rgba(0,0,0,0.06)":"rgba(255,255,255,0.1)", borderRadius:10, padding:"2px 9px", flexShrink:0 }}>{km.length}</span>
+                          <span title={km.length + " model"} style={{ fontSize:12, fontWeight:700, background:kA?"#f2f2f4":"rgba(255,255,255,0.1)", borderRadius:10, padding:"2px 9px", flexShrink:0 }}>{km.length}</span>
                           <div style={{ flexShrink:0 }} onClick={e => e.stopPropagation()}>
-                            <button onClick={e => { if (kolMenu===kol.id) { setKolMenu(null); return; } const r = e.currentTarget.getBoundingClientRect(); setKolMenuPos({ sag: Math.max(8, window.innerWidth - r.right), alt: Math.max(8, window.innerHeight - r.top + 6) }); setKolMenu(kol.id); }} title="İşlemler" style={{ width:24, height:24, borderRadius:"50%", background:kA?"rgba(0,0,0,0.05)":"rgba(255,255,255,0.1)", color:kAlt, border:"none", fontSize:11, fontWeight:800, cursor:"pointer", lineHeight:1, display:"flex", alignItems:"center", justifyContent:"center" }}>⋯</button>
+                            <button onClick={e => { if (kolMenu===kol.id) { setKolMenu(null); return; } const r = e.currentTarget.getBoundingClientRect(); setKolMenuPos({ sag: Math.max(8, window.innerWidth - r.right), alt: Math.max(8, window.innerHeight - r.top + 6) }); setKolMenu(kol.id); }} title="İşlemler" style={{ width:24, height:24, borderRadius:"50%", background:kA?"#f2f2f4":"rgba(255,255,255,0.1)", color:kAlt, border:"none", fontSize:11, fontWeight:800, cursor:"pointer", lineHeight:1, display:"flex", alignItems:"center", justifyContent:"center" }}>⋯</button>
                             {kolMenu===kol.id && kolMenuPos && createPortal(<>
                               <div onClick={() => setKolMenu(null)} style={{ position:"fixed", inset:0, zIndex:900 }}/>
                               <div onClick={e => e.stopPropagation()} style={{ position:"fixed", right:kolMenuPos.sag, bottom:kolMenuPos.alt, zIndex:901, minWidth:200, background:T.bg2, border:"1px solid "+T.border, borderRadius:10, padding:4, boxShadow:"0 8px 24px rgba(0,0,0,0.3)" }}>
