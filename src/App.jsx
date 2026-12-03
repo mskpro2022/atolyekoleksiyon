@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "3 Ara 17:10"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "3 Ara 17:25"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -16822,8 +16822,8 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                 const slotBul = (uyeler, kats) => uyeler.find(x => kats.includes(x.kategori));
                 const setSut = Math.max(1, Math.floor(katSutSayisi / 2));
                 const zemin = psTemaAcik(T) ? "#ececee" : "rgba(var(--vurgu-rgb),0.02)";
-                const slot = (x, etk, stil) => (
-                  <div key={etk} onClick={() => x && openEM(x)} title={x ? x.kod + " · " + (x.gram||"—") + " gr" : etk + " yok"} style={{ position:"relative", background:"#f3f3f3", overflow:"hidden", cursor:x?"pointer":"default", ...stil }}>
+                const slot = (x, etk, stil, anahtar) => (
+                  <div key={anahtar || etk} onClick={() => x && openEM(x)} title={x ? x.kod + " · " + (x.gram||"—") + " gr" : etk + " yok"} style={{ position:"relative", background:"#f3f3f3", overflow:"hidden", cursor:x?"pointer":"default", ...stil }}>
                     {x && x.foto ? <img src={x.foto} alt="" style={{ position:"absolute", inset:0, width:"100%", height:"100%", objectFit: x.kategori==="bileklik" ? "cover" : "contain", ...(x.kategori==="bileklik" ? {} : { padding:"6%" , boxSizing:"border-box" }), ...fotoYStil(x) }}/> : null}
                     {x ? <span style={{ position:"absolute", left:7, bottom:6, fontSize:10.5, fontWeight:700, background:"rgba(255,255,255,0.92)", color:"#1b1f27", borderRadius:8, padding:"2px 8px", whiteSpace:"nowrap" }}>{x.kod}<span style={{ color:"#4a5568", fontWeight:600, marginLeft:5 }}>{x.gram ? x.gram + " gr" : ""}</span></span>
                        : <span style={{ position:"absolute", inset:0, display:"flex", alignItems:"center", justifyContent:"center", fontSize:10.5, color:"#b8bcc2", letterSpacing:"0.08em" }}>{etk}</span>}
@@ -16835,13 +16835,16 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                   const fazla = st.uyeler.filter(x => !yerli.has(x.id));
                   const topGr = st.uyeler.reduce((a, x) => a + (Number(x.gram)||0), 0);
                   const ad = st.ad || (st.uyeler.find(x => x.setAd) || {}).setAd || st.uyeler.map(x => x.kod).filter(Boolean).join(" · ");
+                  const ortala = ustSlot.length === 3 && ustSlot[0] === "K" && !!yer.K && ustSlot.slice(1).every(k => !yer[k]); // sadece kolye varsa ortada
                   const vAnahtar = "sv|" + st.id; const vSec = st.varyant ? st.varyant.find(x => x.id === renkAktif[vAnahtar]) : null;
                   const kisa = (x) => { const b = String(st.varyant[0].kod||""), k = String(x.kod||""); return k === b ? b : (k.startsWith(b) ? k.slice(b.length).replace(/^[-_]/, "") : k); };
                   return (
                     <div key={st.id} style={{ background:zemin, border:"1px solid "+(psTemaAcik(T)?"#dcdce0":T.border), borderRadius:12, overflow:"hidden" }}>
-                      <div style={{ position:"relative", display:"grid", gridTemplateColumns:ustKolon, gap:1, background:psTemaAcik(T)?"#e3e3e6":T.border }}>
-                        {ustSlot.map((k, i) => slot(yer[k], SLOT_TANIM[k].l, { aspectRatio: ustSlot.length === 3 && i === 0 && k === "K" ? "1.3/0.82" : (ustSlot.length <= 2 ? "1/0.9" : "1/0.82") }))}
-                        {duzen.includes("B") && slot(yer.B, SLOT_TANIM.B.l, { gridColumn:"1 / -1", aspectRatio: ustSlot.length <= 2 ? "10/2.6" : "10/1.75" })}
+                      <div style={{ position:"relative", display:"grid", gridTemplateColumns: ortala ? "1fr 1.3fr 1fr" : ustKolon, gap:1, background:psTemaAcik(T)?"#e3e3e6":T.border }}>
+                        {ortala
+                          ? [slot(null, "", { aspectRatio:"1/0.82" }, "bos1"), slot(yer.K, SLOT_TANIM.K.l, { aspectRatio:"1.3/0.82" }), slot(null, "", { aspectRatio:"1/0.82" }, "bos2")] // sadece kolye varsa ortada, yanlar yazısız boş
+                          : ustSlot.map((k, i) => slot(yer[k], SLOT_TANIM[k].l, { aspectRatio: ustSlot.length === 3 && i === 0 && k === "K" ? "1.3/0.82" : (ustSlot.length <= 2 ? "1/0.9" : "1/0.82") }))}
+                        {duzen.includes("B") && slot(yer.B, SLOT_TANIM.B.l, { gridColumn:"1 / -1", aspectRatio: ustSlot.length <= 2 ? "10/2.2" : "10/1.49" })}
                         {vSec && <div onClick={() => openEM(vSec)} title={vSec.kod + " — set fotoğrafı"} style={{ position:"absolute", inset:0, background:"#f3f3f3", cursor:"pointer", zIndex:2 }}>{vSec.foto && <img src={vSec.foto} alt="" style={{ width:"100%", height:"100%", objectFit:"contain", ...fotoYStil(vSec) }}/>}<span style={{ position:"absolute", left:7, bottom:6, fontSize:10.5, fontWeight:700, background:"rgba(255,255,255,0.92)", color:"#1b1f27", borderRadius:8, padding:"2px 8px" }}>{vSec.kod}</span></div>}
                       </div>
                       <div style={{ display:"flex", alignItems:"center", gap:10, padding:"8px 12px", borderTop:"1px solid "+(psTemaAcik(T)?"#dedee2":"rgba(var(--vurgu-rgb),0.1)"), minWidth:0 }}>
