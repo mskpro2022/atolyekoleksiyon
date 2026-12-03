@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "3 Ara 14:05"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "3 Ara 14:25"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -9772,9 +9772,9 @@ function buildKonfHTML(siparis, altinKgUSD, mc, fiyatli, modeller, siraModu) {
     ".ph{background:#f3f3f3;border:1px solid #e0e3e8;border-radius:4px;display:flex;align-items:center;justify-content:center;overflow:hidden}",
     ".ph img{width:100%;height:100%;object-fit:contain;display:block}",
     ".it .ph{width:190px;height:190px}",
-    ".k{font-size:21px;font-weight:800;letter-spacing:.02em;color:#0f1923}",
+    ".k{font-size:21px;font-weight:700;letter-spacing:.02em;color:#0f1923}",
     ".ad{font-size:10px;letter-spacing:.12em;color:#4a5568;text-transform:uppercase;font-weight:600;margin:2px 0 7px}",
-    ".mad{font-size:11px;color:#4a5568;margin:-3px 0 6px}",
+    ".mad{font-size:11.5px;font-weight:600;color:#1b1f27;margin:-3px 0 6px}",
     ".rn{border-left:4px solid #c8261b;padding:3px 0 3px 9px;color:#c8261b;font-weight:700;font-size:13px;line-height:1.3;margin-bottom:4px}",
     ".boy{font-size:10px;color:#4a5568;margin-top:5px}",
     ".ek{margin-top:7px;background:#fff8e6;border:1px solid #ecd9a3;border-radius:5px;padding:6px 9px;font-size:11px;line-height:1.55;color:#3a3220}.ek b{letter-spacing:.05em;color:#6b4e00}",
