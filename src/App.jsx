@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "3 Ara 17:50"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "3 Ara 18:00"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -13961,13 +13961,14 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
   const [renkAktif, setRenkAktif] = useState({}); // renk grubu kartında seçili model: { "grup|ki": modelId }
   const [tasRenkleri, setTasRenkleri] = useState(TAS_RENK_VARSAYILAN);
   const [fAltinRenk, setFAltinRenk] = useState(""); const [fTasRenk, setFTasRenk] = useState(""); const [fRenkGrup, setFRenkGrup] = useState("");
+  const [fFotoS, setFFotoS] = useState(1); const [fFotoY, setFFotoY] = useState(0); // fotoğrafı değiştirmeden büyütme / kaydırma (formda)
   const [fRenkKaynak, setFRenkKaynak] = useState(null); const [fKaynakAltin, setFKaynakAltin] = useState("");
   const [yeniTasRenk, setYeniTasRenk] = useState({ ad:"", k:"" });
   useEffect(() => { ld("v7tasrenk", null).then(r => { if (Array.isArray(r) && r.length) setTasRenkleri(r); }); }, []);
   const tasRenkKaydet = (liste) => { setTasRenkleri(liste); sv("v7tasrenk", liste); };
   const tasKlar = tasRenkleri.map(t => t.k);
   const renkVersiyonAc = (m) => {
-    openEM(m); setEditM(null); setFFoto(""); setFDetayNoktalari([]);
+    openEM(m); setEditM(null); setFFoto(""); setFDetayNoktalari([]); setFFotoS(1); setFFotoY(0);
     const c = renkKodCoz(m.kod, tasKlar);
     const kAltin = m.altinRenk || c.altin || "Y";
     const grup = m.renkGrup ? modeller.filter(x => x.renkGrup === m.renkGrup && x.ki === m.ki) : [m];
@@ -15120,7 +15121,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
   }, [kollar]);
 
   const rkf = () => { setFkAd(""); setFkAc(""); setFkOn(""); setFkUst(""); setFkSet(false); setFkSetDuzen(["K","R","E","B"]); };
-  const rmf = () => { setFAd(""); setFKod(""); setFGram(""); setFRefAyar("14K"); setFTasGram(""); setFTasBoy(""); setFTaslar([]); setFTasSekil("ROUND"); setFTasTur("N"); setFTasBoyut(""); setFTasAdet(""); setFTasOzelIsim(""); setFMadenC(""); setFIscilikDolar(""); setFIscilikBirim("dolar"); setFIscilikAyarlar({}); setFEkMaliyet(""); setFKategori("yuzuk"); setFSetKodu(""); setFAc(""); setFMm(""); setFFoto(""); setFKolId(""); setFDurum("baslanmadi"); setFEtiketler([]); setFEkParca([]); setFYeniEtiket(""); setFDetayNoktalari([]); setFDetayAcik(false); setFSetModu(false); setFSetKod1(""); setFSetKod2(""); setFSetM1(null); setFSetM2(null); setFAltinRenk(""); setFTasRenk(""); setFRenkGrup(""); setFRenkKaynak(null); setFKaynakAltin(""); };
+  const rmf = () => { setFAd(""); setFKod(""); setFGram(""); setFRefAyar("14K"); setFTasGram(""); setFTasBoy(""); setFTaslar([]); setFTasSekil("ROUND"); setFTasTur("N"); setFTasBoyut(""); setFTasAdet(""); setFTasOzelIsim(""); setFMadenC(""); setFIscilikDolar(""); setFIscilikBirim("dolar"); setFIscilikAyarlar({}); setFEkMaliyet(""); setFKategori("yuzuk"); setFSetKodu(""); setFAc(""); setFMm(""); setFFoto(""); setFKolId(""); setFDurum("baslanmadi"); setFEtiketler([]); setFEkParca([]); setFYeniEtiket(""); setFDetayNoktalari([]); setFDetayAcik(false); setFSetModu(false); setFSetKod1(""); setFSetKod2(""); setFSetM1(null); setFSetM2(null); setFAltinRenk(""); setFTasRenk(""); setFRenkGrup(""); setFRenkKaynak(null); setFKaynakAltin(""); setFFotoS(1); setFFotoY(0); };
 
   const saveKol = () => {
     if (!fkAd.trim()) return;
@@ -15182,7 +15183,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     const hesaplananTasGram = fTaslar.length > 0 && toplamTasGram > 0
       ? toplamTasGram
       : (listeSilindi ? 0 : (Number(fTasGram)||0)); // taşların hepsi listeden silindiyse eski toplam kalmasın
-    const obj = { ad: fAd.trim(), kod: fKod.trim().toUpperCase(), kategori: fKategori, gram: Number(fGram)||0, refAyar: fRefAyar, tasGram: hesaplananTasGram, taslar: fTaslar, tasKarDus: fTaslar.reduce((a,t)=>a+(Number(t.kd)||0),0), tasBoy: fTasBoy.trim(), tasSekil: fTasSekil, tasTur: fTasTur, tasBoyut: fTasBoyut, tasAdet: Number(fTasAdet)||0, madenCarpan: Number(fMadenC)||0, iscilikDolar: Number(fIscilikDolar)||0, iscilikBirim: fIscilikBirim, iscilikAyarlar: fIscilikAyarlar, ekMaliyet: Number(fEkMaliyet)||0, ac: ((fKategori==="bileklik"||fKategori==="kolye") && String(fMm).trim() ? acMmYaz(fAc, fMm) : fAc.trim()), mm: ((fKategori==="bileklik"||fKategori==="kolye") && Number(String(fMm).replace(",","."))>0) ? Number(String(fMm).replace(",",".")) : null, foto: fFoto, fotoTemiz: _temizFotolar.has(fFoto), ki: fKolId, durum: fDurum, etiketler: fEtiketler, ekParcaIds: fEkParca, detayNoktalari: fDetayNoktalari, altinRenk: fAltinRenk || "", tasRenk: fTasRenk || "", renkGrup: fRenkGrup || "" };
+    const obj = { ad: fAd.trim(), kod: fKod.trim().toUpperCase(), kategori: fKategori, gram: Number(fGram)||0, refAyar: fRefAyar, tasGram: hesaplananTasGram, taslar: fTaslar, tasKarDus: fTaslar.reduce((a,t)=>a+(Number(t.kd)||0),0), tasBoy: fTasBoy.trim(), tasSekil: fTasSekil, tasTur: fTasTur, tasBoyut: fTasBoyut, tasAdet: Number(fTasAdet)||0, madenCarpan: Number(fMadenC)||0, iscilikDolar: Number(fIscilikDolar)||0, iscilikBirim: fIscilikBirim, iscilikAyarlar: fIscilikAyarlar, ekMaliyet: Number(fEkMaliyet)||0, ac: ((fKategori==="bileklik"||fKategori==="kolye") && String(fMm).trim() ? acMmYaz(fAc, fMm) : fAc.trim()), mm: ((fKategori==="bileklik"||fKategori==="kolye") && Number(String(fMm).replace(",","."))>0) ? Number(String(fMm).replace(",",".")) : null, foto: fFoto, fotoTemiz: _temizFotolar.has(fFoto), ki: fKolId, durum: fDurum, etiketler: fEtiketler, ekParcaIds: fEkParca, detayNoktalari: fDetayNoktalari, altinRenk: fAltinRenk || "", tasRenk: fTasRenk || "", renkGrup: fRenkGrup || "", fotoS: Number(fFotoS) || 1, fotoY: Number(fFotoY) || 0 };
     if (!obj.id) obj.olusturma = Date.now();
     // Aynı kodlu diğer modeller var mı kontrol et
     // NOT: aynı kod İKİ FARKLI SEBEPLE oluşabilir:
@@ -15192,7 +15193,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     //     müşteriye özel "MARKALAR" koleksiyonunda). Bu durumda fiyat DAHİL her şey senkronlanır — çünkü gerçekte
     //     tek bir ürün, sadece iki kataloğa da düşsün diye kopyalanmış; fiyatın ikisinde de aynı kalması gerekir.
     const SENKRON_DISI = ["iscilikDolar","iscilikBirim","iscilikAyarlar","ekMaliyet","madenCarpan",
-      "foto","taslar","tasKarDus","tasGram","tasBoy","tasSekil","tasTur","tasBoyut","tasAdet","tasOzelIsim","detayNoktalari","altinRenk","tasRenk","renkGrup"];
+      "foto","taslar","tasKarDus","tasGram","tasBoy","tasSekil","tasTur","tasBoyut","tasAdet","tasOzelIsim","detayNoktalari","altinRenk","tasRenk","renkGrup","fotoS","fotoY"];
     const syncObj = Object.fromEntries(Object.entries(obj).filter(([k]) => !SENKRON_DISI.includes(k))); // aynı koleksiyon — kısıtlı
     const capraFotoHaric = ["id","ki","kaynakKi","t","olusturma","renkGrup"]; // çapraz koleksiyon — hemen hemen her şey (kendi konum bilgisi hariç)
     const capraSyncObj = Object.fromEntries(Object.entries(obj).filter(([k]) => !capraFotoHaric.includes(k))); // foto URL'si aşağıda ayrıca eklenir
@@ -15352,7 +15353,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     setFIscilikDolar(String(m.iscilikDolar||"")); setFIscilikBirim(m.iscilikBirim||"dolar"); setFIscilikAyarlar(m.iscilikAyarlar||{}); setFEkMaliyet(String(m.ekMaliyet||""));
     setFAc(m.ac||""); setFMm(m.mm ? String(m.mm) : (() => { const x = String(m.ac||"").match(/^\s*(\d+(?:[.,]\d+)?)\s*mm\b/i); return x ? x[1].replace(",", ".") : ""; })()); setFFoto(m.foto||""); setFKolId(m.ki||""); setFDurum(m.durum||"baslanmadi");
     setFKategori(m.kategori||"yuzuk"); setFEtiketler(m.etiketler||[]); setFEkParca(Array.isArray(m.ekParcaIds)?m.ekParcaIds:[]); setFDetayNoktalari(m.detayNoktalari||[]); setEditM(m); setShowMM(true);
-    setFAltinRenk(m.altinRenk||""); setFTasRenk(m.tasRenk||""); setFRenkGrup(m.renkGrup||""); setFRenkKaynak(null); setFKaynakAltin("");
+    setFAltinRenk(m.altinRenk||""); setFTasRenk(m.tasRenk||""); setFRenkGrup(m.renkGrup||""); setFRenkKaynak(null); setFKaynakAltin(""); setFFotoS(Number(m.fotoS)||1); setFFotoY(Number(m.fotoY)||0);
     setFSetModu(false); setFSetKod1(""); setFSetKod2(""); setFSetM1(null); setFSetM2(null); // her model açılışında SET modu sıfırlansın — bir önceki modelden yapışık kalmasın
   };
 
@@ -15461,8 +15462,11 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
       <button onClick={fotoAI} disabled={!!fotoDurum} title="Arka planı sil" style={{ ..._fb, color:"var(--vurgu)", opacity:fotoDurum?0.5:1 }}>✨</button>
       <button onClick={()=>setKoruModal(true)} disabled={!!fotoDurum} title="Korunacak bölgeleri işaretle" style={{ ..._fb, ...(_koruMaske && _koruMaske.foto===fFoto ? { color:"#e0175f" } : {}) }}>🖌{_koruMaske && _koruMaske.foto===fFoto ? "✓" : ""}</button>
       <span style={{ width:1, height:16, background:T.border, margin:"0 4px" }}/>
-      <button onClick={()=>fotoZoom(1.18)} disabled={!!fotoDurum} style={_fb} title="Yakınlaştır">＋</button>
-      <button onClick={()=>fotoZoom(0.85)} disabled={!!fotoDurum} style={_fb} title="Uzaklaştır">－</button>
+      <button onClick={()=>setFFotoS(v => Math.min(3, Math.round(((Number(v)||1) + 0.1) * 100) / 100))} style={_fb} title="Büyüt — ortadan, fotoğraf değişmez">⊕</button>
+      <button onClick={()=>setFFotoS(v => Math.max(0.5, Math.round(((Number(v)||1) - 0.1) * 100) / 100))} style={_fb} title="Küçült — ortadan, fotoğraf değişmez">⊖</button>
+      <button onClick={()=>setFFotoY(v => Math.max(-45, (Number(v)||0) - 3))} style={_fb} title="Yukarı kaydır">↑</button>
+      <button onClick={()=>setFFotoY(v => Math.min(45, (Number(v)||0) + 3))} style={_fb} title="Aşağı kaydır">↓</button>
+      {(fFotoS !== 1 || fFotoY !== 0) && <button onClick={()=>{ setFFotoS(1); setFFotoY(0); }} style={_fb} title="Sıfırla">⊙</button>}
       <button onClick={fotoYansit} disabled={!!fotoDurum} style={_fb} title="Yatay çevir">⇋</button>
       <button onClick={fotoGeriAl} disabled={!!fotoDurum || fGeriVar===0} style={{ ..._fb, opacity:fGeriVar===0?0.3:1 }} title="Geri al">↩</button>
       <span style={{ marginLeft:8, fontSize:12 }}>
@@ -16589,8 +16593,6 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                           <button onClick={()=>kartFotoAI(m)} disabled={mesgul} title={m.fotoTemiz ? "Arka planı yeniden sil" : "Arka planı sil"} style={{ ...ib, color:"var(--vurgu)" }}>{mesgul ? "⏳" : "✨"}</button>
                           <button onClick={()=>setKartKoruModal(m)} disabled={mesgul} title="Korunacak bölgeleri işaretle" style={{ ...ib, ...(kartKoru[m.id] ? { color:"#e0175f" } : {}) }}>🖌{kartKoru[m.id] ? "✓" : ""}</button>
                           <span style={{ width:1, height:14, background:T.border, margin:"0 3px" }}/>
-                          <button onClick={()=>kartFotoIslem(m, ()=>fotoZoomlaDonusumlu(m.foto, 1.18), false)} disabled={mesgul} title="Yakınlaştır (kaydedilir)" style={ib}>＋</button>
-                          <button onClick={()=>kartFotoIslem(m, ()=>fotoZoomlaDonusumlu(m.foto, 0.85), false)} disabled={mesgul} title="Uzaklaştır (kaydedilir)" style={ib}>－</button>
                           <button onClick={()=>kartFotoIslem(m, ()=>fotoCevir(m.foto), false)} disabled={mesgul} title="Yatay çevir (kaydedilir)" style={ib}>⇋</button>
                           <span style={{ width:1, height:14, background:T.border, margin:"0 3px" }}/>
                           <button onClick={()=>fotoKaydir(m, -3)} title="Yukarı kaydır (foto değişmez)" style={ib}>↑</button>
@@ -16763,8 +16765,6 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                                       </div>
                                       {it(m.fotoTemiz ? "Arka planı yeniden sil" : "Arka planı sil", ()=>kartFotoAI(m))}
                                       {it("Korunacak bölgeler", ()=>setKartKoruModal(m))}
-                                      {it("Yakınlaştır", ()=>kartFotoIslem(m, ()=>fotoZoomlaDonusumlu(m.foto, 1.18), false))}
-                                      {it("Uzaklaştır", ()=>kartFotoIslem(m, ()=>fotoZoomlaDonusumlu(m.foto, 0.85), false))}
                                       {it("Yatay çevir", ()=>kartFotoIslem(m, ()=>fotoCevir(m.foto), false))}
                                       {(kartGeri[m.id]||[]).length>0 && it("Son foto işlemini geri al", ()=>kartFotoGeriAl(m))}
                                     </>}
@@ -23230,7 +23230,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
         {!editM && (
         <div style={{ marginBottom:10 }}>
           <div onClick={()=>fileRef.current&&fileRef.current.click()} style={{ width:"100%", height:120, borderRadius:10, overflow:"hidden", cursor:"pointer", background:fFoto?"transparent":"rgba(var(--vurgu-rgb),0.04)", border:"2px dashed "+(fFoto?"rgba(var(--vurgu-rgb),0.2)":"rgba(var(--vurgu-rgb),0.13)"), display:"flex", alignItems:"center", justifyContent:"center", position:"relative" }}>
-            {fFoto ? <img src={fFoto} alt="" style={{ width:"100%", height:"100%", objectFit:"cover" }}/> : <div style={{ textAlign:"center", color:"#7a6f5a" }}><div style={{ fontSize:20 }}>+</div><div style={{ fontSize:9 }}>Fotograf yukleyin</div></div>}
+            {fFoto ? <img src={fFoto} alt="" style={{ width:"100%", height:"100%", objectFit:"cover", ...fotoYStil({ fotoS:fFotoS, fotoY:fFotoY }) }}/> : <div style={{ textAlign:"center", color:"#7a6f5a" }}><div style={{ fontSize:20 }}>+</div><div style={{ fontSize:9 }}>Fotograf yukleyin</div></div>}
             {fFoto && <button onClick={e=>{e.stopPropagation();setFFoto("");}} style={{ position:"absolute", top:4, right:4, background:"rgba(0,0,0,0.6)", border:"none", borderRadius:4, width:18, height:18, color:"#fff", fontSize:9, cursor:"pointer" }}>X</button>}
             {fFoto && <div onClick={e=>{ e.stopPropagation(); setKirpModal(fFoto); }} style={{ position:"absolute", bottom:4, right:4, background:"rgba(0,0,0,0.6)", color:"#fff", fontSize:9, fontWeight:600, padding:"3px 8px", borderRadius:5, cursor:"pointer" }}>✂️ Kırp</div>}
           </div>
