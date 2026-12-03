@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "3 Ara 15:15"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "3 Ara 15:25"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -22623,6 +22623,12 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
           };
           return (
             <div>
+              {(() => { const sk = kollar.filter(k => k.set); if (!sk.length) return <div style={{ fontSize:12, color:"#e85a4f", fontWeight:600, marginBottom:10 }}>Henüz set koleksiyonu yok — setin görüneceği koleksiyonu (ör. SETS) düzenleyip "Bu bir set koleksiyonu" kutusunu işaretleyin. Set yine kaydedilir.</div>; return (
+                <select value={setOlustur.kol || ""} onChange={e => setSetOlustur(p => ({ ...p, kol: e.target.value }))} style={{ ...IS, marginBottom:10 }}>
+                  <option value="">Set bölümü seçilmedi</option>
+                  {sk.map(k => <option key={k.id} value={k.id}>Göster: {kolAdGoster(k.ad)}</option>)}
+                </select>
+              ); })()}
               <input autoFocus value={setOlustur.ad} onChange={e => setSetOlustur(p => ({ ...p, ad: e.target.value }))} placeholder="Set adı (ör. Kalp Sonsuzluk Seti) — boşsa kodlar yazar" style={{ ...IS, marginBottom:12 }}/>
               <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fill,minmax(250px,1fr))", gap:10, marginBottom:12 }}>
                 {SLOT.map(sl => { const m = secM(sl.k); const ad = aday(sl); return (
@@ -23182,13 +23188,19 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
           </div>
         )}
 
+        {!editM && !fSetModu && (
+          <button type="button" onClick={() => { const hedef = (kollar.find(k => k.id === fKolId && k.set) || kollar.find(k => k.set) || {}).id || ""; setShowMM(false); rmf(); setEditM(null); setSetOlustur({ ad:"", sec:{}, ara:{}, kol: hedef }); }}
+            style={{ display:"flex", alignItems:"center", gap:8, background:"rgba(64,200,192,0.08)", border:"1px solid rgba(64,200,192,0.35)", borderRadius:10, padding:"10px 12px", marginBottom:6, cursor:"pointer", width:"100%", fontSize:12, fontWeight:700, color:"#2a9d96" }}>
+            🔗 Set oluştur — Kolye · Yüzük · Küpe · Bileklik (mevcut modellerden)
+          </button>
+        )}
         {!editM && (
           <button type="button" onClick={()=>setFSetModu(v=>!v)}
             style={{ display:"flex", alignItems:"center", gap:8, background: fSetModu?"rgba(64,200,192,0.12)":"rgba(255,255,255,0.04)", border:"1px solid "+(fSetModu?"rgba(64,200,192,0.4)":T.border), borderRadius:10, padding:"9px 12px", marginBottom:10, cursor:"pointer", width:"100%" }}>
             <span style={{ width:34, height:19, borderRadius:980, background: fSetModu?"#40c8c0":"rgba(255,255,255,0.15)", position:"relative", flexShrink:0, transition:"background .15s" }}>
               <span style={{ position:"absolute", top:2, left: fSetModu?17:2, width:15, height:15, borderRadius:"50%", background:"#fff", transition:"left .15s" }}/>
             </span>
-            <span style={{ fontSize:11, fontWeight:700, color: fSetModu?"#40c8c0":T.sub }}>🔗 Bu bir SET (2 mevcut ürünü birlikte kopyala)</span>
+            <span style={{ fontSize:11, fontWeight:700, color: fSetModu?"#40c8c0":T.sub }}>Eski tip: birleşik fotoğraflı SET modeli (2 ürünü birlikte kopyala)</span>
           </button>
         )}
 
