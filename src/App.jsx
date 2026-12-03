@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "3 Ara 16:25"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "3 Ara 16:40"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -15367,7 +15367,13 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
   const [kartDurum, setKartDurum] = useState({});
   const fotoKaydir = (m, d) => { const y = d === 0 ? 0 : Math.max(-45, Math.min(45, (Number(m.fotoY) || 0) + d)); const g = modeller.find(x => x.id === m.id) || m; svMUpsert([{ ...g, fotoY: y }]); };
   const [setOlustur, setSetOlustur] = useState(null); // { ad, sec:{K,R,E,B}, ara:{K,R,E,B}, kol }
-  const setBolumBul = () => { const alt = altKolF && altKolF !== "ana" ? kollar.find(k => k.id === altKolF) : null; const k = (alt && alt.set) ? alt : aktifKol; return (k && k.set && !k.setId) ? k : null; };
+  const setBolumBul = () => {
+    const alt = altKolF && altKolF !== "ana" ? kollar.find(k => k.id === altKolF) : null;
+    const k = alt || aktifKol; if (!k || k.setId) return null;
+    if (k.set || modeller.some(x => x.setKol === k.id) || modeller.some(x => x.ki === k.id && Array.isArray(x.setParcalari) && x.setParcalari.length)) return k;
+    return null;
+  };
+  const setKurKol = () => { const alt = altKolF && altKolF !== "ana" ? kollar.find(k => k.id === altKolF) : null; const k = alt || aktifKol; return k && !k.setId ? k : null; };
   const [kartMenu, setKartMenu] = useState(null);   // model kartı ⋯ menüsü
   const [kartMenuPos, setKartMenuPos] = useState(null); // ⋯ menüsünün ekrandaki yeri (kart dışına, gövdeye açılır — kart kenarı kesmesin)
   const [kartTablo, setKartTablo] = useState(null); // model kartı: kâr / ayar tablosu katmanı (kart boyutu değişmez)
@@ -16281,7 +16287,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                 const kimler = new Set([kol.id, ...altlar.map(k => k.id)]); // ust kart: kendi + alt koleksiyonlarinin modelleri
                 const km = modeller.filter(m => kimler.has(m.ki));
                 // Set koleksiyonu: kartın önizlemesi ve sayısı bu bölümde gösterilen setlerden (parçalar başka koleksiyonlarda durur)
-                const setOnz = kol.set ? (() => {
+                const setOnz = (kol.set || modeller.some(x => x.setKol === kol.id)) ? (() => {
                   const sIds = []; const g = new Set(); modeller.forEach(x => { if (x.setId && x.setKol === kol.id && !g.has(x.setId)) { g.add(x.setId); sIds.push(x.setId); } });
                   const kapak = sIds.map(id => { const u = setUyeleri(id, modeller); return u.find(x => x.foto && (x.kategori === "kolye" || x.kategori === "pendant")) || u.find(x => x.foto); }).filter(Boolean);
                   return { say: sIds.length, kapak };
@@ -16374,7 +16380,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                   </>
                 )}
                 <button onClick={() => { rmf(); setFKolId(aktifKol ? ((altKolF && altKolF!=="ana" && kollar.some(k=>k.id===altKolF && k.ust===aktifKol.id)) ? altKolF : aktifKol.id) : ""); setEditM(null); setShowMM(true); }} style={{ ...BG, padding:"7px 14px", fontSize:11 }}>+ Model</button>
-                {setBolumBul() && <button onClick={() => setSetOlustur({ ad:"", sec:{}, ara:{}, kol: setBolumBul().id })} style={{ ...BG, padding:"7px 14px", fontSize:11 }}>+ Set oluştur</button>}
+                {setKurKol() && <button onClick={() => setSetOlustur({ ad:"", sec:{}, ara:{}, kol: setKurKol().id })} style={{ ...BG, padding:"7px 14px", fontSize:11 }}>+ Set oluştur</button>}
                 <button onClick={() => setEkModal(true)} style={{ ...GH, padding:"7px 12px", fontSize:11 }}>Ek parçalar</button>
               </div>
             </div>
@@ -16789,7 +16795,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                 const kokId = (id) => { let k = kollar.find(x => x.id === id), g = 0; while (k && k.ust && g++ < 10) { const u = kollar.find(x => x.id === k.ust); if (!u) break; k = u; } return k ? k.id : id; };
                 const aile = kokId(setBolumK.id);
                 const setIdler = []; const sGor = new Set();
-                modeller.forEach(x => { if (x.setId && !sGor.has(x.setId) && (x.setKol ? x.setKol === setBolumK.id : kokId(x.ki) === aile)) { sGor.add(x.setId); setIdler.push(x.setId); } }); // set bölümü: Sete bağla'da seçilen set koleksiyonu; seçilmemişse aynı ana koleksiyon ailesi
+                modeller.forEach(x => { if (x.setId && !sGor.has(x.setId) && (x.setKol ? x.setKol === setBolumK.id : (setBolumK.set && kokId(x.ki) === aile))) { sGor.add(x.setId); setIdler.push(x.setId); } }); // set bölümü: Sete bağla'da seçilen set koleksiyonu; seçilmemişse aynı ana koleksiyon ailesi
                 const setler = setIdler.map(id => ({ id, uyeler: setUyeleri(id, modeller) })).filter(st => st.uyeler.length > 1)
                   .filter(st => !arama.trim() || st.uyeler.some(x => (String(x.kod||"")+" "+String(x.ad||"")+" "+String(x.setAd||"")).toLowerCase().includes(arama.toLowerCase())))
                   .sort((a, b) => Math.max(...b.uyeler.map(x => x.t||0)) - Math.max(...a.uyeler.map(x => x.t||0)));
@@ -16805,8 +16811,9 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                 const setliKod = new Set(); setler.forEach(st => st.uyeler.forEach(x => setliKod.add(String(x.kod||x.id).toUpperCase())));
                 spSetler.forEach(st => st.varyant.forEach(x => setliKod.add(String(x.kod||x.id).toUpperCase())));
                 const tumSetler = [...setler, ...spSetler];
-                const duzen = Array.isArray(setBolumK.setDuzen) && setBolumK.setDuzen.length ? ["K","R","E","B"].filter(k => setBolumK.setDuzen.includes(k)) : ["K","R","E","B"];
                 const SLOT_TANIM = { K: { kat:["kolye","pendant"], l:"KOLYE / PENDANT" }, R: { kat:["yuzuk"], l:"YÜZÜK" }, E: { kat:["kupe"], l:"KÜPE" }, B: { kat:["bileklik","bilezik"], l:"BİLEKLİK" } };
+                const kullanilan = ["K","R","E","B"].filter(k => tumSetler.some(st => st.uyeler.some(x => SLOT_TANIM[k].kat.includes(x.kategori))));
+                const duzen = setBolumK.set && Array.isArray(setBolumK.setDuzen) && setBolumK.setDuzen.length ? ["K","R","E","B"].filter(k => setBolumK.setDuzen.includes(k)) : (kullanilan.length >= 2 ? kullanilan : ["K","R","E","B"]);
                 const ustSlot = duzen.filter(k => k !== "B");
                 const ustKolon = ustSlot.length === 3 && ustSlot[0] === "K" ? "1.3fr 1fr 1fr" : "repeat(" + Math.max(1, ustSlot.length) + ",1fr)";
                 const digerKart = kartListe.filter(k => !setliKod.has(String(k.m.kod||k.m.id).toUpperCase()));
@@ -16854,8 +16861,8 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                   <div ref={katGridRef}>
                     {mkCss}
                     {tumSetler.length > 0 && <div style={{ display:"grid", gridTemplateColumns:`repeat(${duzen.length <= 2 ? Math.max(1, Math.floor(katSutSayisi * 0.75)) : setSut},1fr)`, gap:12, marginBottom:digerKart.length?18:0 }}>{tumSetler.map(setKart)}</div>}
-                    {tumSetler.length === 0 && <div style={{ fontSize:12.5, color:T.sub, padding:"6px 2px 14px" }}>Bu koleksiyon ailesinde bağlı set yok. Parçaları kendi koleksiyonlarında "⋯ → Sete bağla…" ile bağlayın; burada tek kartta görünür.</div>}
-                    {digerKart.length > 0 && <><div style={{ fontSize:11, fontWeight:700, color:T.sub, letterSpacing:"0.06em", margin:"4px 2px 8px" }}>SETE BAĞLANMAMIŞ · {digerKart.length}</div><div style={gridStil}>{digerKart.map((k,i)=>renderKart(k.m,i,k.rg))}</div></>}
+                    {tumSetler.length === 0 && setBolumK.set && <div style={{ fontSize:12.5, color:T.sub, padding:"6px 2px 14px" }}>Bu koleksiyon ailesinde bağlı set yok. Parçaları kendi koleksiyonlarında "⋯ → Sete bağla…" ile bağlayın; burada tek kartta görünür.</div>}
+                    {digerKart.length > 0 && <><div style={{ fontSize:11, fontWeight:700, color:T.sub, letterSpacing:"0.06em", margin:"4px 2px 8px" }}>{setBolumK.set ? "SETE BAĞLANMAMIŞ" : "MODELLER"} · {digerKart.length}</div><div style={gridStil}>{digerKart.map((k,i)=>renderKart(k.m,i,k.rg))}</div></>}
                   </div>
                 );
               }
@@ -22627,10 +22634,10 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
           };
           return (
             <div>
-              {(() => { const sk = kollar.filter(k => k.set); if (!sk.length) return <div style={{ fontSize:12, color:"#e85a4f", fontWeight:600, marginBottom:10 }}>Henüz set koleksiyonu yok — setin görüneceği koleksiyonu (ör. SETS) düzenleyip "Bu bir set koleksiyonu" kutusunu işaretleyin. Set yine kaydedilir.</div>; return (
+              {(() => { const sk = kollar.filter(k => k.set || k.id === setOlustur.kol); return (
                 <select value={setOlustur.kol || ""} onChange={e => setSetOlustur(p => ({ ...p, kol: e.target.value }))} style={{ ...IS, marginBottom:10 }}>
-                  <option value="">Set bölümü seçilmedi</option>
-                  {sk.map(k => <option key={k.id} value={k.id}>Göster: {kolAdGoster(k.ad)}</option>)}
+                  {!setOlustur.kol && <option value="">Koleksiyon seçin</option>}
+                  {sk.map(k => <option key={k.id} value={k.id}>Bu koleksiyonda göster: {kolAdGoster(k.ad)}</option>)}
                 </select>
               ); })()}
               <input autoFocus value={setOlustur.ad} onChange={e => setSetOlustur(p => ({ ...p, ad: e.target.value }))} placeholder="Set adı (ör. Kalp Sonsuzluk Seti) — boşsa kodlar yazar" style={{ ...IS, marginBottom:12 }}/>
@@ -23240,7 +23247,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
         )}
 
         {!editM && !fSetModu && (
-          <button type="button" onClick={() => { const hedef = (kollar.find(k => k.id === fKolId && k.set) || (kollar.filter(k => k.set).length === 1 ? kollar.find(k => k.set) : null) || {}).id || ""; setShowMM(false); rmf(); setEditM(null); setSetOlustur({ ad:"", sec:{}, ara:{}, kol: hedef }); }}
+          <button type="button" onClick={() => { const hedef = fKolId || (setKurKol() || {}).id || ""; setShowMM(false); rmf(); setEditM(null); setSetOlustur({ ad:"", sec:{}, ara:{}, kol: hedef }); }}
             style={{ display:"flex", alignItems:"center", gap:8, background:"rgba(64,200,192,0.08)", border:"1px solid rgba(64,200,192,0.35)", borderRadius:10, padding:"10px 12px", marginBottom:6, cursor:"pointer", width:"100%", fontSize:12, fontWeight:700, color:"#2a9d96" }}>
             🔗 Set oluştur — Kolye · Yüzük · Küpe · Bileklik (mevcut modellerden)
           </button>
