@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "3 Ara 00:05"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "3 Ara 00:25"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -11839,7 +11839,7 @@ function VitrinModu({ kod, onizleme }) {
 
   // Model ızgarası stili — sütun sayısı sağ alttaki büyüt/küçült kontrolüyle değişir
   const sadeceBileklik = koldaki.length > 0 && koldaki.every(m => m.kategori === "bileklik");
-  const modelGridStil = { display:"grid", gridTemplateColumns:`repeat(${vitrinSutun*6},1fr)`, ...(sadeceBileklik ? { columnGap: vitrinSutun >= 3 ? 28 : 14, rowGap: 26 } : { gap: vitrinSutun >= 5 ? 6 : vitrinSutun === 4 ? 8 : vitrinSutun === 3 ? 10 : 14 }) };
+  const modelGridStil = { display:"grid", gridTemplateColumns:`repeat(${vitrinSutun*6},1fr)`, ...(sadeceBileklik ? { columnGap: 18, rowGap: 18 } : { gap: vitrinSutun >= 5 ? 6 : vitrinSutun === 4 ? 8 : vitrinSutun === 3 ? 10 : 14 }) };
   // Tek model kartı — hem koleksiyon içi hem "Tüm Koleksiyonlar" görünümünde kullanılır
   const vKart = (m) => {
     const sec = secili.has(m.id);
@@ -11859,6 +11859,39 @@ function VitrinModu({ kod, onizleme }) {
     const bilek = m.kategori === "bileklik";
     const bilekSatir = vitrinSutun >= 3 ? 2 : 1; // satırda en fazla 2 bileklik (telefon / yakın görünüm: 1)
     const bilekGenis = bilek; // fotoğraf tam kaplar (boşluk kırpılır)
+    // ═══ BİLEKLİK KARTI (atölye kartı gibi): üstte fotoğraf, altta bilgi şeridi — gece koyu, gündüz açık gri ═══
+    if (bilek) {
+      const per = vitrinSutun >= 3 ? 3 : vitrinSutun === 2 ? 2 : 1; // satırdaki bileklik
+      const st = !aktifKol?.setId ? modelSetiBul(m, kollar, modeller) : null;
+      const serit = vitrinIsik === "gunduz" ? "#ececee" : "#141416";
+      const kenar = vitrinIsik === "gunduz" ? "#e0e0e3" : "#2a2a2e";
+      const buyuk = per < 3;
+      return (
+        <div key={m.id} className="vm-card" style={{ gridColumn: "span " + (vitrinSutun * 6 / per), ...(per === 1 ? { width:"100%", maxWidth:820, justifySelf:"center" } : {}), background:serit, border:"1px solid " + (sec ? "var(--vurgu)" : kenar), borderRadius:14, overflow:"hidden", boxShadow: sec ? "0 0 0 2px rgba(var(--vurgu-rgb),0.35)" : "none" }}>
+          <div onClick={()=>{ setDetayModel(m); if(vitrinMusteri && !onizleme) vitrinAktiviteKaydetGuvenli(vitrinMusteri.kod, vitrinMusteri.onek, "model", kolAdi, m.kod, m.ad); }}
+            onMouseMove={e => { const img = e.currentTarget.querySelector("img.vm-ph-z"); if (!img) return; const r = e.currentTarget.getBoundingClientRect(); img.style.transformOrigin = ((e.clientX - r.left) / r.width * 100).toFixed(1) + "% " + ((e.clientY - r.top) / r.height * 100).toFixed(1) + "%"; }}
+            style={{ aspectRatio:"13/4", background:"#f3f3f3", position:"relative", overflow:"hidden" }}>
+            {m.foto ? <img className="vm-ph vm-ph-z" src={m.foto} alt="" style={{ width:"100%", height:"100%", objectFit:"cover", objectPosition:"center center", display:"block" }}/>
+              : <div style={{ width:"100%", height:"100%", display:"flex", alignItems:"center", justifyContent:"center", color:"#d2d2d7", fontSize:26 }}>◇</div>}
+            {yeni && <span className="vm-yeni-badge" style={{ position:"absolute", top:8, left:8, background:"var(--vurgu)", color:"#1d1d1f", fontSize:10, padding:"3px 9px", borderRadius:980, fontWeight:700, letterSpacing:"0.04em" }}>{ce("yeni")}</span>}
+            <button className="vm-sel-btn" onClick={(e)=>{ e.stopPropagation(); const ns=new Set(secili); sec?ns.delete(m.id):ns.add(m.id); setSecili(ns); }}
+              style={{ position:"absolute", top:7, right:7, width:24, height:24, borderRadius:"50%", background: sec?"var(--vurgu)":"rgba(255,255,255,0.92)", border: sec?"1px solid rgba(0,0,0,0.15)":"1px solid rgba(0,0,0,0.08)", color: sec?"#1d1d1f":"#c7c7cc", fontSize:12, fontWeight:800, cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center", boxShadow:"0 1px 3px rgba(0,0,0,0.12)" }}>✓</button>
+          </div>
+          <div onClick={()=>setDetayModel(m)} style={{ padding: buyuk ? "12px 16px 14px" : "10px 14px 12px", borderTop:"1px solid " + kenar, display:"grid", rowGap:4 }}>
+            <div style={{ display:"flex", alignItems:"center", gap:8, minWidth:0 }}>
+              <span style={{ fontSize: buyuk ? 16 : 14.5, fontWeight:700, color:"var(--vt1)", whiteSpace:"nowrap" }}>{m.kod}</span>
+              {m.ac && <span title={urunCevir ? urunCevir(m.ac) : m.ac} style={{ fontSize: buyuk ? 13 : 12, color:"var(--vt2)", whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis", minWidth:0 }}>· {urunCevir ? urunCevir(m.ac) : m.ac}</span>}
+              {st && <span onClick={e => { e.stopPropagation(); kolAc(st.kol); window.scrollTo && window.scrollTo({ top:0, behavior:"smooth" }); }} title={kolAdGoster(st.kol.ad)}
+                style={{ marginLeft:"auto", display:"inline-flex", alignItems:"center", gap:3, border:"1px solid rgba(var(--voverlay-rgb),0.2)", borderRadius:8, padding:"1px 7px 1px 1px", cursor:"pointer", flexShrink:0 }}>
+                {st.digerleri.slice(0, 2).map(x => <span key={x.id} style={{ width:20, height:20, borderRadius:5, background:"#f3f3f3 url(\""+x.foto+"\") center/cover no-repeat", flexShrink:0 }}/>)}
+                <b style={{ fontSize:11, color:"var(--vt1)", marginLeft:2, whiteSpace:"nowrap" }}>Set ›</b>
+              </span>}
+            </div>
+            <div style={{ fontSize: buyuk ? 14 : 13, color:"var(--vt1)", fontWeight:600 }}>{g || "—"}<span style={{ fontSize:11, color:"var(--vt2)", marginLeft:2, fontWeight:400 }}>g</span></div>
+          </div>
+        </div>
+      );
+    }
     return (
     <div key={m.id} className="vm-card" style={{ gridColumn: "span "+(bilek ? (vitrinSutun*6)/bilekSatir : genis ? vitrinSutun*2 : 6), ...(bilek && bilekSatir === 1 ? { width:"100%", maxWidth:820, justifySelf:"center" } : {}) }}>
       <div onClick={()=>{ setDetayModel(m); if(vitrinMusteri && !onizleme) vitrinAktiviteKaydetGuvenli(vitrinMusteri.kod, vitrinMusteri.onek, "model", kolAdi, m.kod, m.ad); }}
