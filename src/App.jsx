@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "3 Ara 16:20"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "3 Ara 16:25"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -16280,7 +16280,13 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                 const altlar = kollar.filter(k => k.ust === kol.id);
                 const kimler = new Set([kol.id, ...altlar.map(k => k.id)]); // ust kart: kendi + alt koleksiyonlarinin modelleri
                 const km = modeller.filter(m => kimler.has(m.ki));
-                const ft = km.filter(m => m.foto).slice(0,4);
+                // Set koleksiyonu: kartın önizlemesi ve sayısı bu bölümde gösterilen setlerden (parçalar başka koleksiyonlarda durur)
+                const setOnz = kol.set ? (() => {
+                  const sIds = []; const g = new Set(); modeller.forEach(x => { if (x.setId && x.setKol === kol.id && !g.has(x.setId)) { g.add(x.setId); sIds.push(x.setId); } });
+                  const kapak = sIds.map(id => { const u = setUyeleri(id, modeller); return u.find(x => x.foto && (x.kategori === "kolye" || x.kategori === "pendant")) || u.find(x => x.foto); }).filter(Boolean);
+                  return { say: sIds.length, kapak };
+                })() : null;
+                const ft = setOnz && setOnz.kapak.length ? [...setOnz.kapak, ...km.filter(m => m.foto)].slice(0,4) : km.filter(m => m.foto).slice(0,4);
                 const kA = psTemaAcik(T); // gündüz teması: kart zemini fotoğraf zemini (#f3f3f3) ile kesintisiz
                 const kYazi = kA ? "#16181c" : "#f4efe4", kAlt = kA ? "#5c616b" : "#cfc8b8";
                 const kRozet = kA ? { background:"rgba(255,255,255,0.88)", color:"#16181c", boxShadow:"0 1px 4px rgba(0,0,0,0.14)" } : { background:"rgba(15,15,16,0.72)", color:"#fff", backdropFilter:"blur(6px)" };
@@ -16310,9 +16316,9 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                         <div style={{ padding:"10px 12px 12px 14px", display:"flex", alignItems:"center", gap:8, color:kYazi }}>
                           <div style={{ minWidth:0, flex:1 }}>
                             <div title={kolAdGoster(kol.ad)} style={{ fontSize:14.5, fontWeight:600, lineHeight:1.25, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>{kolAdGoster(kol.ad)}</div>
-                            <div title="Ortalama gram (14K) · ortalama net kâr milyemi" style={{ fontSize:11, color:kAlt, marginTop:2, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>{altlar.length > 0 ? altlar.length + " alt · " : ""}{ortGram14 > 0 ? fN(ortGram14,2) + " gr ort." : "—"}{ortMly > 0 && <> · <span style={{ color:kA?"#2e8b57":"#6abf69", fontWeight:600 }}>{fN(ortMly,3)} mly</span></>}</div>
+                            <div title="Ortalama gram (14K) · ortalama net kâr milyemi" style={{ fontSize:11, color:kAlt, marginTop:2, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>{setOnz ? setOnz.say + " set" + (ortGram14 > 0 ? " · " : "") : ""}{altlar.length > 0 ? altlar.length + " alt · " : ""}{ortGram14 > 0 ? fN(ortGram14,2) + " gr ort." : (setOnz ? "" : "—")}{ortMly > 0 && <> · <span style={{ color:kA?"#2e8b57":"#6abf69", fontWeight:600 }}>{fN(ortMly,3)} mly</span></>}</div>
                           </div>
-                          <span title={km.length + " model"} style={{ fontSize:12, fontWeight:700, background:kA?"#f2f2f4":"rgba(255,255,255,0.1)", borderRadius:10, padding:"2px 9px", flexShrink:0 }}>{km.length}</span>
+                          <span title={setOnz ? setOnz.say + " set" + (km.length ? " · " + km.length + " model" : "") : km.length + " model"} style={{ fontSize:12, fontWeight:700, background:kA?"#f2f2f4":"rgba(255,255,255,0.1)", borderRadius:10, padding:"2px 9px", flexShrink:0 }}>{setOnz ? setOnz.say + (km.length ? " + " + km.length : "") : km.length}</span>
                           <div style={{ flexShrink:0 }} onClick={e => e.stopPropagation()}>
                             <button onClick={e => { if (kolMenu===kol.id) { setKolMenu(null); return; } const r = e.currentTarget.getBoundingClientRect(); setKolMenuPos({ sag: Math.max(8, window.innerWidth - r.right), alt: Math.max(8, window.innerHeight - r.top + 6) }); setKolMenu(kol.id); }} title="İşlemler" style={{ width:24, height:24, borderRadius:"50%", background:kA?"#f2f2f4":"rgba(255,255,255,0.1)", color:kAlt, border:"none", fontSize:11, fontWeight:800, cursor:"pointer", lineHeight:1, display:"flex", alignItems:"center", justifyContent:"center" }}>⋯</button>
                             {kolMenu===kol.id && kolMenuPos && createPortal(<>
