@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "3 Ara 14:25"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "3 Ara 14:50"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -613,6 +613,9 @@ function renkVersiyonKodu(kaynak, yeniAltin, yeniTas, tasKlar) {
   const altinEk = yeniAltin && yeniAltin !== kaynakAltin ? "-" + yeniAltin : (c.altin ? "-" + c.altin : "");
   return c.kok + altinEk + (yeniTas ? "-" + yeniTas : "");
 }
+// Fotoğrafı yeniden kaydetmeden dikey kaydırma (model.fotoY, % — eksi yukarı). CSS "translate" kullanılır; vitrin zoom'undaki transform ile çakışmaz.
+const fotoYStil = (m) => { const y = Number(m && m.fotoY) || 0; return y ? { translate: "0 " + y + "%" } : {}; };
+const fotoYCss = (y) => { y = Number(y) || 0; return y ? "translate:0 " + y + "%;" : ""; };
 function acMmYaz(ac, mm) {
   const govde = String(ac || "").replace(MM_RE, "").trim();
   const n = Number(String(mm || "").replace(",", "."));
@@ -9585,7 +9588,7 @@ function buildKatalogHTML(kol, modeller, sutun, hedefAyar, kollar, gruplu, tamKa
 
     let h = "<div class='" + cls + "'>";
     h += "<div class='ph'>";
-    h += m.foto ? "<img src='" + m.foto + "'/>" : "<div class='ni'>◇</div>";
+    h += m.foto ? "<img src='" + m.foto + "'" + (fotoYCss(m.fotoY) ? " style='" + fotoYCss(m.fotoY) + "'" : "") + "/>" : "<div class='ni'>◇</div>";
     // Detay noktaları — SABİT KÖŞEDE (badge'in kendisi köşede durur, foto ne şekilde kırpılırsa kırpılsın
     // konum bozulmaz), İÇERİK ise artık fotonun kendi piksel koordinatına göre doğru hesaplanıyor
     // (cx,cy editörde letterbox-düzeltmeli yakalanıyor — background-position bu yüzden her kutuda doğru).
@@ -9717,6 +9720,7 @@ function buildKonfHTML(siparis, altinKgUSD, mc, fiyatli, modeller, siraModu) {
   // hâlâ eski kategorisiyle görünebilir) — bu yüzden gösterim için KATALOGDAKİ GÜNCEL kategoriyi tercih ediyoruz.
   const guncelKatMap = new Map();
   (modeller || []).forEach(m => { if (m.kod) guncelKatMap.set(m.kod, m.kategori); });
+  const fotoYMap = new Map(); (modeller || []).forEach(m => { if (m.kod && Number(m.fotoY)) fotoYMap.set(m.kod, Number(m.fotoY)); });
 
   // Kalemleri KOLEKSİYONA göre grupla — aynı koleksiyondaki modeller PDF'te yan yana çıksın
   // (eski siparişler, sonradan eklenen kalemler en altta kalmış olabilir; grup sırası ilk görülme anına göre).
@@ -9833,7 +9837,7 @@ function buildKonfHTML(siparis, altinKgUSD, mc, fiyatli, modeller, siraModu) {
     return "";
   };
   const iscBirim = (r) => r.isMilyem ? (r.iscilikDolar || 0).toFixed(3) + " mly/gr" : fUSDs(r.iscilikDolar || 0) + "/gr";
-  const foto = (r) => r.foto ? "<img src='" + r.foto + "'/>" : "";
+  const foto = (r) => r.foto ? "<img src='" + r.foto + "'" + (fotoYMap.has(r.kod) ? " style='" + fotoYCss(fotoYMap.get(r.kod)) + "'" : "") + "/>" : "";
   const meta = (r) => esc(TIP_ETIKET[r.kategori] || r.kategori || "") + (r.kategori ? " · " : "") + esc(r.renk || "Sari") + " · " + r.adet + " adet";
   const ortak = (r, sn) => "<div class='k'>" + (sn ? "<span class='n'>" + sn + "</span>" : "") + esc(r.kod || "—") + "</div><div class='ad'>" + meta(r) + "</div>" + (r.ad ? "<div class='mad'>" + esc(r.ad) + "</div>" : "") + (r.sipNot ? "<div class='rn'>" + esc(r.sipNot) + "</div>" : "") + boyHtml(r) + ekKutu(r) + tasGrup(r);
   const statlar = (r) => {
@@ -11888,7 +11892,7 @@ function VitrinModu({ kod, onizleme }) {
           <div onClick={()=>{ setDetayModel(m); if(vitrinMusteri && !onizleme) vitrinAktiviteKaydetGuvenli(vitrinMusteri.kod, vitrinMusteri.onek, "model", kolAdi, m.kod, m.ad); }}
             onMouseMove={e => { const img = e.currentTarget.querySelector("img.vm-ph-z"); if (!img) return; const r = e.currentTarget.getBoundingClientRect(); img.style.transformOrigin = ((e.clientX - r.left) / r.width * 100).toFixed(1) + "% " + ((e.clientY - r.top) / r.height * 100).toFixed(1) + "%"; }}
             style={{ aspectRatio:"13/4", background:"#f3f3f3", position:"relative", overflow:"hidden" }}>
-            {m.foto ? <img className="vm-ph vm-ph-z" src={m.foto} alt="" style={{ width:"100%", height:"100%", objectFit:"cover", objectPosition:"center center", display:"block" }}/>
+            {m.foto ? <img className="vm-ph vm-ph-z" src={m.foto} alt="" style={{ width:"100%", height:"100%", objectFit:"cover", objectPosition:"center center", display:"block", ...fotoYStil(m) }}/>
               : <div style={{ width:"100%", height:"100%", display:"flex", alignItems:"center", justifyContent:"center", color:"#d2d2d7", fontSize:26 }}>◇</div>}
             {yeni && <span className="vm-yeni-badge" style={{ position:"absolute", top:8, left:8, background:"var(--vurgu)", color:"#1d1d1f", fontSize:10, padding:"3px 9px", borderRadius:980, fontWeight:700, letterSpacing:"0.04em" }}>{ce("yeni")}</span>}
             <button className="vm-sel-btn" onClick={(e)=>{ e.stopPropagation(); const ns=new Set(secili); sec?ns.delete(m.id):ns.add(m.id); setSecili(ns); }}
@@ -11916,11 +11920,11 @@ function VitrinModu({ kod, onizleme }) {
         style={{ ...(bilek ? { height: "var(--bk-h)" } : { aspectRatio: genis ? String(5*vitrinSutun)+"/12" : "5/4" }), aspectRatio: bilek ? "auto" : genis ? String(5*vitrinSutun)+"/12" : "5/4", background: bilek ? ((bilekMerkez(m.foto) || {}).bg || "#f3f3f3") : genis ? "#f3f3f3" : "#ededed", borderRadius: kucuk?9:12, position:"relative", overflow:"hidden", boxShadow: sec?"0 0 0 1px rgba(0,0,0,0.4), 0 0 0 3px var(--vurgu), 0 0 0 5px rgba(var(--vurgu-rgb),0.35)":"none" }}>
         {m.foto && bilek ? (() => { const c = bilekMerkez(m.foto) || { x: 0.5, y: 0.5 }; return (
             <div style={{ position:"absolute", left:"50%", top:"50%", width: (c.h && c.a) ? "min(100%, calc(var(--bk-h) * " + (0.85 * c.a / c.h).toFixed(2) + "))" : "100%", transform:"translate(" + (-c.x * 100).toFixed(1) + "%," + (-c.y * 100).toFixed(1) + "%)", pointerEvents:"none" }}>
-              <img className="vm-ph vm-ph-z" src={m.foto} alt="" style={{ width:"100%", height:"auto", display:"block", WebkitMaskImage:"linear-gradient(90deg,transparent,#000 5%,#000 95%,transparent), linear-gradient(180deg,transparent,#000 8%,#000 92%,transparent)", WebkitMaskComposite:"source-in", maskImage:"linear-gradient(90deg,transparent,#000 5%,#000 95%,transparent), linear-gradient(180deg,transparent,#000 8%,#000 92%,transparent)", maskComposite:"intersect" }}/>
+              <img className="vm-ph vm-ph-z" src={m.foto} alt="" style={{ width:"100%", height:"auto", display:"block", ...fotoYStil(m), WebkitMaskImage:"linear-gradient(90deg,transparent,#000 5%,#000 95%,transparent), linear-gradient(180deg,transparent,#000 8%,#000 92%,transparent)", WebkitMaskComposite:"source-in", maskImage:"linear-gradient(90deg,transparent,#000 5%,#000 95%,transparent), linear-gradient(180deg,transparent,#000 8%,#000 92%,transparent)", maskComposite:"intersect" }}/>
             </div>
           ); })()
           : m.foto
-          ? <img className={"vm-ph" + ((genis || bilekGenis) ? " vm-ph-z" : "")} src={m.foto} alt="" style={{ ...((genis || bilekGenis) ? { width:"100%", height:"100%" } : { position:"absolute", top:"8.5%", left:"8.5%", width:"83%", height:"83%", ...FOTO_KENAR_SOLUK }), objectFit:"cover", objectPosition: (genis && m.kategori==="kolye") ? "50% 85%" : "center center", display:"block", ...((genis && m.kategori==="kolye") ? { width:"72%", margin:"0 auto", ...FOTO_KENAR_SOLUK } : {}) }}/>
+          ? <img className={"vm-ph" + ((genis || bilekGenis) ? " vm-ph-z" : "")} src={m.foto} alt="" style={{ ...((genis || bilekGenis) ? { width:"100%", height:"100%" } : { position:"absolute", top:"8.5%", left:"8.5%", width:"83%", height:"83%", ...FOTO_KENAR_SOLUK }), objectFit:"cover", objectPosition: (genis && m.kategori==="kolye") ? "50% 85%" : "center center", display:"block", ...((genis && m.kategori==="kolye") ? { width:"72%", margin:"0 auto", ...FOTO_KENAR_SOLUK } : {}), ...fotoYStil(m) }}/>
           : <div style={{ width:"100%", height:"100%", display:"flex", alignItems:"center", justifyContent:"center", color:"#d2d2d7", fontSize:26 }}>◇</div>}
         {yeni && !cokKucuk && <span className="vm-yeni-badge" style={{ position:"absolute", top: kucuk?6:10, left: kucuk?6:10, background:"var(--vurgu)", color:"#1d1d1f", fontSize: kucuk?9:12, padding: kucuk?"3px 8px":"5px 13px", borderRadius:980, fontWeight:700, letterSpacing:"0.05em", boxShadow:"0 2px 10px rgba(0,0,0,0.35)" }}>{ce("yeni")}</span>}
         {yeni && cokKucuk && <span style={{ position:"absolute", top:5, left:5, width:8, height:8, borderRadius:"50%", background:"var(--vurgu)", boxShadow:"0 1px 4px rgba(0,0,0,0.4)" }}/>}
@@ -15359,6 +15363,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
   };
   const [kartGeri, setKartGeri] = useState({});
   const [kartDurum, setKartDurum] = useState({});
+  const fotoKaydir = (m, d) => { const y = d === 0 ? 0 : Math.max(-45, Math.min(45, (Number(m.fotoY) || 0) + d)); const g = modeller.find(x => x.id === m.id) || m; svMUpsert([{ ...g, fotoY: y }]); };
   const [kartMenu, setKartMenu] = useState(null);   // model kartı ⋯ menüsü
   const [kartMenuPos, setKartMenuPos] = useState(null); // ⋯ menüsünün ekrandaki yeri (kart dışına, gövdeye açılır — kart kenarı kesmesin)
   const [kartTablo, setKartTablo] = useState(null); // model kartı: kâr / ayar tablosu katmanı (kart boyutu değişmez)
@@ -16533,7 +16538,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                 return (
                   <div key={m.id} style={{ background:psTemaAcik(T)?(ik?"#e6e4dc":"#ececee"):(ik?"rgba(var(--vurgu-rgb),0.07)":"rgba(var(--vurgu-rgb),0.02)"), border:"1px solid", borderColor:ik?"rgba(var(--vurgu-rgb),0.28)":(psTemaAcik(T)?"#e0e0e3":"rgba(var(--vurgu-rgb),0.07)"), borderRadius:11, overflow:"hidden", animation:"cardin .3s ease "+(i*.03)+"s both", gridColumn:"span "+(genisKart ? katSut : 3), display:"flex", flexDirection:"column", position:"relative" }} className="mk-kart">
                     <div className="model-foto-wrap" style={{ position:"relative", ...(bilMi ? (katSut>=3 ? { aspectRatio: ((m.kategori==="bileklik" ? 13 : 5)*katSut)+"/12" } : { height: m.kategori==="bileklik" ? 104 : 264 }) : { aspectRatio:"5/4" }), background: bilMi ? "#f3f3f3" : "#f0f0f0", overflow:"hidden" }}>
-                      {m.foto ? <img onClick={()=>openEM(m)} src={m.foto} alt="" style={{ ...(bilMi ? { width:"100%", height:"100%" } : { position:"absolute", top:"8.5%", left:"8.5%", width:"83%", height:"83%", ...FOTO_KENAR_SOLUK }), objectFit:"cover", objectPosition: m.kategori==="kolye" ? "50% 85%" : "center center", display:"block", ...(m.kategori==="kolye" ? { width:"72%", margin:"0 auto", ...FOTO_KENAR_SOLUK } : {}), cursor:"pointer" }}/> : <div onClick={()=>openEM(m)} style={{ width:"100%", height:"100%", display:"flex", alignItems:"center", justifyContent:"center", color:"rgba(var(--vurgu-rgb),0.1)", fontSize:24, cursor:"pointer" }}>-</div>}
+                      {m.foto ? <img onClick={()=>openEM(m)} src={m.foto} alt="" style={{ ...(bilMi ? { width:"100%", height:"100%" } : { position:"absolute", top:"8.5%", left:"8.5%", width:"83%", height:"83%", ...FOTO_KENAR_SOLUK }), objectFit:"cover", objectPosition: m.kategori==="kolye" ? "50% 85%" : "center center", display:"block", ...(m.kategori==="kolye" ? { width:"72%", margin:"0 auto", ...FOTO_KENAR_SOLUK } : {}), cursor:"pointer", ...fotoYStil(m) }}/> : <div onClick={()=>openEM(m)} style={{ width:"100%", height:"100%", display:"flex", alignItems:"center", justifyContent:"center", color:"rgba(var(--vurgu-rgb),0.1)", fontSize:24, cursor:"pointer" }}>-</div>}
                       {m.fotoTemiz && <div title="Arka planı temiz" style={{ position:"absolute", top:7, left:7, width:11, height:11, borderRadius:"50%", background:"#34c759", border:"2px solid #fff", boxShadow:"0 1px 4px rgba(0,0,0,0.35)", zIndex:5 }}/>}
                       {/* Detay noktaları — KÖŞELERDE, büyük (56px). Sağ üst köşe V butonunun altına kaydırıldı ki çakışmasın. */}
                       {m.foto && Array.isArray(m.detayNoktalari) && m.detayNoktalari.filter(n=>(n.tip!=="foto")||n.foto).slice(0,4).map((n,di) => {
@@ -16569,6 +16574,10 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                           <button onClick={()=>kartFotoIslem(m, ()=>fotoZoomlaDonusumlu(m.foto, 1.18), false)} disabled={mesgul} title="Yakınlaştır (kaydedilir)" style={ib}>＋</button>
                           <button onClick={()=>kartFotoIslem(m, ()=>fotoZoomlaDonusumlu(m.foto, 0.85), false)} disabled={mesgul} title="Uzaklaştır (kaydedilir)" style={ib}>－</button>
                           <button onClick={()=>kartFotoIslem(m, ()=>fotoCevir(m.foto), false)} disabled={mesgul} title="Yatay çevir (kaydedilir)" style={ib}>⇋</button>
+                          <span style={{ width:1, height:14, background:T.border, margin:"0 3px" }}/>
+                          <button onClick={()=>fotoKaydir(m, -3)} title="Yukarı kaydır (foto değişmez)" style={ib}>↑</button>
+                          <button onClick={()=>fotoKaydir(m, 3)} title="Aşağı kaydır (foto değişmez)" style={ib}>↓</button>
+                          {Number(m.fotoY) ? <button onClick={()=>fotoKaydir(m, 0)} title="Ortala (kaydırmayı sıfırla)" style={ib}>⊙</button> : null}
                           {gecmis > 0 && <button onClick={()=>kartFotoGeriAl(m)} disabled={mesgul} title="Son işlemi geri al" style={ib}>↩</button>}
                         </div>
                       );
@@ -16766,6 +16775,59 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                 const aktif = uyeler.find(x => x.id === renkAktif[anahtar]) || m;
                 kartListe.push({ m: aktif, rg: { uyeler, anahtar } });
               });
+              // SET KOLEKSİYONU: aynı koleksiyon ailesindeki (aynı ana koleksiyon) bağlı setler TEK kartta hizalı gösterilir
+              if (aktifKol && aktifKol.set && !aktifKol.setId) {
+                const kokId = (id) => { let k = kollar.find(x => x.id === id), g = 0; while (k && k.ust && g++ < 10) { const u = kollar.find(x => x.id === k.ust); if (!u) break; k = u; } return k ? k.id : id; };
+                const aile = kokId(aktifKol.id);
+                const setIdler = []; const sGor = new Set();
+                modeller.forEach(x => { if (x.setId && !sGor.has(x.setId) && (x.setKol ? x.setKol === aktifKol.id : kokId(x.ki) === aile)) { sGor.add(x.setId); setIdler.push(x.setId); } }); // set bölümü: Sete bağla'da seçilen set koleksiyonu; seçilmemişse aynı ana koleksiyon ailesi
+                const setler = setIdler.map(id => ({ id, uyeler: setUyeleri(id, modeller) })).filter(st => st.uyeler.length > 1)
+                  .filter(st => !arama.trim() || st.uyeler.some(x => (String(x.kod||"")+" "+String(x.ad||"")+" "+String(x.setAd||"")).toLowerCase().includes(arama.toLowerCase())))
+                  .sort((a, b) => Math.max(...b.uyeler.map(x => x.t||0)) - Math.max(...a.uyeler.map(x => x.t||0)));
+                const setliKod = new Set(); setler.forEach(st => st.uyeler.forEach(x => setliKod.add(String(x.kod||x.id).toUpperCase())));
+                const digerKart = kartListe.filter(k => !setliKod.has(String(k.m.kod||k.m.id).toUpperCase()));
+                const slotBul = (uyeler, kats) => uyeler.find(x => kats.includes(x.kategori));
+                const setSut = Math.max(1, Math.floor(katSutSayisi / 2));
+                const zemin = psTemaAcik(T) ? "#ececee" : "rgba(var(--vurgu-rgb),0.02)";
+                const slot = (x, etk, stil) => (
+                  <div key={etk} onClick={() => x && openEM(x)} title={x ? x.kod + " · " + (x.gram||"—") + " gr" : etk + " yok"} style={{ position:"relative", background:"#f3f3f3", overflow:"hidden", cursor:x?"pointer":"default", ...stil }}>
+                    {x && x.foto ? <img src={x.foto} alt="" style={{ position:"absolute", inset:0, width:"100%", height:"100%", objectFit: x.kategori==="bileklik" ? "cover" : "contain", ...(x.kategori==="bileklik" ? {} : { padding:"6%" , boxSizing:"border-box" }), ...fotoYStil(x) }}/> : null}
+                    {x ? <span style={{ position:"absolute", left:7, bottom:6, fontSize:10.5, fontWeight:700, background:"rgba(255,255,255,0.92)", color:"#1b1f27", borderRadius:8, padding:"2px 8px", whiteSpace:"nowrap" }}>{x.kod}<span style={{ color:"#4a5568", fontWeight:600, marginLeft:5 }}>{x.gram ? x.gram + " gr" : ""}</span></span>
+                       : <span style={{ position:"absolute", inset:0, display:"flex", alignItems:"center", justifyContent:"center", fontSize:10.5, color:"#b8bcc2", letterSpacing:"0.08em" }}>{etk}</span>}
+                  </div>
+                );
+                const setKart = (st) => {
+                  const kol = slotBul(st.uyeler, ["kolye","pendant"]), yuz = slotBul(st.uyeler, ["yuzuk"]), kup = slotBul(st.uyeler, ["kupe"]), bil = slotBul(st.uyeler, ["bileklik","bilezik"]);
+                  const yerli = new Set([kol, yuz, kup, bil].filter(Boolean).map(x => x.id));
+                  const fazla = st.uyeler.filter(x => !yerli.has(x.id));
+                  const topGr = st.uyeler.reduce((a, x) => a + (Number(x.gram)||0), 0);
+                  const ad = (st.uyeler.find(x => x.setAd) || {}).setAd || st.uyeler.map(x => x.kod).filter(Boolean).join(" · ");
+                  return (
+                    <div key={st.id} style={{ background:zemin, border:"1px solid "+(psTemaAcik(T)?"#dcdce0":T.border), borderRadius:12, overflow:"hidden" }}>
+                      <div style={{ display:"grid", gridTemplateColumns:"1.3fr 1fr 1fr", gap:1, background:psTemaAcik(T)?"#e3e3e6":T.border }}>
+                        {slot(kol, "KOLYE", { aspectRatio:"1.3/1" })}
+                        {slot(yuz, "YÜZÜK", { aspectRatio:"1/1" })}
+                        {slot(kup, "KÜPE", { aspectRatio:"1/1" })}
+                        {slot(bil, "BİLEKLİK", { gridColumn:"1 / -1", aspectRatio:"10/1.1" })}
+                      </div>
+                      <div style={{ display:"flex", alignItems:"center", gap:10, padding:"8px 12px", borderTop:"1px solid "+(psTemaAcik(T)?"#dedee2":"rgba(var(--vurgu-rgb),0.1)"), minWidth:0 }}>
+                        <span title={ad} style={{ fontSize:13.5, fontWeight:700, color:T.text, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis", minWidth:0 }}>{ad}</span>
+                        <span style={{ fontSize:11, color:T.sub, whiteSpace:"nowrap" }}>{st.uyeler.length} parça{fazla.length ? " · +" + fazla.map(x=>x.kod).join(", ") : ""}</span>
+                        <b style={{ marginLeft:"auto", fontSize:12.5, color:T.text, whiteSpace:"nowrap" }}>{fN(topGr, 2)} gr</b>
+                        <button onClick={() => { const ilk = st.uyeler[0]; setSetModal({ modelId: ilk.id, uyeIdler: st.uyeler.map(x => x.id), ara:"" }); }} title="Set bağlantısı / adı" style={{ background:"transparent", border:"1px solid "+T.border, borderRadius:"50%", width:26, height:26, color:T.sub, cursor:"pointer", fontSize:12, lineHeight:"22px", flexShrink:0 }}>⋯</button>
+                      </div>
+                    </div>
+                  );
+                };
+                return (
+                  <div ref={katGridRef}>
+                    {mkCss}
+                    {setler.length > 0 && <div style={{ display:"grid", gridTemplateColumns:`repeat(${setSut},1fr)`, gap:12, marginBottom:digerKart.length?18:0 }}>{setler.map(setKart)}</div>}
+                    {setler.length === 0 && <div style={{ fontSize:12.5, color:T.sub, padding:"6px 2px 14px" }}>Bu koleksiyon ailesinde bağlı set yok. Parçaları kendi koleksiyonlarında "⋯ → Sete bağla…" ile bağlayın; burada tek kartta görünür.</div>}
+                    {digerKart.length > 0 && <><div style={{ fontSize:11, fontWeight:700, color:T.sub, letterSpacing:"0.06em", margin:"4px 2px 8px" }}>SETE BAĞLANMAMIŞ · {digerKart.length}</div><div style={gridStil}>{digerKart.map((k,i)=>renderKart(k.m,i,k.rg))}</div></>}
+                  </div>
+                );
+              }
               return <div ref={katGridRef} style={gridStil}>{mkCss}{kartListe.map((k,i)=>renderKart(k.m,i,k.rg))}</div>;
             })()}
 
@@ -22575,12 +22637,14 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
             const eskiId = ana && ana.setId;
             const secKod = new Set(uyeler.map(x => String(x.kod||x.id).toUpperCase()));
             const yeniId = uyeler.length > 1 ? (eskiId || uyeler.map(x=>x.setId).find(Boolean) || uid()) : null;
+            const setAdi = String(setModal.ad !== undefined ? setModal.ad : ((ana && ana.setAd) || "")).trim();
+            const setKolS = kollar.filter(k => k.set); const setKolId = setModal.kol !== undefined ? setModal.kol : ((ana && ana.setKol) || (setKolS.length === 1 ? setKolS[0].id : ""));
             const birlesen = new Set(uyeler.map(x => x.setId).filter(Boolean)); if (eskiId) birlesen.add(eskiId);
             const degisen = [];
             modeller.forEach(x => {
               const kodu = String(x.kod||x.id).toUpperCase();
               const icinde = secKod.has(kodu); // aynı kodun kopyaları da sete dahil
-              if (icinde && yeniId && x.setId !== yeniId) degisen.push({ ...x, setId: yeniId });
+              if (icinde && yeniId && (x.setId !== yeniId || (x.setAd || "") !== setAdi || (x.setKol || "") !== setKolId)) degisen.push({ ...x, setId: yeniId, setAd: setAdi, setKol: setKolId });
               else if (!icinde && x.setId && birlesen.has(x.setId)) { const y = { ...x }; delete y.setId; degisen.push(y); } // setten çıkarılan
               else if (icinde && !yeniId && x.setId) { const y = { ...x }; delete y.setId; degisen.push(y); } // tek ürün kaldı → set çözülür
             });
@@ -22592,6 +22656,13 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
           return (
             <div>
               <div style={{ fontSize:12.5, color:T.sub, marginBottom:10 }}>Bağlı ürünlerin kartında (vitrin ve atölye) setin diğer parçaları küçük fotoğrafla görünür; vitrinde tıklayınca yalnız bu setin ürünleri açılır. Ürünler kendi koleksiyonlarında kalır. PDF'te görünmez.</div>
+              <input value={setModal.ad !== undefined ? setModal.ad : ((ana && ana.setAd) || "")} onChange={e => setSetModal(p => ({ ...p, ad: e.target.value }))} placeholder="Set adı (ör. Kalp Sonsuzluk Seti) — boşsa kodlar yazar" style={{ ...IS, marginBottom:10 }}/>
+              {(() => { const sk = kollar.filter(k => k.set); if (!sk.length) return <div style={{ fontSize:11.5, color:T.dim, marginBottom:10 }}>Setlerin tek kartta görüneceği bir bölüm için bir koleksiyonda "Bu bir set koleksiyonu" kutusunu işaretleyin.</div>; const v = setModal.kol !== undefined ? setModal.kol : ((ana && ana.setKol) || (sk.length === 1 ? sk[0].id : "")); return (
+                <select value={v} onChange={e => setSetModal(p => ({ ...p, kol: e.target.value }))} style={{ ...IS, marginBottom:10 }}>
+                  <option value="">Set bölümü seçilmedi</option>
+                  {sk.map(k => <option key={k.id} value={k.id}>Göster: {kolAdGoster(k.ad)}</option>)}
+                </select>
+              ); })()}
               <div style={{ fontSize:11, fontWeight:700, color:T.sub, letterSpacing:"0.06em", marginBottom:6 }}>SETTEKİ ÜRÜNLER · {uyeler.length}</div>
               <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fill,minmax(230px,1fr))", gap:6, marginBottom:14 }}>
                 {uyeler.map(x => kucuk(x, x.id === setModal.modelId ? <span style={{ fontSize:11, color:T.dim }}>bu ürün</span> : <button onClick={() => setSetModal(p => ({ ...p, uyeIdler: p.uyeIdler.filter(id => id !== x.id) }))} title="Setten çıkar" style={{ background:"transparent", border:"none", color:"#e85a4f", fontSize:15, cursor:"pointer" }}>✕</button>))}
