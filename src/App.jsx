@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "3 Ara 15:25"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "3 Ara 15:35"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -22630,7 +22630,43 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                 </select>
               ); })()}
               <input autoFocus value={setOlustur.ad} onChange={e => setSetOlustur(p => ({ ...p, ad: e.target.value }))} placeholder="Set adı (ör. Kalp Sonsuzluk Seti) — boşsa kodlar yazar" style={{ ...IS, marginBottom:12 }}/>
-              <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fill,minmax(250px,1fr))", gap:10, marginBottom:12 }}>
+              {setOlustur.gozat && (() => {
+                const g = setOlustur.gozat; const sl = SLOT.find(x => x.k === g.slot);
+                const uygun = (x) => g.hepsi || sl.kat.includes(x.kategori);
+                const sayim = new Map(); modeller.forEach(x => { if (x.ki && uygun(x)) sayim.set(x.ki, (sayim.get(x.ki) || 0) + 1); });
+                const kolListe = kollar.filter(k => sayim.has(k.id)).sort((a, b) => kolAdGoster(a.ad).localeCompare(kolAdGoster(b.ad), "tr"));
+                const kolId = g.kol && sayim.has(g.kol) ? g.kol : (kolListe[0] || {}).id;
+                const q = String(g.ara || "").trim().toLowerCase();
+                const liste = modeller.filter(x => x.ki === kolId && uygun(x) && (!q || (String(x.kod||"") + " " + String(x.ad||"")).toLowerCase().includes(q)))
+                  .sort((a, b) => String(b.kod||"").localeCompare(String(a.kod||""), "tr", { numeric:true })).slice(0, 400);
+                const gSet = (d) => setSetOlustur(p => ({ ...p, gozat: { ...p.gozat, ...d } }));
+                return (
+                  <div style={{ border:"1px solid "+T.border, borderRadius:10, padding:10, marginBottom:12 }}>
+                    <div style={{ display:"flex", gap:8, alignItems:"center", flexWrap:"wrap", marginBottom:10 }}>
+                      <button onClick={() => setSetOlustur(p => ({ ...p, gozat: null }))} style={{ ...GH, padding:"6px 12px", fontSize:12 }}>← Geri</button>
+                      <b style={{ fontSize:12.5 }}>{sl.l} seç</b>
+                      <select value={kolId || ""} onChange={e => gSet({ kol: e.target.value })} style={{ ...IS, width:"auto", flex:"1 1 220px", padding:"6px 10px", fontSize:12.5 }}>
+                        {kolListe.map(k => <option key={k.id} value={k.id}>{kolAdGoster(k.ad)} ({sayim.get(k.id)})</option>)}
+                      </select>
+                      <input value={g.ara || ""} onChange={e => gSet({ ara: e.target.value })} placeholder="Bu koleksiyonda ara" style={{ ...IS, width:"auto", flex:"1 1 160px", padding:"6px 10px", fontSize:12.5 }}/>
+                      <label style={{ display:"flex", alignItems:"center", gap:5, fontSize:11.5, color:T.sub, cursor:"pointer" }}><input type="checkbox" checked={!!g.hepsi} onChange={e => gSet({ hepsi: e.target.checked })}/> tüm kategoriler</label>
+                    </div>
+                    {kolListe.length === 0 ? <div style={{ fontSize:12, color:T.dim }}>Bu türde model yok. "tüm kategoriler"i işaretleyin.</div> : (
+                      <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fill,minmax(118px,1fr))", gap:8, maxHeight:"52vh", overflowY:"auto" }}>
+                        {liste.map(x => (
+                          <button key={x.id} onClick={() => setSetOlustur(p => ({ ...p, sec: { ...p.sec, [sl.k]: x.id }, gozat: null, gozatSon: { ...(p.gozatSon || {}), [sl.k]: kolId } }))} title={x.kod + (x.ad ? " · " + x.ad : "")}
+                            style={{ background:"transparent", border:"1px solid "+T.border, borderRadius:9, padding:0, cursor:"pointer", overflow:"hidden", textAlign:"left", color:T.text }}>
+                            <span style={{ display:"block", aspectRatio: x.kategori === "bileklik" ? "3/1" : "1/1", background:"#f3f3f3"+(x.foto ? " url(\""+x.foto+"\") center/contain no-repeat" : "") }}/>
+                            <span style={{ display:"block", padding:"4px 7px 5px" }}><b style={{ fontSize:12 }}>{x.kod}</b><span style={{ display:"block", fontSize:10.5, color:T.sub, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>{x.gram ? x.gram + " gr" : "—"}{x.setId ? " · başka sette" : ""}</span></span>
+                          </button>
+                        ))}
+                        {liste.length === 0 && <div style={{ fontSize:12, color:T.dim }}>Eşleşen model yok.</div>}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+              <div style={{ display: setOlustur.gozat ? "none" : "grid", gridTemplateColumns:"repeat(auto-fill,minmax(250px,1fr))", gap:10, marginBottom:12 }}>
                 {SLOT.map(sl => { const m = secM(sl.k); const ad = aday(sl); return (
                   <div key={sl.k} style={{ border:"1px solid "+T.border, borderRadius:10, padding:10 }}>
                     <div style={{ fontSize:11, fontWeight:700, color:T.sub, letterSpacing:"0.06em", marginBottom:6 }}>{sl.l.toLocaleUpperCase("tr")}</div>
@@ -22641,7 +22677,10 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                         <button onClick={() => setSetOlustur(p => ({ ...p, sec: { ...p.sec, [sl.k]: null } }))} title="Kaldır" style={{ background:"transparent", border:"none", color:"#e85a4f", cursor:"pointer", fontSize:15 }}>✕</button>
                       </div>
                     ) : (<>
-                      <input value={setOlustur.ara[sl.k] || ""} onChange={e => setSetOlustur(p => ({ ...p, ara: { ...p.ara, [sl.k]: e.target.value } }))} placeholder="Kod yazın (ör. FBN158)" style={{ ...IS, padding:"7px 10px", fontSize:12.5 }}/>
+                      <div style={{ display:"flex", gap:6 }}>
+                        <input value={setOlustur.ara[sl.k] || ""} onChange={e => setSetOlustur(p => ({ ...p, ara: { ...p.ara, [sl.k]: e.target.value } }))} placeholder="Kod yazın" style={{ ...IS, padding:"7px 10px", fontSize:12.5, flex:1, minWidth:0 }}/>
+                        <button onClick={() => setSetOlustur(p => ({ ...p, gozat: { slot: sl.k, kol: (p.gozatSon || {})[sl.k] || "", hepsi: false, ara: "" } }))} style={{ ...BG, padding:"6px 12px", fontSize:11.5, flexShrink:0 }}>Göz at</button>
+                      </div>
                       {ad.length > 0 && <div style={{ display:"flex", flexDirection:"column", gap:4, marginTop:6, maxHeight:230, overflowY:"auto" }}>
                         {ad.map(x => (
                           <button key={x.id} onClick={() => setSetOlustur(p => ({ ...p, sec: { ...p.sec, [sl.k]: x.id }, ara: { ...p.ara, [sl.k]: "" } }))} style={{ display:"flex", alignItems:"center", gap:8, background:"transparent", border:"1px solid "+T.border, borderRadius:8, padding:"4px 6px", cursor:"pointer", textAlign:"left", color:T.text }}>
