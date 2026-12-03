@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "3 Ara 17:35"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "3 Ara 17:50"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -16755,6 +16755,12 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                                     {tabloVar && it(AKTIF_SIRKET_ONEK === "bsp2_" ? "Ayar / gram tablosu" : (Array.isArray(m.setParcalari)&&m.setParcalari.length ? "Set parçaları" : "Kâr tablosu"), ()=>setKartTablo(m.id))}
                                     {m.foto && <>
                                       <div style={{ height:1, background:T.border, margin:"4px 6px" }}/>
+                                      <div style={{ display:"flex", alignItems:"center", gap:4, padding:"4px 8px 6px" }}>
+                                        <span style={{ fontSize:11.5, color:T.sub, marginRight:4 }}>Foto</span>
+                                        {[["↑", () => fotoKaydir(m, -3), "Yukarı kaydır"], ["↓", () => fotoKaydir(m, 3), "Aşağı kaydır"], ["⊕", () => fotoBuyut(m, 0.1), "Büyüt"], ["⊖", () => fotoBuyut(m, -0.1), "Küçült"], ["⊙", () => { const g = modeller.find(x => x.id === m.id) || m; svMUpsert([{ ...g, fotoY: 0, fotoS: 1 }]); }, "Sıfırla"]].map(([l, f, t]) => (
+                                          <button key={l} onClick={f} title={t + " (foto değişmez)"} style={{ width:30, height:28, borderRadius:7, border:"1px solid "+T.border, background:"transparent", color:T.text, fontSize:14, fontWeight:700, cursor:"pointer" }}>{l}</button>
+                                        ))}
+                                      </div>
                                       {it(m.fotoTemiz ? "Arka planı yeniden sil" : "Arka planı sil", ()=>kartFotoAI(m))}
                                       {it("Korunacak bölgeler", ()=>setKartKoruModal(m))}
                                       {it("Yakınlaştır", ()=>kartFotoIslem(m, ()=>fotoZoomlaDonusumlu(m.foto, 1.18), false))}
@@ -16821,7 +16827,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                 const kullanilan = ["K","R","E","B"].filter(k => tumSetler.some(st => st.uyeler.some(x => SLOT_TANIM[k].kat.includes(x.kategori))));
                 const duzen = setBolumK.set && Array.isArray(setBolumK.setDuzen) && setBolumK.setDuzen.length ? ["K","R","E","B"].filter(k => setBolumK.setDuzen.includes(k)) : (kullanilan.length >= 2 ? kullanilan : ["K","R","E","B"]);
                 const ustSlot = duzen.filter(k => k !== "B");
-                const ustKolon = ustSlot.length === 3 && ustSlot[0] === "K" ? "1.3fr 1fr 1fr" : "repeat(" + Math.max(1, ustSlot.length) + ",1fr)";
+                const ustKolon = ustSlot.length === 3 && ustSlot[0] === "K" ? "1.5fr 1fr 1fr" : "repeat(" + Math.max(1, ustSlot.length) + ",1fr)";
                 const digerKart = kartListe.filter(k => !setliKod.has(String(k.m.kod||k.m.id).toUpperCase()));
                 const slotBul = (uyeler, kats) => uyeler.find(x => kats.includes(x.kategori));
                 const setSut = Math.max(1, Math.floor(katSutSayisi / 2));
@@ -16844,10 +16850,10 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                   const kisa = (x) => { const b = String(st.varyant[0].kod||""), k = String(x.kod||""); return k === b ? b : (k.startsWith(b) ? k.slice(b.length).replace(/^[-_]/, "") : k); };
                   return (
                     <div key={st.id} style={{ background:zemin, border:"1px solid "+(psTemaAcik(T)?"#dcdce0":T.border), borderRadius:12, overflow:"hidden" }}>
-                      <div style={{ position:"relative", display:"grid", gridTemplateColumns: ortala ? "1fr 1.3fr 1fr" : ustKolon, gap:1, background:psTemaAcik(T)?"#e3e3e6":T.border }}>
+                      <div style={{ position:"relative", display:"grid", gridTemplateColumns: ortala ? "1fr 1.6fr 1fr" : ustKolon, gap:1, background:psTemaAcik(T)?"#e3e3e6":T.border }}>
                         {ortala
-                          ? [slot(null, "", { aspectRatio:"1/0.82" }, "bos1"), slot(yer.K, SLOT_TANIM.K.l, { aspectRatio:"1.3/0.82" }), slot(null, "", { aspectRatio:"1/0.82" }, "bos2")] // sadece kolye varsa ortada, yanlar yazısız boş
-                          : ustSlot.map((k, i) => slot(yer[k], SLOT_TANIM[k].l, { aspectRatio: ustSlot.length === 3 && i === 0 && k === "K" ? "1.3/0.82" : (ustSlot.length <= 2 ? "1/0.9" : "1/0.82") }))}
+                          ? [slot(null, "", { aspectRatio:"1/1" }, "bos1"), slot(yer.K, SLOT_TANIM.K.l, { aspectRatio:"1.6/1" }), slot(null, "", { aspectRatio:"1/1" }, "bos2")] // sadece kolye varsa ortada, yanlar yazısız boş
+                          : ustSlot.map((k, i) => slot(yer[k], SLOT_TANIM[k].l, { aspectRatio: ustSlot.length === 3 && i === 0 && k === "K" ? "1.5/1" : (ustSlot.length <= 2 ? "1/0.9" : "1/1") }))}
                         {duzen.includes("B") && slot(yer.B, SLOT_TANIM.B.l, { gridColumn:"1 / -1", aspectRatio: ustSlot.length <= 2 ? "10/2.2" : "10/1.49" })}
                         {vSec && <div onClick={() => openEM(vSec)} title={vSec.kod + " — set fotoğrafı"} style={{ position:"absolute", inset:0, background:"#f3f3f3", cursor:"pointer", zIndex:2 }}>{vSec.foto && <img src={vSec.foto} alt="" style={{ width:"100%", height:"100%", objectFit:"contain", ...fotoYStil(vSec) }}/>}<span style={{ position:"absolute", left:7, bottom:6, fontSize:10.5, fontWeight:700, background:"rgba(255,255,255,0.92)", color:"#1b1f27", borderRadius:8, padding:"2px 8px" }}>{vSec.kod}</span></div>}
                       </div>
