@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "3 Ara 18:00"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "3 Ara 18:15"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -16789,7 +16789,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                 );
               };
               const gridStil = { display:"grid", gridTemplateColumns:`repeat(${katSutSayisi * 3},1fr)`, gap:9 };
-              const mkCss = <style key="mkcss">{`.mk-kart .mk-arac{opacity:0;pointer-events:none;transition:opacity .15s}.mk-kart:hover .mk-arac{opacity:1;pointer-events:auto}@media (hover:none){.mk-kart .mk-arac{display:none}}`}</style>;
+              const mkCss = <style key="mkcss">{`.mk-kart .mk-arac{opacity:0;pointer-events:none;transition:opacity .15s}.mk-kart:hover .mk-arac{opacity:1;pointer-events:auto}@media (hover:none){.mk-kart .mk-arac{display:none}}.st-slot .st-z{transition:transform .35s ease}.st-slot:hover .st-z{transform:scale(2.2)}.st-slot:has(.st-arac:hover) .st-z{transform:none}.st-slot .st-arac{opacity:0;transition:opacity .15s}.st-slot:hover .st-arac{opacity:1}@media (hover:none){.st-slot:hover .st-z{transform:none}.st-slot .st-arac{opacity:1}}`}</style>;
               // Klasör sistemi gruplama işini yapıyor → burada hep düz liste
               // Renk grubu: aynı koleksiyondaki renk versiyonları TEK kart (seçili renk gösterilir); gorunen'in kendisi değişmez
               const kartListe = []; const gGor = new Set();
@@ -16832,13 +16832,26 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                 const slotBul = (uyeler, kats) => uyeler.find(x => kats.includes(x.kategori));
                 const setSut = Math.max(1, Math.floor(katSutSayisi / 2));
                 const zemin = psTemaAcik(T) ? "#ececee" : "rgba(var(--vurgu-rgb),0.02)";
-                const slot = (x, etk, stil, anahtar) => (
-                  <div key={anahtar || etk} onClick={() => x && openEM(x)} title={x ? x.kod + " · " + (x.gram||"—") + " gr" : etk + " yok"} style={{ position:"relative", background:"#f3f3f3", overflow:"hidden", cursor:x?"pointer":"default", ...stil }}>
-                    {x && x.foto ? <img src={x.foto} alt="" style={{ position:"absolute", inset:0, width:"100%", height:"100%", objectFit: x.kategori==="bileklik" ? "cover" : "contain", ...fotoYStil(x, x.kategori==="bileklik" ? 1 : 1.25) }}/> : null}
-                    {x ? <span style={{ position:"absolute", left:7, bottom:6, fontSize:10.5, fontWeight:700, background:"rgba(255,255,255,0.92)", color:"#1b1f27", borderRadius:8, padding:"2px 8px", whiteSpace:"nowrap" }}>{x.kod}<span style={{ color:"#4a5568", fontWeight:600, marginLeft:5 }}>{x.gram ? x.gram + " gr" : ""}</span></span>
-                       : <span style={{ position:"absolute", inset:0, display:"flex", alignItems:"center", justifyContent:"center", fontSize:10.5, color:"#b8bcc2", letterSpacing:"0.08em" }}>{etk}</span>}
-                  </div>
-                );
+                const setSlotAyar = (x, dS, dY) => { const g = modeller.find(y => y.id === x.id) || x; const s0 = Number(g.setFotoS) || 1, y0 = Number(g.setFotoY) || 0; svMUpsert([{ ...g, setFotoS: dS === 0 && dY === 0 ? 1 : Math.max(0.4, Math.min(3, Math.round((s0 + dS) * 100) / 100)), setFotoY: dS === 0 && dY === 0 ? 0 : Math.max(-45, Math.min(45, y0 + dY)) }]); };
+                const slot = (x, etk, stil, anahtar) => {
+                  const kolyeMi = !!x && x.kategori === "kolye", bil = !!x && (x.kategori === "bileklik" || x.kategori === "bilezik");
+                  // Kolye: ana karttaki görünümün aynısı (orta %72, alttan hizalı); set kartına özel ayar (setFotoS/Y) modelin kendi kartını etkilemez
+                  const baz = x ? fotoYStil({ fotoS: (Number(x.fotoS) || 1) * (Number(x.setFotoS) || 1) * (kolyeMi || bil ? 1 : 1.25), fotoY: (Number(x.fotoY) || 0) + (Number(x.setFotoY) || 0) }) : {};
+                  const imgStil = kolyeMi ? { position:"absolute", top:0, left:"14%", width:"72%", height:"100%", objectFit:"cover", objectPosition:"50% 85%", ...FOTO_KENAR_SOLUK } : { position:"absolute", inset:0, width:"100%", height:"100%", objectFit: bil ? "cover" : "contain" };
+                  const ab = { width:24, height:22, borderRadius:6, border:"none", background:"rgba(255,255,255,0.92)", color:"#1b1f27", fontSize:12, fontWeight:800, cursor:"pointer", boxShadow:"0 1px 3px rgba(0,0,0,0.15)", lineHeight:"20px", padding:0 };
+                  return (
+                    <div key={anahtar || etk} className={x ? "st-slot" : ""} onClick={() => x && openEM(x)} title={x ? x.kod + " · " + (x.gram||"—") + " gr" : (etk ? etk + " yok" : "")}
+                      onMouseMove={e => { const img = e.currentTarget.querySelector("img.st-z"); if (!img) return; const r = e.currentTarget.getBoundingClientRect(); img.style.transformOrigin = ((e.clientX - r.left) / r.width * 100).toFixed(1) + "% " + ((e.clientY - r.top) / r.height * 100).toFixed(1) + "%"; }}
+                      style={{ position:"relative", background:"#f3f3f3", overflow:"hidden", cursor:x?"zoom-in":"default", ...stil }}>
+                      {x && x.foto ? <img className="st-z" src={x.foto} alt="" style={{ ...imgStil, ...baz }}/> : null}
+                      {x && <div className="st-arac" onClick={e => e.stopPropagation()} style={{ position:"absolute", top:6, right:6, display:"flex", gap:3, zIndex:3 }}>
+                        {[["↑", 0, -3, "Yukarı"], ["↓", 0, 3, "Aşağı"], ["⊕", 0.1, 0, "Büyüt"], ["⊖", -0.1, 0, "Küçült"], ["⊙", 0, 0, "Sıfırla"]].map(([l, dS, dY, t]) => <button key={l} onClick={() => setSlotAyar(x, dS, dY)} title={t + " — sadece set kartında"} style={ab}>{l}</button>)}
+                      </div>}
+                      {x ? <span style={{ position:"absolute", left:7, bottom:6, fontSize:10.5, fontWeight:700, background:"rgba(255,255,255,0.92)", color:"#1b1f27", borderRadius:8, padding:"2px 8px", whiteSpace:"nowrap", zIndex:2 }}>{x.kod}<span style={{ color:"#4a5568", fontWeight:600, marginLeft:5 }}>{x.gram ? x.gram + " gr" : ""}</span></span>
+                         : <span style={{ position:"absolute", inset:0, display:"flex", alignItems:"center", justifyContent:"center", fontSize:10.5, color:"#b8bcc2", letterSpacing:"0.08em" }}>{etk}</span>}
+                    </div>
+                  );
+                };
                 const setKart = (st) => {
                   const yer = {}; duzen.forEach(k => { yer[k] = slotBul(st.uyeler, SLOT_TANIM[k].kat); });
                   const yerli = new Set(Object.values(yer).filter(Boolean).map(x => x.id));
