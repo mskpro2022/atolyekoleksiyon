@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "3 Ara 16:40"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "3 Ara 17:10"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -14006,6 +14006,8 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
   const [ekParcalar, setEkParcalar] = useState([]); // ek parça kataloğu: [{id, tur, kod, gram, ayar, taslar, tasGram, tasKarDus}]
   const [ekModal, setEkModal] = useState(false);
   const [kolMenuPos, setKolMenuPos] = useState(null);
+  const [, setZeminTik] = useState(0); // koleksiyon kartı: fotoğrafın kendi zemin rengi ölçülünce yeniden çiz
+  useEffect(() => { const f = () => setZeminTik(t => t + 1); _bkDinle.add(f); return () => { _bkDinle.delete(f); }; }, []);
   const [kolMenu, setKolMenu] = useState(null); // koleksiyon kartındaki ⋯ menüsü
   const [delYaz, setDelYaz] = useState(""); // koleksiyon silerken yazılacak onay metni
   useEffect(() => { setDelYaz(""); }, [delOnay]);
@@ -16302,11 +16304,11 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                     onMouseOver={e => { e.currentTarget.style.transform="translateY(-2px)"; e.currentTarget.style.boxShadow=kA?"0 6px 18px rgba(0,0,0,0.09)":"0 6px 18px rgba(0,0,0,0.4)"; }}
                     onMouseOut={e  => { e.currentTarget.style.transform="none"; e.currentTarget.style.boxShadow=kA?"0 1px 3px rgba(0,0,0,0.05)":"none"; }}>
                     <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:6, padding:"10px 10px 0" }}>
-                      {[0,1,2,3].map(x => (
-                        <div key={x} style={{ aspectRatio:"1 / 1", background:"#f4f4f6", borderRadius:9, overflow:"hidden", display:"flex", alignItems:"center", justifyContent:"center" }}>
-                          {ft[x] ? <img src={ft[x].foto} alt="" style={{ width:"78%", height:"78%", objectFit:"contain", display:"block", mixBlendMode:"multiply", ...fotoYStil(ft[x]) }}/> : null}
+                      {[0,1,2,3].map(x => { const zc = ft[x] ? bilekMerkez(ft[x].foto) : null; const zemin = zc && zc.bg ? zc.bg : "#f4f4f6"; return (
+                        <div key={x} style={{ aspectRatio:"1 / 1", background:zemin, borderRadius:9, overflow:"hidden", display:"flex", alignItems:"center", justifyContent:"center", transition:"background .2s" }}>
+                          {ft[x] ? <img src={ft[x].foto} alt="" style={{ width:"78%", height:"78%", objectFit:"contain", display:"block", ...(zc && zc.bg ? {} : { mixBlendMode:"multiply" }), ...fotoYStil(ft[x]) }}/> : null}
                         </div>
-                      ))}
+                      ); })}
                     </div>
                     {(() => {
                       const kmE = km.map(m => ekliModel(m, ekParcalar));
