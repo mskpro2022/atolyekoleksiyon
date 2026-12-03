@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "3 Ara 00:25"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "3 Ara 11:35"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -15132,9 +15132,10 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
       return acc + (hesap > 0 ? hesap : (Number(t.gram)||0));
     }, 0);
     // Liste varsa listeden al (manuel dahil), liste boşsa fTasGram'a bak
+    const listeSilindi = editM && (editM.taslar||[]).length > 0 && fTaslar.length === 0 && Math.abs((Number(fTasGram)||0) - (Number(editM.tasGram)||0)) < 1e-9;
     const hesaplananTasGram = fTaslar.length > 0 && toplamTasGram > 0
       ? toplamTasGram
-      : (Number(fTasGram)||0);
+      : (listeSilindi ? 0 : (Number(fTasGram)||0)); // taşların hepsi listeden silindiyse eski toplam kalmasın
     const obj = { ad: fAd.trim(), kod: fKod.trim().toUpperCase(), kategori: fKategori, gram: Number(fGram)||0, refAyar: fRefAyar, tasGram: hesaplananTasGram, taslar: fTaslar, tasKarDus: fTaslar.reduce((a,t)=>a+(Number(t.kd)||0),0), tasBoy: fTasBoy.trim(), tasSekil: fTasSekil, tasTur: fTasTur, tasBoyut: fTasBoyut, tasAdet: Number(fTasAdet)||0, madenCarpan: Number(fMadenC)||0, iscilikDolar: Number(fIscilikDolar)||0, iscilikBirim: fIscilikBirim, iscilikAyarlar: fIscilikAyarlar, ekMaliyet: Number(fEkMaliyet)||0, ac: ((fKategori==="bileklik"||fKategori==="kolye") && String(fMm).trim() ? acMmYaz(fAc, fMm) : fAc.trim()), mm: ((fKategori==="bileklik"||fKategori==="kolye") && Number(String(fMm).replace(",","."))>0) ? Number(String(fMm).replace(",",".")) : null, foto: fFoto, fotoTemiz: _temizFotolar.has(fFoto), ki: fKolId, durum: fDurum, etiketler: fEtiketler, ekParcaIds: fEkParca, detayNoktalari: fDetayNoktalari };
     if (!obj.id) obj.olusturma = Date.now();
     // Aynı kodlu diğer modeller var mı kontrol et
@@ -15294,7 +15295,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
   const openEM = m => {
     _fotoGecmis = []; _koruMaske = null; setFGeriVar(0); if (m.fotoTemiz && m.foto) _temizFotolar.add(m.foto);
     setFAd(m.ad); setFKod(m.kod||""); setFGram(String(m.gram||"")); setFRefAyar(m.refAyar||"14K");
-    setFTasGram(String(m.tasGram||"")); setFTasBoy(m.tasBoy||""); setFTaslar(m.taslar||[]); setFTasSekil(m.tasSekil||"ROUND"); setFTasTur(m.tasTur||"N"); setFTasBoyut(m.tasBoyut||""); setFTasAdet(String(m.tasAdet||"")); setFMadenC(String(m.madenCarpan||""));
+    setFTasGram((m.taslar||[]).length ? "" : String(m.tasGram||"")); setFTasBoy(m.tasBoy||""); setFTaslar(m.taslar||[]); // liste varsa elle-gram alanı boş: listeden taşlar silinince eski toplam geri gelmesin setFTasSekil(m.tasSekil||"ROUND"); setFTasTur(m.tasTur||"N"); setFTasBoyut(m.tasBoyut||""); setFTasAdet(String(m.tasAdet||"")); setFMadenC(String(m.madenCarpan||""));
     setFIscilikDolar(String(m.iscilikDolar||"")); setFIscilikBirim(m.iscilikBirim||"dolar"); setFIscilikAyarlar(m.iscilikAyarlar||{}); setFEkMaliyet(String(m.ekMaliyet||""));
     setFAc(m.ac||""); setFMm(m.mm ? String(m.mm) : (() => { const x = String(m.ac||"").match(/^\s*(\d+(?:[.,]\d+)?)\s*mm\b/i); return x ? x[1].replace(",", ".") : ""; })()); setFFoto(m.foto||""); setFKolId(m.ki||""); setFDurum(m.durum||"baslanmadi");
     setFKategori(m.kategori||"yuzuk"); setFEtiketler(m.etiketler||[]); setFEkParca(Array.isArray(m.ekParcaIds)?m.ekParcaIds:[]); setFDetayNoktalari(m.detayNoktalari||[]); setEditM(m); setShowMM(true);
@@ -23059,7 +23060,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
               const a = kodKontrol.anaModel;
               setFGram(String(a.gram||""));
               setFRefAyar(a.refAyar||"14K");
-              setFTasGram(String(a.tasGram||""));
+              setFTasGram((a.taslar||[]).length ? "" : String(a.tasGram||""));
               setFTaslar(a.taslar||[]);
               setFTasBoy(a.tasBoy||"");
               setFTasSekil(a.tasSekil||"ROUND");
