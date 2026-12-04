@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "4 Ara 13:10"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "4 Ara 15:45"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -655,6 +655,15 @@ function bilekMerkez(url) {
   im.src = url;
   return null;
 }
+// ── ÖLÇÜ VERSİYONU (genişlik/boy): aynı modelin 6/8/10 mm gibi versiyonları tek kartta (olcuGrup + olcuEt) ──
+function olcuKodCoz(kod) { // FB13M6 → { kok:"FB13", deger:6, ek:"" } · NCK11M10-R1 → { kok:"NCK11", deger:10, ek:"-R1" }
+  const m = String(kod || "").toUpperCase().match(/^(.*?\d.*?|.*?)M(\d+(?:[.,]\d+)?)([-_].*)?$/);
+  if (!m || !m[1]) return null; return { kok: m[1], deger: Number(m[2].replace(",", ".")), ek: m[3] || "" };
+}
+function olcuSayi(x) { const s = parseFloat(String((x && x.olcuEt) || "").replace(",", ".")); if (isFinite(s)) return s; if (x && Number(x.mm) > 0) return Number(x.mm); const k = olcuKodCoz(x && x.kod); return k ? k.deger : 1e9; }
+function olcuEtiket(x) { if (x && x.olcuEt) return String(x.olcuEt); const n = olcuSayi(x); return n < 1e9 ? String(n).replace(".", ",") : String((x && x.kod) || "?"); }
+const olcuSirala = (a, b) => olcuSayi(a) - olcuSayi(b) || String(a.kod || "").localeCompare(String(b.kod || ""), "tr", { numeric: true });
+const OLCU_KATEGORI = ["bileklik", "bilezik", "kolye", "pendant"]; // yüzükte ölçü versiyonu yok
 // ── SETİ VAR: model, "set koleksiyonu" işaretli bir koleksiyonda aynı kodla da duruyorsa o setin parçası sayılır ──
 // Set üyeleri (doğrudan bağlantı): aynı setId'li modeller, aynı kodun kopyaları tek sayılır
 function setUyeleri(setId, modeller) {
@@ -13959,6 +13968,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
   const [tasiModal, setTasiModal] = useState(null);
   const [renkBirlestir, setRenkBirlestir] = useState(null); // { idler:[...], renk:{ id:{a,t} }, hata }
   const [renkAktif, setRenkAktif] = useState({}); // renk grubu kartında seçili model: { "grup|ki": modelId }
+  const [olcuBirlestir, setOlcuBirlestir] = useState(null); // { idler:[...], et:{ id:"6" }, hata } — ölçü versiyonu bağlama
   const [tasRenkleri, setTasRenkleri] = useState(TAS_RENK_VARSAYILAN);
   const [fAltinRenk, setFAltinRenk] = useState(""); const [fTasRenk, setFTasRenk] = useState(""); const [fRenkGrup, setFRenkGrup] = useState("");
   const [fFotoS, setFFotoS] = useState(1); const [fFotoY, setFFotoY] = useState(0); // fotoğrafı değiştirmeden büyütme / kaydırma (formda)
@@ -13967,6 +13977,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
   useEffect(() => { ld("v7tasrenk", null).then(r => { if (Array.isArray(r) && r.length) setTasRenkleri(r); }); }, []);
   const tasRenkKaydet = (liste) => { setTasRenkleri(liste); sv("v7tasrenk", liste); };
   const tasKlar = tasRenkleri.map(t => t.k);
+  const olcuBirlestirAc = (idler) => { const et = {}; idler.forEach(id => { const x = modeller.find(y => y.id === id); if (x) { const n = olcuSayi(x); et[id] = x.olcuEt || (n < 1e9 ? String(n).replace(".", ",") : ""); } }); setOlcuBirlestir({ idler, et, hata:"" }); };
   const renkVersiyonAc = (m) => {
     openEM(m); setEditM(null); setFFoto(""); setFDetayNoktalari([]); setFFotoS(1); setFFotoY(0);
     const c = renkKodCoz(m.kod, tasKlar);
@@ -16384,6 +16395,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                     <button onClick={()=>setTopluKopyalaModal(true)} style={{ ...BG, fontSize:9, padding:"5px 12px" }}>📋 Kopyala ({seciliModeller.size})</button>
                     <button onClick={()=>setTasiModal({ idler:[...seciliModeller], hedefKi:"", kokYeni:{} })} style={{ ...GH, fontSize:9, padding:"5px 12px" }}>Taşı / yeni kod ({seciliModeller.size})</button>
                     <button onClick={()=>{ const idler=[...seciliModeller]; const renk={}; idler.forEach(id=>{ const x=modeller.find(y=>y.id===id); if (x) renk[id]={ a: x.altinRenk || renkKodCoz(x.kod, tasKlar).altin, t: x.tasRenk || renkKodCoz(x.kod, tasKlar).tas }; }); setRenkBirlestir({ idler, renk, hata:"" }); }} style={{ ...GH, fontSize:9, padding:"5px 12px" }}>Renk birleştir ({seciliModeller.size})</button>
+                    <button onClick={()=>olcuBirlestirAc([...seciliModeller])} style={{ ...GH, fontSize:9, padding:"5px 12px" }}>Ölçü birleştir ({seciliModeller.size})</button>
                     <button onClick={()=>setSeciliModeller(new Set())} style={{ ...GH, fontSize:9, padding:"5px 9px" }}>İptal</button>
                   </>
                 )}
@@ -16550,7 +16562,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
             {gorunen.length===0 && !setBolumBul() && <p style={{ color:"#665d4a", textAlign:"center", padding:"30px", fontSize:12 }}>Model bulunamadi</p>}
             {(() => {
               // Klasör kartları kaldırıldı — ızgara HER ZAMAN gösterilir (tüm modeller düz liste)
-              const renderKart = (m,i,rg) => {
+              const renderKart = (m,i,rg,og) => {
                 const ik  = konfList.find(x=>x.id===m.id);
                 const dur = DURUMLAR.find(d=>d.id===m.durum)||DURUMLAR[0];
                 const h   = altinKgUSD>0 ? hesapla(m, m.refAyar, altinKgUSD, madenCarpan) : null;
@@ -16721,6 +16733,11 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                             {bilekK && m.ac && <span title={m.ac} style={{ fontSize:11.5, color:"var(--goldtext)", fontWeight:600, minWidth:0, ...sabit }}>· {m.ac}</span>}
                             {versiyon && <span title="Versiyon" style={{ fontSize:8.5, fontWeight:700, color:"#5b9bd5", border:"1px solid rgba(91,155,213,0.45)", borderRadius:4, padding:"0 4px", lineHeight:"13px", flexShrink:0 }}>V</span>}
                             <span style={{ marginLeft:"auto", display:"flex", alignItems:"center", gap:6, flexShrink:0 }}>
+                              {og && og.uyeler.length > 1 && (
+                                <span title="Ölçü versiyonları" style={{ display:"flex", alignItems:"center", gap:2, flexShrink:0 }}>
+                                  {og.uyeler.map(x => { const on = x.id === m.id; return <button key={x.id} onClick={e => { e.stopPropagation(); setRenkAktif(p => ({ ...p, [og.anahtar]: x.id })); }} title={x.kod + (x.gram ? " · " + x.gram + " gr" : "")} style={{ fontSize:10, fontWeight:700, lineHeight:"15px", padding:"0 5px", borderRadius:8, cursor:"pointer", border:"1px solid "+(on?T.text:(psTemaAcik(T)?"#cfcfd4":T.border)), background:on?T.text:"transparent", color:on?(T.bg2||"#fff"):T.sub }}>{olcuEtiket(x)}</button>; })}
+                                </span>
+                              )}
                               {rg && rg.uyeler.length > 1 && (() => {
                                 const altinOf = x => x.altinRenk || renkKodCoz(x.kod, tasKlar).altin;
                                 const altinlar = ALTIN_RENKLER.filter(r => rg.uyeler.some(x => altinOf(x) === r.k));
@@ -16750,6 +16767,8 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                                     {it(secili ? "✓ Seçimi kaldır" : "Seç", ()=>setSeciliModeller(prev=>{ const s2=new Set(prev); s2.has(m.id)?s2.delete(m.id):s2.add(m.id); return s2; }))}
                                     {it("Kopyala", ()=>setKopyalaModal({ model:m, hedefKolId:"" }))}
                                     {it("Renk versiyonu ekle…", ()=>renkVersiyonAc(m))}
+                                    {(OLCU_KATEGORI.includes(m.kategori) || m.olcuGrup) && it(m.olcuGrup ? "Ölçü versiyonları…" : "Ölçü versiyonu bağla…", ()=>olcuBirlestirAc(m.olcuGrup ? modeller.filter(x => x.olcuGrup===m.olcuGrup && x.ki===m.ki).sort(olcuSirala).map(x=>x.id) : [m.id]))}
+                                    {m.olcuGrup && it("Ölçü grubundan ayır", ()=>{ const kalan = modeller.filter(x => x.olcuGrup===m.olcuGrup && x.ki===m.ki && x.id!==m.id); const y = { ...m }; delete y.olcuGrup; delete y.olcuEt; const ek = kalan.length===1 ? [(() => { const z = { ...kalan[0] }; delete z.olcuGrup; delete z.olcuEt; return z; })()] : []; svMUpsert([y, ...ek]); islemKaydet(AKTIF_SIRKET_ONEK, "düzenle", "model", "Ölçü grubundan ayrıldı: " + m.kod); toastGoster("ok", m.kod + " ölçü grubundan ayrıldı"); })}
                                     {m.renkGrup && it("Renk grubundan ayır", ()=>{ const kalan = modeller.filter(x => x.renkGrup===m.renkGrup && x.ki===m.ki && x.id!==m.id); const y = { ...m }; delete y.renkGrup; const ek = kalan.length===1 ? [(() => { const z = { ...kalan[0] }; delete z.renkGrup; return z; })()] : []; svMUpsert([y, ...ek]); islemKaydet(AKTIF_SIRKET_ONEK, "düzenle", "model", "Renk grubundan ayrıldı: " + m.kod); toastGoster("ok", m.kod + " renk grubundan ayrıldı"); })}
                                     {it("Taşı / yeni kod…", ()=>setTasiModal({ idler: secili && seciliModeller.size>1 ? [...seciliModeller] : [m.id], hedefKi:"", kokYeni:{} }))}
                                     {it(m.setId ? "Set bağlantısı…" : "Sete bağla…", ()=>{ const uy = m.setId ? setUyeleri(m.setId, modeller).map(x=>x.id) : [m.id]; setSetModal({ modelId:m.id, uyeIdler: uy.includes(m.id) ? uy : [m.id, ...uy], ara:"" }); })}
@@ -16794,6 +16813,12 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
               // Renk grubu: aynı koleksiyondaki renk versiyonları TEK kart (seçili renk gösterilir); gorunen'in kendisi değişmez
               const kartListe = []; const gGor = new Set();
               gorunen.forEach(m => {
+                if (m.olcuGrup) { // ölçü versiyonları (6/8/10 mm) TEK kart; varsayılan ortadaki ölçü, aramada bulunan görünür
+                  const oa = "og|" + m.olcuGrup + "|" + m.ki;
+                  if (gGor.has(oa)) return;
+                  const ou = modeller.filter(x => x.olcuGrup === m.olcuGrup && x.ki === m.ki).sort(olcuSirala);
+                  if (ou.length >= 2) { gGor.add(oa); const aktif = ou.find(x => x.id === renkAktif[oa]) || (arama.trim() ? m : ou[Math.floor((ou.length - 1) / 2)]); kartListe.push({ m: aktif, og: { uyeler: ou, anahtar: oa } }); return; }
+                }
                 if (!m.renkGrup) { kartListe.push({ m }); return; }
                 const anahtar = m.renkGrup + "|" + m.ki; if (gGor.has(anahtar)) return; gGor.add(anahtar);
                 const uyeler = modeller.filter(x => x.renkGrup === m.renkGrup && x.ki === m.ki);
@@ -16822,7 +16847,19 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                 }).sort((a, b) => a.sira - b.sira);
                 const setliKod = new Set(); setler.forEach(st => st.uyeler.forEach(x => setliKod.add(String(x.kod||x.id).toUpperCase())));
                 spSetler.forEach(st => st.varyant.forEach(x => setliKod.add(String(x.kod||x.id).toUpperCase())));
-                const tumSetler = [...setler, ...spSetler];
+                // Ölçü versiyonlu setler: tüm parçaları aynı ölçü gruplarındaysa (M6 seti, M8 seti, M10 seti) TEK set kartı + ölçü çipleri
+                const setTemsil = st => st.uyeler.find(u => u.kategori === "kolye" || u.kategori === "pendant") || st.uyeler.find(u => u.olcuGrup) || st.uyeler[0];
+                const sogAnahtar = st => { const g = st.uyeler.map(x => x.olcuGrup); return g.length && g.every(Boolean) ? [...new Set(g)].sort().join("|") : null; };
+                const sogSay = new Map(); setler.forEach(st => { const k = sogAnahtar(st); if (k) sogSay.set(k, (sogSay.get(k) || 0) + 1); });
+                const setlerOlcu = []; const sogYapildi = new Set();
+                setler.forEach(st => {
+                  const k = sogAnahtar(st); if (!k || sogSay.get(k) < 2) { setlerOlcu.push(st); return; }
+                  if (sogYapildi.has(k)) return; sogYapildi.add(k);
+                  const arr = setler.filter(s2 => sogAnahtar(s2) === k).sort((a, b) => olcuSirala(setTemsil(a), setTemsil(b)));
+                  const sa = "sog|" + k; const aktif = arr.find(s2 => s2.id === renkAktif[sa]) || arr[Math.floor((arr.length - 1) / 2)];
+                  setlerOlcu.push({ ...aktif, olcu: { setler: arr, anahtar: sa } });
+                });
+                const tumSetler = [...setlerOlcu, ...spSetler];
                 const SLOT_TANIM = { K: { kat:["kolye","pendant"], l:"KOLYE / PENDANT" }, R: { kat:["yuzuk"], l:"YÜZÜK" }, E: { kat:["kupe"], l:"KÜPE" }, B: { kat:["bileklik","bilezik"], l:"BİLEKLİK" } };
                 const kullanilan = ["K","R","E","B"].filter(k => tumSetler.some(st => st.uyeler.some(x => SLOT_TANIM[k].kat.includes(x.kategori))));
                 const duzen = setBolumK.set && Array.isArray(setBolumK.setDuzen) && setBolumK.setDuzen.length ? ["K","R","E","B"].filter(k => setBolumK.setDuzen.includes(k)) : (kullanilan.length >= 2 ? kullanilan : ["K","R","E","B"]);
@@ -16862,7 +16899,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                   const vAnahtar = "sv|" + st.id; const vSec = st.varyant ? st.varyant.find(x => x.id === renkAktif[vAnahtar]) : null;
                   const kisa = (x) => { const b = String(st.varyant[0].kod||""), k = String(x.kod||""); return k === b ? b : (k.startsWith(b) ? k.slice(b.length).replace(/^[-_]/, "") : k); };
                   return (
-                    <div key={st.id} style={{ background:zemin, border:"1px solid "+(psTemaAcik(T)?"#dcdce0":T.border), borderRadius:12, overflow:"hidden" }}>
+                    <div key={st.olcu ? st.olcu.anahtar : st.id} style={{ background:zemin, border:"1px solid "+(psTemaAcik(T)?"#dcdce0":T.border), borderRadius:12, overflow:"hidden" }}>
                       <div style={{ position:"relative", display:"grid", gridTemplateColumns: ortala ? "1fr 1.6fr 1fr" : ustKolon, gap:1, background:psTemaAcik(T)?"#e3e3e6":T.border }}>
                         {ortala
                           ? [slot(null, "", { aspectRatio:"1/1" }, "bos1"), slot(yer.K, SLOT_TANIM.K.l, { aspectRatio:"1.6/1" }), slot(null, "", { aspectRatio:"1/1" }, "bos2")] // sadece kolye varsa ortada, yanlar yazısız boş
@@ -16872,6 +16909,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                       </div>
                       <div style={{ display:"flex", alignItems:"center", gap:10, padding:"8px 12px", borderTop:"1px solid "+(psTemaAcik(T)?"#dedee2":"rgba(var(--vurgu-rgb),0.1)"), minWidth:0 }}>
                         <span title={ad} style={{ fontSize:13.5, fontWeight:700, color:T.text, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis", minWidth:0 }}>{ad}</span>
+                        {st.olcu && <span title="Ölçü versiyonları" style={{ display:"flex", gap:3, flexShrink:0 }}>{st.olcu.setler.map(s2 => { const on = s2.id === st.id; const tx = setTemsil(s2); return <button key={s2.id} onClick={() => setRenkAktif(p => ({ ...p, [st.olcu.anahtar]: s2.id }))} title={s2.uyeler.map(x => x.kod).join(" · ")} style={{ fontSize:10.5, fontWeight:700, padding:"2px 8px", borderRadius:10, cursor:"pointer", border:"1px solid "+(on?T.text:T.border), background:on?T.text:"transparent", color:on?(T.bg2||"#fff"):T.sub }}>{olcuEtiket(tx)}</button>; })}</span>}
                         {st.varyant && st.varyant.length > 0 ? (
                           <span style={{ display:"flex", gap:4, overflowX:"auto", minWidth:0, flexShrink:1, scrollbarWidth:"none" }}>
                             {[null, ...st.varyant].map(x => { const on = x ? (vSec && vSec.id === x.id) : !vSec; return (
@@ -16890,11 +16928,11 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                     {mkCss}
                     {tumSetler.length > 0 && <div style={{ display:"grid", gridTemplateColumns:`repeat(${duzen.length <= 2 ? Math.max(1, Math.floor(katSutSayisi * 0.75)) : setSut},1fr)`, gap:12, marginBottom:digerKart.length?18:0 }}>{tumSetler.map(setKart)}</div>}
                     {tumSetler.length === 0 && setBolumK.set && <div style={{ fontSize:12.5, color:T.sub, padding:"6px 2px 14px" }}>Bu koleksiyon ailesinde bağlı set yok. Parçaları kendi koleksiyonlarında "⋯ → Sete bağla…" ile bağlayın; burada tek kartta görünür.</div>}
-                    {digerKart.length > 0 && <><div style={{ fontSize:11, fontWeight:700, color:T.sub, letterSpacing:"0.06em", margin:"4px 2px 8px" }}>{setBolumK.set ? "SETE BAĞLANMAMIŞ" : "MODELLER"} · {digerKart.length}</div><div style={gridStil}>{digerKart.map((k,i)=>renderKart(k.m,i,k.rg))}</div></>}
+                    {digerKart.length > 0 && <><div style={{ fontSize:11, fontWeight:700, color:T.sub, letterSpacing:"0.06em", margin:"4px 2px 8px" }}>{setBolumK.set ? "SETE BAĞLANMAMIŞ" : "MODELLER"} · {digerKart.length}</div><div style={gridStil}>{digerKart.map((k,i)=>renderKart(k.m,i,k.rg,k.og))}</div></>}
                   </div>
                 );
               }
-              return <div ref={katGridRef} style={gridStil}>{mkCss}{kartListe.map((k,i)=>renderKart(k.m,i,k.rg))}</div>;
+              return <div ref={katGridRef} style={gridStil}>{mkCss}{kartListe.map((k,i)=>renderKart(k.m,i,k.rg,k.og))}</div>;
             })()}
 
             {/* ALTTA + MODEL + EKSİK KOD TESPİTİ */}
@@ -22784,6 +22822,66 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
               <div style={{ display:"flex", gap:8 }}>
                 <button onClick={() => setRenkBirlestir(null)} style={{ ...GH, flex:1 }}>Vazgeç</button>
                 <button onClick={kaydet} style={{ ...BG, flex:2 }}>Birleştir</button>
+              </div>
+            </div>
+          );
+        })()}
+      </Modal>
+
+      <Modal open={!!olcuBirlestir} onClose={()=>setOlcuBirlestir(null)} title="Ölçü versiyonları" wide T={T}>
+        {olcuBirlestir && (() => {
+          const uyeler = olcuBirlestir.idler.map(id => modeller.find(x => x.id === id)).filter(Boolean);
+          const ki = uyeler[0] ? uyeler[0].ki : (aktifKol ? aktifKol.id : "");
+          const setEt = (id, v) => setOlcuBirlestir(p => ({ ...p, hata:"", et: { ...p.et, [id]: v } }));
+          const cikar = (id) => setOlcuBirlestir(p => ({ ...p, idler: p.idler.filter(y => y !== id) }));
+          // Öneriler: aynı koleksiyonda kökü aynı (FB13M6 / FB13M8 / FB13M10) ve henüz aynı grupta olmayan modeller
+          const kokMap = new Map();
+          modeller.filter(x => x.ki === ki && OLCU_KATEGORI.includes(x.kategori)).forEach(x => { const k = olcuKodCoz(x.kod); if (!k) return; const a = k.kok + "|" + k.ek; if (!kokMap.has(a)) kokMap.set(a, []); if (!kokMap.get(a).some(y => String(y.kod).toUpperCase() === String(x.kod).toUpperCase())) kokMap.get(a).push(x); });
+          const oneriler = [...kokMap.values()].filter(v => v.length >= 2 && !(v.every(x => x.olcuGrup) && new Set(v.map(x => x.olcuGrup)).size === 1)).map(v => v.sort(olcuSirala)).slice(0, 30);
+          const kaydet = () => {
+            if (uyeler.length < 2) { setOlcuBirlestir(p => ({ ...p, hata:"En az 2 model seçin." })); return; }
+            if (new Set(uyeler.map(x => x.ki)).size > 1) { setOlcuBirlestir(p => ({ ...p, hata:"Modeller aynı koleksiyonda olmalı." })); return; }
+            if (uyeler.some(x => x.kategori === "yuzuk")) { setOlcuBirlestir(p => ({ ...p, hata:"Yüzükte ölçü versiyonu kullanılmaz." })); return; }
+            const et = uyeler.map(x => String(olcuBirlestir.et[x.id] || "").trim());
+            if (et.some(e => !e)) { setOlcuBirlestir(p => ({ ...p, hata:"Her modelin ölçüsünü yazın (ör. 6, 8, 10)." })); return; }
+            if (new Set(et.map(e => e.toLowerCase())).size !== et.length) { setOlcuBirlestir(p => ({ ...p, hata:"Aynı ölçü iki modelde yazılı." })); return; }
+            const eskiGruplar = new Set(uyeler.map(x => x.olcuGrup).filter(Boolean));
+            const grupId = [...eskiGruplar][0] || uid();
+            const degisen = uyeler.map((x, i) => ({ ...x, olcuGrup: grupId, olcuEt: et[i] }));
+            modeller.forEach(x => { if (x.ki === uyeler[0].ki && x.olcuGrup && eskiGruplar.has(x.olcuGrup) && !olcuBirlestir.idler.includes(x.id)) { const y = { ...x }; if (x.olcuGrup === grupId) { delete y.olcuGrup; delete y.olcuEt; } else y.olcuGrup = grupId; degisen.push(y); } }); // listeden çıkarılan → gruptan ayrılır; diğer eski grup → tek grupta
+            svMUpsert(degisen);
+            islemKaydet(AKTIF_SIRKET_ONEK, "düzenle", "model", "Ölçü versiyonu bağlandı: " + uyeler.map(x => x.kod).join(" · "));
+            toastGoster("ok", "Ölçü grubu kaydedildi · " + uyeler.length + " model");
+            setOlcuBirlestir(null); setSeciliModeller(new Set());
+          };
+          return (
+            <div>
+              <div style={{ fontSize:12.5, color:T.sub, marginBottom:10 }}>Seçilen modeller atölyede tek kartta toplanır; kartta ölçüye tıklayınca o model görünür. Parçaları ölçü gruplarında olan setler de tek set kartında birleşir. Kodlar, sipariş ve PDF değişmez.</div>
+              <div style={{ display:"flex", flexDirection:"column", gap:6, marginBottom:12, maxHeight:300, overflowY:"auto" }}>
+                {uyeler.length === 0 && <div style={{ fontSize:12, color:T.dim }}>Aşağıdaki önerilerden seçin ya da koleksiyonda modelleri seçip "Ölçü birleştir" deyin.</div>}
+                {uyeler.map(x => (
+                  <div key={x.id} style={{ display:"flex", alignItems:"center", gap:10, padding:"6px 8px", border:"1px solid "+T.border, borderRadius:9 }}>
+                    <span style={{ width:64, height:40, borderRadius:7, background:"#f3f3f3"+(x.foto ? " url(\""+x.foto+"\") center/cover no-repeat" : ""), flexShrink:0 }}/>
+                    <div style={{ minWidth:110, flex:1 }}><div style={{ fontWeight:700, fontSize:13 }}>{x.kod || "—"}</div><div style={{ fontSize:11, color:T.sub }}>{(KATEGORILER.find(k=>k.id===x.kategori)||{l:x.kategori||""}).l}{x.gram ? " · " + x.gram + " gr" : ""}</div></div>
+                    <label style={{ fontSize:11, color:T.sub }}>Ölçü</label>
+                    <input value={olcuBirlestir.et[x.id] || ""} onChange={e => setEt(x.id, e.target.value)} placeholder="ör. 8" style={{ width:70, padding:"6px 8px", borderRadius:7, border:"1px solid "+T.border, background:"transparent", color:T.text, fontSize:13, fontWeight:700 }}/>
+                    <button onClick={() => cikar(x.id)} title="Listeden çıkar" style={{ ...GH, padding:"4px 9px", fontSize:11 }}>✕</button>
+                  </div>
+                ))}
+              </div>
+              {oneriler.length > 0 && <div style={{ marginBottom:12 }}>
+                <div style={{ fontSize:11, fontWeight:700, color:T.sub, letterSpacing:"0.06em", marginBottom:6 }}>BU KOLEKSİYONDA ÖNERİLER (kodu aynı kökten)</div>
+                <div style={{ display:"flex", flexDirection:"column", gap:4, maxHeight:180, overflowY:"auto" }}>
+                  {oneriler.map(v => <div key={v.map(x=>x.id).join("|")} style={{ display:"flex", alignItems:"center", gap:8, fontSize:12 }}>
+                    <span style={{ flex:1, color:T.text }}>{v.map(x => x.kod).join(" · ")}</span>
+                    <button onClick={() => { setOlcuBirlestir(p => { const idler = [...p.idler]; const et = { ...p.et }; v.forEach(x => { if (!idler.includes(x.id)) { idler.push(x.id); et[x.id] = x.olcuEt || (olcuSayi(x) < 1e9 ? String(olcuSayi(x)).replace(".", ",") : ""); } }); return { ...p, idler, et, hata:"" }; }); }} style={{ ...GH, padding:"3px 10px", fontSize:11 }}>Listeye ekle</button>
+                  </div>)}
+                </div>
+              </div>}
+              {olcuBirlestir.hata && <div style={{ fontSize:12, color:"#e85a4f", fontWeight:600, marginBottom:10 }}>{olcuBirlestir.hata}</div>}
+              <div style={{ display:"flex", gap:8 }}>
+                <button onClick={() => setOlcuBirlestir(null)} style={{ ...GH, flex:1 }}>Vazgeç</button>
+                <button onClick={kaydet} style={{ ...BG, flex:2 }}>Bağla</button>
               </div>
             </div>
           );
