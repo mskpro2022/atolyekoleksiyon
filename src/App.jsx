@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "4 Ara 17:55"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "4 Ara 18:10"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -655,6 +655,9 @@ function bilekMerkez(url) {
   im.src = url;
   return null;
 }
+// Müşteriye giden vitrin linkleri hep sabit alan adından (Vercel'in uzun/deneme adresleri değişebilir, karmaşık görünür)
+const VITRIN_ALAN = "https://atolyekoleksiyon.com";
+function vitrinTaban() { try { const h = window.location.hostname; if (h === "atolyekoleksiyon.com" || h === "www.atolyekoleksiyon.com") return window.location.origin; } catch (e) {} return VITRIN_ALAN; }
 // ── ÖLÇÜ VERSİYONU (genişlik/boy): aynı modelin 6/8/10 mm gibi versiyonları tek kartta (olcuGrup + olcuEt) ──
 function olcuKodCoz(kod) { // FB13M6 → { kok:"FB13", deger:6, ek:"" } · NCK11M10-R1 → { kok:"NCK11", deger:10, ek:"-R1" }
   const m = String(kod || "").toUpperCase().match(/^(.*?\d.*?|.*?)M(\d+(?:[.,]\d+)?)([-_].*)?$/);
@@ -18817,7 +18820,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                 if (ta && ta.yeni_kod !== kod) { toastGoster("hata","Bu kod eskiden başka bir müşteriye aitti ve linki hâlâ ona yönleniyor"); return; }
               } catch (e) { toastGoster("hata","Kod kontrol edilemedi: " + (e && e.message || "")); return; }
               const sipSay = siparisler.filter(x => (x.musteri||"").trim() === ad || x.musKod === kod).length;
-              if (!window.confirm("Müşteri kodu " + kod + " → " + yeniKod + " olarak değişecek.\n\n• " + sipSay + " sipariş, koleksiyon erişimleri, gizli model listeleri, cihaz kayıtları ve istatistikler yeni koda taşınır.\n• Eski vitrin linki çalışmaya devam eder.\n• Yeni link: " + window.location.origin + "?vitrin=" + yeniKod + "\n\nDevam edilsin mi?")) return;
+              if (!window.confirm("Müşteri kodu " + kod + " → " + yeniKod + " olarak değişecek.\n\n• " + sipSay + " sipariş, koleksiyon erişimleri, gizli model listeleri, cihaz kayıtları ve istatistikler yeni koda taşınır.\n• Eski vitrin linki çalışmaya devam eder.\n• Yeni link: " + vitrinTaban() + "/?vitrin=" + yeniKod + "\n\nDevam edilsin mi?")) return;
               // Sunucu tarafı: cihaz/engel/aktivite kayıtları + eski→yeni takma ad
               try {
                 for (const tbl of ["vitrin_cihaz","vitrin_engel","vitrin_aktivite"]) {
@@ -18857,7 +18860,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
             const YEDI_GUN = 7*24*60*60*1000, simdi = Date.now();
             const gk = kollar.filter(k => Array.isArray(k.vitrinMus) && k.vitrinMus.includes(kod));
             const yeniSayi = modeller.filter(m => gk.some(k=>k.id===m.ki) && m.t && (simdi-m.t)<YEDI_GUN).length;
-            const url = window.location.origin + "?vitrin=" + kod;
+            const url = vitrinTaban() + "/?vitrin=" + kod;
             const mesaj = yeniSayi>0 ? `Merhaba ${ad}, koleksiyonunuza ${yeniSayi} yeni model eklendi! 🛍️ Görmek için: ${url}` : `Merhaba ${ad}, size özel katalogumuzu inceleyebilirsiniz: ${url}`;
             window.open("https://wa.me/90"+musteriTel[ad]+"?text="+encodeURIComponent(mesaj), "_blank");
           };
@@ -18960,7 +18963,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                                   })()}
                                 </td>
                                 <td style={{ ...vTd, background: sec ? T.btnBg : undefined, textAlign:"right", whiteSpace:"nowrap" }}>
-                                  <button onClick={e=>{ e.stopPropagation(); navigator.clipboard?.writeText(window.location.origin + "?vitrin=" + kod); toastGoster("ok","🛍 "+ad+" linki kopyalandı"); }} style={vBtn}>Linki kopyala</button>
+                                  <button onClick={e=>{ e.stopPropagation(); navigator.clipboard?.writeText(vitrinTaban() + "/?vitrin=" + kod); toastGoster("ok","🛍 "+ad+" linki kopyalandı"); }} style={vBtn}>Linki kopyala</button>
                                 </td>
                               </tr>
                             );
@@ -18983,7 +18986,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                                 <span style={{ fontWeight:700, fontSize:14 }}>{ad}</span>
                                 <div style={{ fontSize:11, color:T.sub, marginTop:3 }}>{musteriTel[ad] || "telefon yok"}</div>
                               </div>
-                              <button onClick={e=>{ e.stopPropagation(); navigator.clipboard?.writeText(window.location.origin + "?vitrin=" + kod); toastGoster("ok","🛍 "+ad+" linki kopyalandı"); }} style={{ ...vBtn, flex:"0 0 auto" }}>Linki kopyala</button>
+                              <button onClick={e=>{ e.stopPropagation(); navigator.clipboard?.writeText(vitrinTaban() + "/?vitrin=" + kod); toastGoster("ok","🛍 "+ad+" linki kopyalandı"); }} style={{ ...vBtn, flex:"0 0 auto" }}>Linki kopyala</button>
                             </div>
                             <div style={{ display:"flex", gap:10, alignItems:"center", flexWrap:"wrap", marginTop:8, fontSize:12 }}>
                               <span onClick={e=>{ e.stopPropagation(); setMusKolModal(kod); }} style={{ cursor:"pointer" }}>
@@ -19035,7 +19038,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                         <div style={{ fontSize:12, color:T.sub, marginBottom:6 }}>Vitrin linki</div>
                         <div style={{ display:"flex", gap:8, alignItems:"center" }}>
                           <div style={{ flex:1, minWidth:0, border:"1px solid "+T.border, borderRadius:8, padding:"8px 12px", fontSize:12, color:T.text, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{"…/?vitrin="+secKod}</div>
-                          <button onClick={()=>{ const url = window.location.origin + "?vitrin=" + secKod; navigator.clipboard?.writeText(url); toastGoster("ok","🛍 Vitrin linki kopyalandı"); }} style={{ ...dBtn, padding:"8px 12px" }}>Kopyala</button>
+                          <button onClick={()=>{ const url = vitrinTaban() + "/?vitrin=" + secKod; navigator.clipboard?.writeText(url); toastGoster("ok","🛍 Vitrin linki kopyalandı"); }} style={{ ...dBtn, padding:"8px 12px" }}>Kopyala</button>
                         </div>
                         <div style={{ display:"flex", gap:8, flexWrap:"wrap", marginTop:10 }}>
                           <button onClick={()=>setMusKolModal(secKod)} style={dBtn}>Koleksiyonlar</button>
@@ -22983,7 +22986,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
           const gorur = (mkod, x) => modeller.some(y => String(y.kod || "").toUpperCase() === String(x.kod || "").toUpperCase() && !(Array.isArray(y.gizliMus) && y.gizliMus.includes(mkod)) && (k => !!k && Array.isArray(k.vitrinMus) && k.vitrinMus.includes(mkod))(kollar.find(k => k.id === y.ki))); // sunucu (vitrin_getir) gibi: koleksiyonun kendi müşteri listesi
           const ara = String(musLink.ara || "").toLowerCase();
           const liste = Object.entries(musteriler).filter(([ad, kd]) => !ara || (ad + " " + kd).toLowerCase().includes(ara)).sort((a, b) => a[0].localeCompare(b[0], "tr"));
-          const url = (mkod) => window.location.origin + "?vitrin=" + encodeURIComponent(mkod) + (musLink.tip === "set" ? "&set=" + encodeURIComponent(musLink.setId) : "&model=" + encodeURIComponent(musLink.kod));
+          const url = (mkod) => vitrinTaban() + "/?vitrin=" + encodeURIComponent(mkod) + (musLink.tip === "set" ? "&set=" + encodeURIComponent(musLink.setId) : "&model=" + encodeURIComponent(musLink.kod));
           return (
             <div>
               <div style={{ fontSize:12.5, color:T.sub, marginBottom:10 }}>Müşteriyi seçin, link kopyalanır. Müşteri açınca vitrin doğrudan {musLink.tip === "set" ? "bu setle" : "bu modelle"} açılır; normal vitrin linkiyle aynı cihaz kuralları geçerlidir.</div>
