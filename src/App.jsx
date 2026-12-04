@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "3 Ara 18:15"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "4 Ara 11:55"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -16837,7 +16837,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                   const kolyeMi = !!x && x.kategori === "kolye", bil = !!x && (x.kategori === "bileklik" || x.kategori === "bilezik");
                   // Kolye: ana karttaki görünümün aynısı (orta %72, alttan hizalı); set kartına özel ayar (setFotoS/Y) modelin kendi kartını etkilemez
                   const baz = x ? fotoYStil({ fotoS: (Number(x.fotoS) || 1) * (Number(x.setFotoS) || 1) * (kolyeMi || bil ? 1 : 1.25), fotoY: (Number(x.fotoY) || 0) + (Number(x.setFotoY) || 0) }) : {};
-                  const imgStil = kolyeMi ? { position:"absolute", top:0, left:"14%", width:"72%", height:"100%", objectFit:"cover", objectPosition:"50% 85%", ...FOTO_KENAR_SOLUK } : { position:"absolute", inset:0, width:"100%", height:"100%", objectFit: bil ? "cover" : "contain" };
+                  const imgStil = kolyeMi ? { position:"absolute", inset:0, width:"100%", height:"100%", objectFit:"cover", objectPosition:"50% 85%" } : { position:"absolute", inset:0, width:"100%", height:"100%", objectFit: bil ? "cover" : "contain" };
                   const ab = { width:24, height:22, borderRadius:6, border:"none", background:"rgba(255,255,255,0.92)", color:"#1b1f27", fontSize:12, fontWeight:800, cursor:"pointer", boxShadow:"0 1px 3px rgba(0,0,0,0.15)", lineHeight:"20px", padding:0 };
                   return (
                     <div key={anahtar || etk} className={x ? "st-slot" : ""} onClick={() => x && openEM(x)} title={x ? x.kod + " · " + (x.gram||"—") + " gr" : (etk ? etk + " yok" : "")}
