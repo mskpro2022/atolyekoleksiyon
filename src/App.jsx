@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "4 Ara 15:45"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "4 Ara 16:00"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -22837,10 +22837,18 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
           // Öneriler: aynı koleksiyonda kökü aynı (FB13M6 / FB13M8 / FB13M10) ve henüz aynı grupta olmayan modeller
           const kokMap = new Map();
           modeller.filter(x => x.ki === ki && OLCU_KATEGORI.includes(x.kategori)).forEach(x => { const k = olcuKodCoz(x.kod); if (!k) return; const a = k.kok + "|" + k.ek; if (!kokMap.has(a)) kokMap.set(a, []); if (!kokMap.get(a).some(y => String(y.kod).toUpperCase() === String(x.kod).toUpperCase())) kokMap.get(a).push(x); });
-          const oneriler = [...kokMap.values()].filter(v => v.length >= 2 && !(v.every(x => x.olcuGrup) && new Set(v.map(x => x.olcuGrup)).size === 1)).map(v => v.sort(olcuSirala)).slice(0, 30);
+          const seciliKok = new Set(uyeler.map(x => { const k = olcuKodCoz(x.kod); return k ? k.kok + "|" + k.ek : null; }).filter(Boolean));
+          const oneriler = [...kokMap.entries()].filter(([a, v]) => (uyeler.length ? seciliKok.has(a) && v.some(x => !olcuBirlestir.idler.includes(x.id)) : v.length >= 2) && !(v.every(x => x.olcuGrup) && new Set(v.map(x => x.olcuGrup)).size === 1)).map(([, v]) => v.sort(olcuSirala)).slice(0, 30); // pencere bir modelden açıldıysa sadece onun kökü
+          const ara = String(olcuBirlestir.ara || "").trim().toUpperCase();
+          // Seçim listesi: arama boşsa bu koleksiyondaki bileklik/kolye/pendant'lar (aynı kodun kopyası tek), yazılınca tüm koleksiyonlarda arar
+          const kodGor = new Set(uyeler.map(x => String(x.kod || "").toUpperCase() + "|" + x.ki));
+          const araSonuc = modeller.filter(x => !olcuBirlestir.idler.includes(x.id) && x.kategori !== "yuzuk" && (ara ? String(x.kod || "").toUpperCase().includes(ara) : (x.ki === ki && OLCU_KATEGORI.includes(x.kategori))))
+            .sort((a, b) => (a.ki === ki ? 0 : 1) - (b.ki === ki ? 0 : 1) || String(a.kod || "").localeCompare(String(b.kod || ""), "tr", { numeric: true }))
+            .filter(x => { const k = String(x.kod || "").toUpperCase() + "|" + x.ki; if (kodGor.has(k)) return false; kodGor.add(k); return true; }).slice(0, 80);
+          const ekle = (x) => setOlcuBirlestir(p => p.idler.includes(x.id) ? p : ({ ...p, hata:"", ara:"", idler: [...p.idler, x.id], et: { ...p.et, [x.id]: x.olcuEt || (olcuSayi(x) < 1e9 ? String(olcuSayi(x)).replace(".", ",") : "") } }));
           const kaydet = () => {
             if (uyeler.length < 2) { setOlcuBirlestir(p => ({ ...p, hata:"En az 2 model seçin." })); return; }
-            if (new Set(uyeler.map(x => x.ki)).size > 1) { setOlcuBirlestir(p => ({ ...p, hata:"Modeller aynı koleksiyonda olmalı." })); return; }
+            if (new Set(uyeler.map(x => x.ki)).size > 1) { const fark = uyeler.filter(x => x.ki !== uyeler[0].ki); setOlcuBirlestir(p => ({ ...p, hata:"Modeller aynı koleksiyonda olmalı: " + fark.map(x => x.kod + " (" + kolAdGoster((kollar.find(k => k.id === x.ki) || {}).ad || "?") + ")").join(", ") + " farklı koleksiyonda. Önce aynı koleksiyona taşıyın ya da kopyalayın." })); return; }
             if (uyeler.some(x => x.kategori === "yuzuk")) { setOlcuBirlestir(p => ({ ...p, hata:"Yüzükte ölçü versiyonu kullanılmaz." })); return; }
             const et = uyeler.map(x => String(olcuBirlestir.et[x.id] || "").trim());
             if (et.some(e => !e)) { setOlcuBirlestir(p => ({ ...p, hata:"Her modelin ölçüsünü yazın (ör. 6, 8, 10)." })); return; }
@@ -22869,8 +22877,20 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                   </div>
                 ))}
               </div>
+              <div style={{ marginBottom:12 }}>
+                <input value={olcuBirlestir.ara || ""} onChange={e => setOlcuBirlestir(p => ({ ...p, ara: e.target.value }))} placeholder="Listeyi daralt / başka koleksiyonda ara (ör. NCK11)" style={{ width:"100%", boxSizing:"border-box", padding:"8px 10px", borderRadius:8, border:"1px solid "+T.border, background:"transparent", color:T.text, fontSize:13 }}/>
+                <div style={{ fontSize:11, color:T.sub, margin:"6px 2px 4px" }}>Eklemek için tıklayın:</div>
+                <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fill,minmax(120px,1fr))", gap:6, maxHeight:260, overflowY:"auto" }}>
+                  {araSonuc.length === 0 && <div style={{ fontSize:12, color:T.dim }}>{ara ? "Bulunamadı." : "Bu koleksiyonda eklenecek başka bileklik/kolye yok — kodla arayın."}</div>}
+                  {araSonuc.map(x => <div key={x.id} onClick={() => ekle(x)} title={x.kod + " · " + kolAdGoster((kollar.find(k => k.id === x.ki) || {}).ad || "")} style={{ borderRadius:8, cursor:"pointer", border:"1px solid "+(x.ki === ki ? T.border : "rgba(232,131,58,0.6)"), overflow:"hidden", background:T.bg2 }}>
+                    <div style={{ height:56, background:"#f3f3f3"+(x.foto ? " url(\""+x.foto+"\") center/cover no-repeat" : "") }}/>
+                    <div style={{ padding:"3px 6px", fontSize:11.5, fontWeight:700, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>{x.kod}{x.gram ? <span style={{ fontWeight:500, color:T.sub }}> · {x.gram} gr</span> : null}</div>
+                    {x.ki !== ki && <div style={{ padding:"0 6px 3px", fontSize:10, color:"#e8833a", whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>{kolAdGoster((kollar.find(k => k.id === x.ki) || {}).ad || "")}</div>}
+                  </div>)}
+                </div>
+              </div>
               {oneriler.length > 0 && <div style={{ marginBottom:12 }}>
-                <div style={{ fontSize:11, fontWeight:700, color:T.sub, letterSpacing:"0.06em", marginBottom:6 }}>BU KOLEKSİYONDA ÖNERİLER (kodu aynı kökten)</div>
+                <div style={{ fontSize:11, fontWeight:700, color:T.sub, letterSpacing:"0.06em", marginBottom:6 }}>{uyeler.length ? "AYNI KÖKTEN KODLAR" : "BU KOLEKSİYONDA ÖNERİLER (kodu aynı kökten)"}</div>
                 <div style={{ display:"flex", flexDirection:"column", gap:4, maxHeight:180, overflowY:"auto" }}>
                   {oneriler.map(v => <div key={v.map(x=>x.id).join("|")} style={{ display:"flex", alignItems:"center", gap:8, fontSize:12 }}>
                     <span style={{ flex:1, color:T.text }}>{v.map(x => x.kod).join(" · ")}</span>
