@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "4 Ara 13:05"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "4 Ara 13:10"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -15540,9 +15540,9 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
         const prefCmp = ma[1].localeCompare(mb[1],"tr");
         if (prefCmp !== 0) return prefCmp;
         // Öneki de aynıysa suffix (ALT80 < ALT80-A < ALT80-B)
-        return ma[3].localeCompare(mb[3],"tr");
+        return ma[3].localeCompare(mb[3],"tr",{ numeric:true }); // ek içindeki sayılar da sayı gibi: M6 < M8 < M10
       }
-      return ka.localeCompare(kb,"tr") * (ters ? -1 : 1);
+      return ka.localeCompare(kb,"tr",{ numeric:true }) * (ters ? -1 : 1);
     };
     if (sirala==="yeni_eskiye") r=[...r].sort((a,b)=>(b.t||0)-(a.t||0));
     else if (sirala==="eski_yeniye") r=[...r].sort((a,b)=>(a.t||0)-(b.t||0));
