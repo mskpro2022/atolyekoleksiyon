@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "4 Ara 17:40"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "4 Ara 17:55"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -11762,17 +11762,23 @@ function VitrinModu({ kod, onizleme }) {
     return idler.map(id => ({ id, uyeler: setUyeleri(id, modeller) })).filter(st => st.uyeler.length > 1);
   };
   const vSetler = (() => {
-    if (!aktifKol || !aktifKol.set || aktifKol.setId || tumGorunum) return [];
-    const ham = vSetListe(aktifKol.id).sort((a, b) => Math.max(...b.uyeler.map(x => x.t || 0)) - Math.max(...a.uyeler.map(x => x.t || 0)));
+    if (!aktifKol || tumGorunum || (!aktifKol.set && !aktifKol.setId)) return [];
     const tmsl = st => st.uyeler.find(u => u.kategori === "kolye" || u.kategori === "pendant") || st.uyeler.find(u => u.olcuGrup) || st.uyeler[0];
     const anah = st => { const gg = st.uyeler.map(x => x.olcuGrup); return gg.length && gg.every(Boolean) ? [...new Set(gg)].sort().join("|") : null; };
+    let ham;
+    if (aktifKol.setId) { // tek set sayfası (Set › ya da paylaşılan set linki): set + varsa ölçü versiyonları (6/8/10) tek kartta
+      const g = new Set(), hepsi = [];
+      modeller.forEach(x => { if (x.setId && !g.has(x.setId)) { g.add(x.setId); const uy = setUyeleri(x.setId, modeller); if (uy.length > 1) hepsi.push({ id: x.setId, uyeler: uy }); } });
+      const ana = hepsi.find(st => st.id === aktifKol.setId); if (!ana) return [];
+      const k = anah(ana); ham = k ? hepsi.filter(st => anah(st) === k) : [ana];
+    } else ham = vSetListe(aktifKol.id).sort((a, b) => Math.max(...b.uyeler.map(x => x.t || 0)) - Math.max(...a.uyeler.map(x => x.t || 0)));
     const say = new Map(); ham.forEach(st => { const k = anah(st); if (k) say.set(k, (say.get(k) || 0) + 1); });
     const out = []; const yap = new Set();
     ham.forEach(st => { const k = anah(st); if (!k || say.get(k) < 2) { out.push(st); return; } if (yap.has(k)) return; yap.add(k);
       const arr = ham.filter(s2 => anah(s2) === k).sort((a, b) => olcuSirala(tmsl(a), tmsl(b)));
-      const aktif = arr.find(s2 => s2.id === vSetOlcu[k]) || arr[Math.floor((arr.length - 1) / 2)];
+      const aktif = arr.find(s2 => s2.id === vSetOlcu[k]) || (aktifKol.setId && arr.find(s2 => s2.id === aktifKol.setId)) || arr[Math.floor((arr.length - 1) / 2)]; // paylaşılan linkteki ölçü seçili gelir
       out.push({ ...aktif, olcu: { setler: arr, anahtar: k, tmsl } }); });
-    const q = String(arama || "").trim().toLowerCase();
+    const q = aktifKol.setId ? "" : String(arama || "").trim().toLowerCase();
     return q ? out.filter(st => st.uyeler.some(x => (String(x.kod || "") + " " + String(x.setAd || "")).toLowerCase().includes(q))) : out;
   })();
 
@@ -12400,7 +12406,7 @@ function VitrinModu({ kod, onizleme }) {
         };
         return (
           <div className="vm-pad" style={{ padding:"0 28px 40px" }}>
-            <div style={{ display:"grid", gridTemplateColumns: mobil ? "1fr" : "repeat(2, minmax(0,1fr))", gap:24 }}>{vSetler.map(kart)}</div>
+            <div style={{ display:"grid", gridTemplateColumns: mobil ? "1fr" : (vSetler.length === 1 ? "minmax(0, 960px)" : "repeat(2, minmax(0,1fr))"), gap:24 }}>{vSetler.map(kart)}</div>
           </div>
         );
       })()}
