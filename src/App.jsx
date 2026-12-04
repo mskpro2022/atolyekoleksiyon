@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "4 Ara 16:00"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "4 Ara 16:10"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -16726,7 +16726,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                       const sabit = { whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" };
                       const bilekK = m.kategori === "bileklik"; // bileklik: alt bilgi 2 satır (açıklama kodun yanında)
                       return (
-                        <div style={{ padding: bilekK ? "6px 10px 7px" : "8px 10px 9px", borderTop:"1px solid "+(psTemaAcik(T)?"#dedee2":"rgba(var(--vurgu-rgb),0.1)"), display:"grid", gridTemplateRows: bilekK ? "20px 16px" : "20px 17px 16px", rowGap: bilekK ? 2 : 3 }}>
+                        <div style={{ padding: bilekK ? "6px 10px 7px" : "8px 10px 9px", borderTop:"1px solid "+(psTemaAcik(T)?"#dedee2":"rgba(var(--vurgu-rgb),0.1)"), display:"grid", gridTemplateRows: (bilekK ? "20px 16px" : "20px 17px 16px") + (og && og.uyeler.length > 1 ? " 16px" : ""), rowGap: bilekK ? 2 : 3 }}>
                           <div style={{ display:"flex", alignItems:"center", gap:6, minWidth:0 }}>
                             <span title={m.kod} style={{ fontSize:13.5, fontWeight:700, color:T.text, ...sabit }}>{m.kod || "—"}</span>
                             {(m.eskiKodlar||[]).length>0 && <span title={"Eski kod: "+m.eskiKodlar.map(e=>e.kod).join(", ")} style={{ fontSize:10, color:T.dim, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis", minWidth:0 }}>eski {m.eskiKodlar[m.eskiKodlar.length-1].kod}</span>}
@@ -16801,6 +16801,9 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                             {tasGr>0 && <span style={{ color:"#5b9bd5" }}>· {fN(tasGr,3)} gr taş</span>}
                             {tasYuzde>0 && <span style={{ marginLeft:"auto", flexShrink:0, color:T.text, fontWeight:600 }} title="Taş gramı ÷ ürün gramı">%{fN(tasYuzde,1)} taş</span>}
                           </div>
+                          {og && og.uyeler.length > 1 && <div title={og.uyeler.map(x => olcuEtiket(x) + " mm: " + (x.gram || "—") + " gr").join(" · ")} style={{ display:"flex", alignItems:"center", gap:4, fontSize:11, lineHeight:"16px", color:T.sub, minWidth:0, ...sabit }}>
+                            {og.uyeler.map((x, xi) => <span key={x.id} style={{ flexShrink:0 }}>{xi > 0 && <span style={{ color:T.dim }}>·&nbsp;</span>}<span style={{ color: x.id === m.id ? T.text : T.sub, fontWeight: x.id === m.id ? 700 : 500 }}>{olcuEtiket(x)}{/^[\d.,]+$/.test(olcuEtiket(x)) ? " mm" : ""} {x.gram ? x.gram + " gr" : "—"}</span></span>)}
+                          </div>}
                         </div>
                       );
                     })()}
