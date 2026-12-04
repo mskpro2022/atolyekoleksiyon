@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "4 Ara 17:10"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "4 Ara 17:40"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -11326,6 +11326,7 @@ function VitrinModu({ kod, onizleme }) {
   const [arama, setArama] = useState("");
   const [aktifAyar, setAktifAyar] = useState("14K"); // üstten seçilen ayar — gramlar buna göre
   const [detayModel, setDetayModel] = useState(null); // büyük foto/detay modal
+  const [vSetOlcu, setVSetOlcu] = useState({}); // set koleksiyonu: ölçü versiyonlu sette seçili set { grupAnahtar: setId }
   const [tamFotoAc, setTamFotoAc] = useState(false); // ürün fotosunu tam ekran büyüt
   const [fotoBuyuk, setFotoBuyuk] = useState(false); // tam ekranda fotoya tıklayınca ek yakınlaştırma (masaüstü için)
   const [gramFiltre, setGramFiltre] = useState({ min: "", max: "" }); // gram aralığı filtresi
@@ -11753,6 +11754,27 @@ function VitrinModu({ kod, onizleme }) {
     ? tumGruplar.reduce((acc, g) => acc.concat(g.liste.map(m => ({ ...m, kaynakAd: g.kol.ad }))), [])
     : (aktifKol?.setId ? setUyeleri(aktifKol.setId, modeller).filter(m => filtreGec(m)) : modeller.filter(m => m.ki === aktifKol?.id && filtreGec(m)).sort(modelSirala))
         .map(m => ({ ...m, kaynakAd: aktifKol?.ad || "" })); // eski kaynak klasörü gruplaması devre dışı · set sayfası: bağlı ürünler
+
+  // SET KOLEKSİYONU (kol.set): parçalar başka koleksiyonlarda durur, setKol ile bu koleksiyona bağlıdır → set kartları (ERP'deki gibi)
+  const vSetListe = (kolId) => {
+    const idler = []; const g = new Set();
+    modeller.forEach(x => { if (x.setId && x.setKol === kolId && !g.has(x.setId)) { g.add(x.setId); idler.push(x.setId); } });
+    return idler.map(id => ({ id, uyeler: setUyeleri(id, modeller) })).filter(st => st.uyeler.length > 1);
+  };
+  const vSetler = (() => {
+    if (!aktifKol || !aktifKol.set || aktifKol.setId || tumGorunum) return [];
+    const ham = vSetListe(aktifKol.id).sort((a, b) => Math.max(...b.uyeler.map(x => x.t || 0)) - Math.max(...a.uyeler.map(x => x.t || 0)));
+    const tmsl = st => st.uyeler.find(u => u.kategori === "kolye" || u.kategori === "pendant") || st.uyeler.find(u => u.olcuGrup) || st.uyeler[0];
+    const anah = st => { const gg = st.uyeler.map(x => x.olcuGrup); return gg.length && gg.every(Boolean) ? [...new Set(gg)].sort().join("|") : null; };
+    const say = new Map(); ham.forEach(st => { const k = anah(st); if (k) say.set(k, (say.get(k) || 0) + 1); });
+    const out = []; const yap = new Set();
+    ham.forEach(st => { const k = anah(st); if (!k || say.get(k) < 2) { out.push(st); return; } if (yap.has(k)) return; yap.add(k);
+      const arr = ham.filter(s2 => anah(s2) === k).sort((a, b) => olcuSirala(tmsl(a), tmsl(b)));
+      const aktif = arr.find(s2 => s2.id === vSetOlcu[k]) || arr[Math.floor((arr.length - 1) / 2)];
+      out.push({ ...aktif, olcu: { setler: arr, anahtar: k, tmsl } }); });
+    const q = String(arama || "").trim().toLowerCase();
+    return q ? out.filter(st => st.uyeler.some(x => (String(x.kod || "") + " " + String(x.setAd || "")).toLowerCase().includes(q))) : out;
+  })();
 
   // Detay ekranında sağ/sol ile bir sonraki/önceki modele geçiş — o an görünen (koldaki) sıraya göre
   const detayKomsu = (yon) => {
@@ -12270,8 +12292,9 @@ function VitrinModu({ kod, onizleme }) {
           {/* KOLEKSİYON KARTLARI */}
           <div className="vm-kart-grid vm-pad" style={{ padding:"14px 28px 8px", alignItems:"start", ...(kolSayi ? { gridTemplateColumns:"repeat("+kolSayi+", minmax(0,1fr))", gap: yogun ? 12 : 24 } : {}), ...(satirH ? { gridAutoRows:satirH+"px" } : {}) }}>
             {kollarSirali.map(k => {
-              const kolModelleri = modeller.filter(m => m.ki === k.id);
-              const kapaklar = kapakAl(k.id);
+              const setKolMu = !!k.set; const kSetler = setKolMu ? vSetListe(k.id) : [];
+              const kolModelleri = setKolMu && kSetler.length ? kSetler.flatMap(st => st.uyeler) : modeller.filter(m => m.ki === k.id);
+              const kapaklar = setKolMu && kSetler.length ? kSetler.map(st => (st.uyeler.find(x => x.kategori === "kolye" && x.foto) || st.uyeler.find(x => x.foto) || {}).foto).filter(Boolean).slice(0, 4) : kapakAl(k.id);
               const yeniSay = kolModelleri.filter(m => yeniMi(m)).length;
               const sira = seciliKlasorler.indexOf(k.id); // -1 = seçili değil
               const secildi = sira >= 0;
@@ -12291,7 +12314,7 @@ function VitrinModu({ kod, onizleme }) {
                 <div style={{ padding: yogun ? "5px 6px 6px 8px" : genisKart ? "12px 14px 12px 18px" : "8px 8px 9px 12px", flexShrink:0, display:"flex", alignItems:"center", justifyContent:"space-between", gap:6 }}>
                   <div style={{ minWidth:0 }}>
                     <div style={{ fontSize: yogun ? 11 : genisKart ? 17 : 14, fontWeight:500, color:"var(--vt1)", letterSpacing:"-0.01em", lineHeight:1.2 }}>{urunCevir(k.ad)}</div>
-                    <div style={{ fontSize: yogun ? 9.5 : genisKart ? 13 : 11, color:"var(--vt2)", marginTop:2 }}>{kolModelleri.length} model</div>
+                    <div style={{ fontSize: yogun ? 9.5 : genisKart ? 13 : 11, color:"var(--vt2)", marginTop:2 }}>{setKolMu && kSetler.length ? kSetler.length + " set" : kolModelleri.length + " model"}</div>
                   </div>
                   <button onClick={(e)=>{ e.stopPropagation(); setSeciliKlasorler(p => secildi ? p.filter(x=>x!==k.id) : [...p, k.id]); }}
                     style={{ flex:"0 0 auto", alignSelf:"flex-end", minWidth: yogun?18:28, height: yogun?18:28, borderRadius:"50%", background: secildi?"var(--vurgu)":"rgba(255,255,255,0.92)", border: secildi?"none":"1px solid rgba(0,0,0,0.1)", color: secildi?"#fff":"var(--vt2)", fontSize: yogun?10:14, fontWeight:800, cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center", boxShadow:"0 1px 5px rgba(0,0,0,0.25)", padding:"0 6px" }}>
@@ -12333,7 +12356,55 @@ function VitrinModu({ kod, onizleme }) {
       )}
 
       {/* ═══ MODEL IZGARASI — koleksiyon içi (DÜZ liste) ═══ */}
-      {aktifKol && (
+      {aktifKol && vSetler.length > 0 && (() => {
+        const SL = { K: ["kolye","pendant"], R: ["yuzuk"], E: ["kupe"], B: ["bileklik","bilezik"] };
+        const kullan = ["K","R","E","B"].filter(k => vSetler.some(st => st.uyeler.some(x => SL[k].includes(x.kategori))));
+        const duzen = Array.isArray(aktifKol.setDuzen) && aktifKol.setDuzen.length ? ["K","R","E","B"].filter(k => aktifKol.setDuzen.includes(k)) : (kullan.length >= 2 ? kullan : ["K","R","E","B"]);
+        const ust = duzen.filter(k => k !== "B");
+        const ustKolon = ust.length === 3 && ust[0] === "K" ? "1.5fr 1fr 1fr" : "repeat(" + Math.max(1, ust.length) + ",1fr)";
+        const mobil = ekranBoyut.w <= 760;
+        const slot = (x, stil, anahtar) => {
+          const kolye = !!x && x.kategori === "kolye", bil = !!x && (x.kategori === "bileklik" || x.kategori === "bilezik");
+          const baz = x ? fotoYStil({ fotoS: (Number(x.fotoS) || 1) * (Number(x.setFotoS) || 1) * (kolye || bil ? 1 : 1.25), fotoY: (Number(x.fotoY) || 0) + (Number(x.setFotoY) || 0) }) : {};
+          const fit = kolye ? { objectFit:"cover", objectPosition:"50% 85%" } : { objectFit: bil ? "cover" : "contain" };
+          const g = x ? ayarliGram(x) : "";
+          return (
+            <div key={anahtar} onClick={() => x && setDetayModel(x)} style={{ position:"relative", background:"#f3f3f3", overflow:"hidden", cursor: x ? "zoom-in" : "default", ...stil }}>
+              {x && x.foto ? <img src={x.foto} alt="" style={{ position:"absolute", inset:0, width:"100%", height:"100%", ...fit, ...baz }}/> : null}
+              {x && <span style={{ position:"absolute", left:7, bottom:6, fontSize:10.5, fontWeight:700, background:"rgba(255,255,255,0.94)", color:"#1d1d1f", borderRadius:8, padding:"2px 8px", whiteSpace:"nowrap" }}>{x.kod}{g ? <span style={{ color:"#6e6e73", fontWeight:600, marginLeft:5 }}>{g} gr</span> : null}</span>}
+            </div>
+          );
+        };
+        const kart = (st) => {
+          const yer = {}; duzen.forEach(k => { yer[k] = st.uyeler.find(x => SL[k].includes(x.kategori)); });
+          const ortala = ust.length === 3 && ust[0] === "K" && !!yer.K && ust.slice(1).every(k => !yer[k]);
+          const top = st.uyeler.reduce((a, x) => a + (Number(ayarliGram(x)) || 0), 0);
+          const ad = (st.uyeler.find(x => x.setAd) || {}).setAd || st.uyeler.map(x => x.kod).filter(Boolean).join(" · ");
+          return (
+            <div key={st.olcu ? st.olcu.anahtar : st.id} style={{ background:"var(--vcard)", border:"1px solid rgba(var(--voverlay-rgb),0.1)", borderRadius:14, overflow:"hidden" }}>
+              <div style={{ display:"grid", gridTemplateColumns: ortala ? "1fr 1.5fr 1fr" : ustKolon, gap:1, background:"#e3e3e6" }}>
+                {ortala ? [slot(null, { aspectRatio:"1/1" }, "b1"), slot(yer.K, { aspectRatio:"1.5/1" }, "k"), slot(null, { aspectRatio:"1/1" }, "b2")]
+                  : ust.map((k, i) => slot(yer[k], { aspectRatio: ust.length === 3 && i === 0 && k === "K" ? "1.5/1" : (ust.length <= 2 ? "1/0.9" : "1/1") }, k))}
+                {duzen.includes("B") && slot(yer.B, { gridColumn:"1 / -1", aspectRatio: ust.length <= 2 ? "10/2.2" : "10/1.49" }, "B")}
+              </div>
+              <div style={{ display:"flex", alignItems:"center", gap:10, padding:"9px 14px", flexWrap:"wrap" }}>
+                <span style={{ fontSize:14, fontWeight:600, color:"var(--vt1)" }}>{ad}</span>
+                {st.olcu && <span style={{ display:"flex", gap:4 }}>{st.olcu.setler.map(s2 => { const on = s2.id === st.id; return <button key={s2.id} onClick={() => setVSetOlcu(p => ({ ...p, [st.olcu.anahtar]: s2.id }))} style={{ fontSize:11, fontWeight:700, padding:"3px 10px", borderRadius:12, cursor:"pointer", border:"1px solid "+(on ? "var(--vt1)" : "rgba(var(--voverlay-rgb),0.2)"), background: on ? "var(--vt1)" : "transparent", color: on ? "var(--vb)" : "var(--vt2)" }}>{olcuEtiket(st.olcu.tmsl(s2))}</button>; })}</span>}
+                <b style={{ marginLeft:"auto", fontSize:13.5, color:"var(--vt1)" }}>{top > 0 ? top.toFixed(2) + " gr" : ""}</b>
+              </div>
+              {st.olcu && <div style={{ display:"flex", gap:12, flexWrap:"wrap", padding:"0 14px 10px", fontSize:11.5, color:"var(--vt2)" }}>
+                {st.olcu.setler.map(s2 => { const t = s2.uyeler.reduce((a, x) => a + (Number(ayarliGram(x)) || 0), 0); const e = olcuEtiket(st.olcu.tmsl(s2)); return <span key={s2.id} style={{ fontWeight: s2.id === st.id ? 700 : 400, color: s2.id === st.id ? "var(--vt1)" : "var(--vt2)" }}>{e}{/^[\d.,]+$/.test(e) ? " mm" : ""}: {t > 0 ? t.toFixed(2) + " gr" : "—"}</span>; })}
+              </div>}
+            </div>
+          );
+        };
+        return (
+          <div className="vm-pad" style={{ padding:"0 28px 40px" }}>
+            <div style={{ display:"grid", gridTemplateColumns: mobil ? "1fr" : "repeat(2, minmax(0,1fr))", gap:24 }}>{vSetler.map(kart)}</div>
+          </div>
+        );
+      })()}
+      {aktifKol && vSetler.length === 0 && (
         <div className="vm-pad" style={{ padding:"0 28px 40px" }}>
           {koldaki.length === 0
             ? <div style={{ textAlign:"center", color:"var(--vt3)", padding:"60px 0", fontSize:14 }}>{ce("model_bulunamadi")}</div>
