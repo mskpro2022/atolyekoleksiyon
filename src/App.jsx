@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "4 Ara 16:10"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "4 Ara 16:20"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -16903,9 +16903,9 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                   const kisa = (x) => { const b = String(st.varyant[0].kod||""), k = String(x.kod||""); return k === b ? b : (k.startsWith(b) ? k.slice(b.length).replace(/^[-_]/, "") : k); };
                   return (
                     <div key={st.olcu ? st.olcu.anahtar : st.id} style={{ background:zemin, border:"1px solid "+(psTemaAcik(T)?"#dcdce0":T.border), borderRadius:12, overflow:"hidden" }}>
-                      <div style={{ position:"relative", display:"grid", gridTemplateColumns: ortala ? "1fr 1.6fr 1fr" : ustKolon, gap:1, background:psTemaAcik(T)?"#e3e3e6":T.border }}>
+                      <div style={{ position:"relative", display:"grid", gridTemplateColumns: ortala ? "1fr 1.5fr 1fr" : ustKolon, gap:1, background:psTemaAcik(T)?"#e3e3e6":T.border }}>
                         {ortala
-                          ? [slot(null, "", { aspectRatio:"1/1" }, "bos1"), slot(yer.K, SLOT_TANIM.K.l, { aspectRatio:"1.6/1" }), slot(null, "", { aspectRatio:"1/1" }, "bos2")] // sadece kolye varsa ortada, yanlar yazısız boş
+                          ? [slot(null, "", { aspectRatio:"1/1" }, "bos1"), slot(yer.K, SLOT_TANIM.K.l, { aspectRatio:"1.5/1" }), slot(null, "", { aspectRatio:"1/1" }, "bos2")] // sadece kolye varsa ortada, yanlar yazısız boş
                           : ustSlot.map((k, i) => slot(yer[k], SLOT_TANIM[k].l, { aspectRatio: ustSlot.length === 3 && i === 0 && k === "K" ? "1.5/1" : (ustSlot.length <= 2 ? "1/0.9" : "1/1") }))}
                         {duzen.includes("B") && slot(yer.B, SLOT_TANIM.B.l, { gridColumn:"1 / -1", aspectRatio: ustSlot.length <= 2 ? "10/2.2" : "10/1.49" })}
                         {vSec && <div onClick={() => openEM(vSec)} title={vSec.kod + " — set fotoğrafı"} style={{ position:"absolute", inset:0, background:"#f3f3f3", cursor:"pointer", zIndex:2 }}>{vSec.foto && <img src={vSec.foto} alt="" style={{ width:"100%", height:"100%", objectFit:"contain", ...fotoYStil(vSec) }}/>}<span style={{ position:"absolute", left:7, bottom:6, fontSize:10.5, fontWeight:700, background:"rgba(255,255,255,0.92)", color:"#1b1f27", borderRadius:8, padding:"2px 8px" }}>{vSec.kod}</span></div>}
