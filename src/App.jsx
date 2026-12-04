@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "4 Ara 11:55"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "4 Ara 12:40"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -15462,8 +15462,8 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
       <button onClick={fotoAI} disabled={!!fotoDurum} title="Arka planı sil" style={{ ..._fb, color:"var(--vurgu)", opacity:fotoDurum?0.5:1 }}>✨</button>
       <button onClick={()=>setKoruModal(true)} disabled={!!fotoDurum} title="Korunacak bölgeleri işaretle" style={{ ..._fb, ...(_koruMaske && _koruMaske.foto===fFoto ? { color:"#e0175f" } : {}) }}>🖌{_koruMaske && _koruMaske.foto===fFoto ? "✓" : ""}</button>
       <span style={{ width:1, height:16, background:T.border, margin:"0 4px" }}/>
-      <button onClick={()=>setFFotoS(v => Math.min(3, Math.round(((Number(v)||1) + 0.1) * 100) / 100))} style={_fb} title="Büyüt — ortadan, fotoğraf değişmez">⊕</button>
-      <button onClick={()=>setFFotoS(v => Math.max(0.5, Math.round(((Number(v)||1) - 0.1) * 100) / 100))} style={_fb} title="Küçült — ortadan, fotoğraf değişmez">⊖</button>
+      <button onClick={()=>setFFotoS(v => Math.min(3, Math.round(((Number(v)||1) + 0.03) * 100) / 100))} style={_fb} title="Büyüt — ortadan, fotoğraf değişmez">⊕</button>
+      <button onClick={()=>setFFotoS(v => Math.max(0.5, Math.round(((Number(v)||1) - 0.03) * 100) / 100))} style={_fb} title="Küçült — ortadan, fotoğraf değişmez">⊖</button>
       <button onClick={()=>setFFotoY(v => Math.max(-45, (Number(v)||0) - 3))} style={_fb} title="Yukarı kaydır">↑</button>
       <button onClick={()=>setFFotoY(v => Math.min(45, (Number(v)||0) + 3))} style={_fb} title="Aşağı kaydır">↓</button>
       {(fFotoS !== 1 || fFotoY !== 0) && <button onClick={()=>{ setFFotoS(1); setFFotoY(0); }} style={_fb} title="Sıfırla">⊙</button>}
@@ -16597,8 +16597,8 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                           <span style={{ width:1, height:14, background:T.border, margin:"0 3px" }}/>
                           <button onClick={()=>fotoKaydir(m, -3)} title="Yukarı kaydır (foto değişmez)" style={ib}>↑</button>
                           <button onClick={()=>fotoKaydir(m, 3)} title="Aşağı kaydır (foto değişmez)" style={ib}>↓</button>
-                          <button onClick={()=>fotoBuyut(m, 0.1)} title="Büyüt — ortadan (foto değişmez)" style={ib}>⊕</button>
-                          <button onClick={()=>fotoBuyut(m, -0.1)} title="Küçült — ortadan (foto değişmez)" style={ib}>⊖</button>
+                          <button onClick={()=>fotoBuyut(m, 0.03)} title="Büyüt — ortadan (foto değişmez)" style={ib}>⊕</button>
+                          <button onClick={()=>fotoBuyut(m, -0.03)} title="Küçült — ortadan (foto değişmez)" style={ib}>⊖</button>
                           {(Number(m.fotoY) || (Number(m.fotoS) && Number(m.fotoS) !== 1)) ? <button onClick={()=>{ const g = modeller.find(x => x.id === m.id) || m; svMUpsert([{ ...g, fotoY: 0, fotoS: 1 }]); }} title="Sıfırla (kaydırma + büyütme)" style={ib}>⊙</button> : null}
                           {gecmis > 0 && <button onClick={()=>kartFotoGeriAl(m)} disabled={mesgul} title="Son işlemi geri al" style={ib}>↩</button>}
                         </div>
@@ -16759,7 +16759,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                                       <div style={{ height:1, background:T.border, margin:"4px 6px" }}/>
                                       <div style={{ display:"flex", alignItems:"center", gap:4, padding:"4px 8px 6px" }}>
                                         <span style={{ fontSize:11.5, color:T.sub, marginRight:4 }}>Foto</span>
-                                        {[["↑", () => fotoKaydir(m, -3), "Yukarı kaydır"], ["↓", () => fotoKaydir(m, 3), "Aşağı kaydır"], ["⊕", () => fotoBuyut(m, 0.1), "Büyüt"], ["⊖", () => fotoBuyut(m, -0.1), "Küçült"], ["⊙", () => { const g = modeller.find(x => x.id === m.id) || m; svMUpsert([{ ...g, fotoY: 0, fotoS: 1 }]); }, "Sıfırla"]].map(([l, f, t]) => (
+                                        {[["↑", () => fotoKaydir(m, -3), "Yukarı kaydır"], ["↓", () => fotoKaydir(m, 3), "Aşağı kaydır"], ["⊕", () => fotoBuyut(m, 0.03), "Büyüt"], ["⊖", () => fotoBuyut(m, -0.03), "Küçült"], ["⊙", () => { const g = modeller.find(x => x.id === m.id) || m; svMUpsert([{ ...g, fotoY: 0, fotoS: 1 }]); }, "Sıfırla"]].map(([l, f, t]) => (
                                           <button key={l} onClick={f} title={t + " (foto değişmez)"} style={{ width:30, height:28, borderRadius:7, border:"1px solid "+T.border, background:"transparent", color:T.text, fontSize:14, fontWeight:700, cursor:"pointer" }}>{l}</button>
                                         ))}
                                       </div>
@@ -16845,7 +16845,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                       style={{ position:"relative", background:"#f3f3f3", overflow:"hidden", cursor:x?"zoom-in":"default", ...stil }}>
                       {x && x.foto ? <img className="st-z" src={x.foto} alt="" style={{ ...imgStil, ...baz }}/> : null}
                       {x && <div className="st-arac" onClick={e => e.stopPropagation()} style={{ position:"absolute", top:6, right:6, display:"flex", gap:3, zIndex:3 }}>
-                        {[["↑", 0, -3, "Yukarı"], ["↓", 0, 3, "Aşağı"], ["⊕", 0.1, 0, "Büyüt"], ["⊖", -0.1, 0, "Küçült"], ["⊙", 0, 0, "Sıfırla"]].map(([l, dS, dY, t]) => <button key={l} onClick={() => setSlotAyar(x, dS, dY)} title={t + " — sadece set kartında"} style={ab}>{l}</button>)}
+                        {[["↑", 0, -3, "Yukarı"], ["↓", 0, 3, "Aşağı"], ["⊕", 0.03, 0, "Büyüt"], ["⊖", -0.03, 0, "Küçült"], ["⊙", 0, 0, "Sıfırla"]].map(([l, dS, dY, t]) => <button key={l} onClick={() => setSlotAyar(x, dS, dY)} title={t + " — sadece set kartında"} style={ab}>{l}</button>)}
                       </div>}
                       {x ? <span style={{ position:"absolute", left:7, bottom:6, fontSize:10.5, fontWeight:700, background:"rgba(255,255,255,0.92)", color:"#1b1f27", borderRadius:8, padding:"2px 8px", whiteSpace:"nowrap", zIndex:2 }}>{x.kod}<span style={{ color:"#4a5568", fontWeight:600, marginLeft:5 }}>{x.gram ? x.gram + " gr" : ""}</span></span>
                          : <span style={{ position:"absolute", inset:0, display:"flex", alignItems:"center", justifyContent:"center", fontSize:10.5, color:"#b8bcc2", letterSpacing:"0.08em" }}>{etk}</span>}
