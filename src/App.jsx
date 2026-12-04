@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "4 Ara 12:40"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "4 Ara 13:05"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -23135,13 +23135,16 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
           const turler = [...new Set(ekParcalar.map(e => e.tur).filter(Boolean))];
           const f = ekForm;
           const set = (k, v) => setEkForm({ ...f, [k]: v });
-          const kaydet = () => {
+          const kaydet = async () => {
             const kod = String(f.kod||"").trim().toUpperCase(), tur = String(f.tur||"").trim();
             if (!tur || !kod || !(Number(f.gram) > 0)) { alert("Tür, kod ve gram zorunlu."); return; }
             if (ekParcalar.some(e => e.kod === kod && e.id !== f.id)) { alert("Bu kod zaten var: " + kod); return; }
             const taslar = (f.taslar||[]).map(t => ({ ...t, gram: tamTas(t) }));
             const tasGram = taslar.reduce((a,t) => a + (Number(t.gram)||0), 0);
-            const yeni = { id: f.id || uid(), tur, kod, gram: Number(f.gram), ayar: f.ayar || "14K", taslar, tasGram, tasKarDus: taslar.reduce((a,t)=>a+(Number(t.kd)||0),0), not: String(f.not||"").trim() };
+            const ekId = f.id || uid();
+            let foto = f.foto || "";
+            if (foto.startsWith("data:")) { try { foto = await fotoYukleStorage(foto, "ek-" + ekId, AKTIF_SIRKET_ONEK); } catch (er) { alert("Fotoğraf yüklenemedi: " + (er && er.message || er)); return; } }
+            const yeni = { id: ekId, foto, tur, kod, gram: Number(f.gram), ayar: f.ayar || "14K", taslar, tasGram, tasKarDus: taslar.reduce((a,t)=>a+(Number(t.kd)||0),0), not: String(f.not||"").trim() };
             ekListeKaydet(f.id ? ekParcalar.map(e => e.id === f.id ? yeni : e) : [...ekParcalar, yeni]);
             setEkForm(null);
           };
@@ -23150,9 +23153,10 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
               <button onClick={() => setEkForm({ tur:"", kod:"", gram:"", ayar:"14K", taslar:[], not:"", ts:"ROUND", tt:"N", tb:"", ta:"" })} style={{ ...BG, marginBottom:12 }}>+ Yeni ek parça</button>
               {ekParcalar.length === 0 ? <div style={{ fontSize:12, color:T.sub }}>Henüz ek parça yok. Tepelik, doriko top, papağan kilit gibi parçaları buradan girin.</div> : (
                 <table style={{ width:"100%", borderCollapse:"collapse", fontSize:12, color:T.text }}>
-                  <thead><tr>{["Tür","Kod","Gram","Ayar","Taş",""].map(h => <th key={h} style={{ textAlign:"left", fontSize:10, color:T.sub, padding:"6px 8px", borderBottom:"1px solid "+T.border }}>{h}</th>)}</tr></thead>
+                  <thead><tr>{["","Tür","Kod","Gram","Ayar","Taş",""].map((h,hi) => <th key={hi} style={{ textAlign:"left", fontSize:10, color:T.sub, padding:"6px 8px", borderBottom:"1px solid "+T.border }}>{h}</th>)}</tr></thead>
                   <tbody>{[...ekParcalar].sort((a,b) => String(a.tur).localeCompare(String(b.tur),"tr") || String(a.kod).localeCompare(String(b.kod),"tr")).map(e => (
                     <tr key={e.id}>
+                      <td style={{ padding:"5px 8px", borderBottom:"1px solid "+T.border, width:62 }}>{e.foto ? <a href={e.foto} target="_blank" rel="noreferrer" title="Büyük aç"><img src={e.foto} alt="" style={{ width:52, height:52, objectFit:"contain", background:"#f3f3f3", borderRadius:7, display:"block" }}/></a> : <span style={{ display:"block", width:52, height:52, borderRadius:7, background:T.border+"55" }}/>}</td>
                       <td style={{ padding:"8px", borderBottom:"1px solid "+T.border }}><b>{e.tur}</b></td>
                       <td style={{ padding:"8px", borderBottom:"1px solid "+T.border }}>{e.kod}</td>
                       <td style={{ padding:"8px", borderBottom:"1px solid "+T.border }}>{fN(e.gram,3)}</td>
@@ -23166,6 +23170,13 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                 </table>)}
             </>}
             {f && <div>
+              <div style={{ display:"flex", alignItems:"center", gap:12, marginBottom:12 }}>
+                <label style={{ width:110, height:110, borderRadius:10, border:"1px dashed "+T.border, background:"#f3f3f3", display:"flex", alignItems:"center", justifyContent:"center", cursor:"pointer", overflow:"hidden", flexShrink:0 }} title="Fotoğraf seç">
+                  {f.foto ? <img src={f.foto} alt="" style={{ width:"100%", height:"100%", objectFit:"contain" }}/> : <span style={{ fontSize:11, color:"#888", textAlign:"center" }}>+ Fotoğraf</span>}
+                  <input type="file" accept="image/*" style={{ display:"none" }} onChange={async ev => { const fl = ev.target.files && ev.target.files[0]; ev.target.value = ""; if (!fl) return; try { const d = await resizeImg(fl, 1000, 0.92); setEkForm(p => ({ ...p, foto: d })); } catch (er) { alert("Fotoğraf okunamadı"); } }}/>
+                </label>
+                <div style={{ fontSize:11.5, color:T.sub }}>Hangi parçanın hangisi olduğu görünsün diye. Tıklayıp fotoğraf seçin.{f.foto && <><br/><button onClick={() => set("foto", "")} style={{ background:"none", border:"none", color:"#e85a4f", cursor:"pointer", padding:0, marginTop:6, fontSize:11.5 }}>Fotoğrafı kaldır</button></>}</div>
+              </div>
               <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10, marginBottom:10 }}>
                 <Fl label="Tür (serbest yazın)" req T={T}><input list="ek-turler" value={f.tur} onChange={e => set("tur", e.target.value)} placeholder="Tepelik, Doriko top, Papağan kilit…" style={IS}/><datalist id="ek-turler">{turler.map(t => <option key={t} value={t}/>)}</datalist></Fl>
                 <Fl label="Kod" req T={T}><input value={f.kod} onChange={e => set("kod", e.target.value)} placeholder="TPL-001" style={IS}/></Fl>
@@ -23532,6 +23543,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
           <div style={{ display:"flex", gap:6, flexWrap:"wrap", alignItems:"center" }}>
             {fEkParca.map(id => { const e = ekParcalar.find(x => x.id === id); return (
               <span key={id} style={{ background:"rgba(232,176,79,0.12)", border:"1px solid rgba(232,176,79,0.35)", borderRadius:7, padding:"4px 9px", fontSize:11, color:T.text, display:"flex", alignItems:"center", gap:6 }}>
+                {e && e.foto && <img src={e.foto} alt="" style={{ width:26, height:26, objectFit:"contain", background:"#f3f3f3", borderRadius:5 }}/>}
                 {e ? <><b>{e.tur}</b> {e.kod} · {fN(e.gram,3)} gr</> : <i>silinmiş parça</i>}
                 <button onClick={() => setFEkParca(fEkParca.filter(x => x !== id))} style={{ background:"none", border:"none", color:"#e85a4f", cursor:"pointer", fontSize:13, padding:0 }}>×</button>
               </span>); })}
