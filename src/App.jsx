@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "4 Ara 16:20"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "4 Ara 16:45"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -9524,6 +9524,62 @@ function dogalSirala(a, b, ters) {
   return ka.localeCompare(kb, "tr") * (ters ? -1 : 1);
 }
 
+// SET PDF: sayfa başına 2 set; ekrandaki set kartıyla aynı düzen (üstte kolye/yüzük/küpe, altta bileklik), ölçü versiyonlu setlerde tüm ölçülerin gram tablosu
+// setler: [{ ad, uyeler:[model], olcu: [{ et, uyeler:[model], aktif }] | null }] · duzen: ["K","R","E","B"] alt kümesi
+function buildSetKatalogHTML(baslik, setler, duzen, hedefAyar) {
+  const SLOT = { K: ["kolye","pendant"], R: ["yuzuk"], E: ["kupe"], B: ["bileklik","bilezik"] };
+  const KAT_AD = { K: "Kolye", R: "Yüzük", E: "Küpe", B: "Bileklik" };
+  const ayar = hedefAyar || "14K";
+  const gr = (m) => m ? gramDonustur(Number(m.gram) || 0, m.refAyar || "14K", ayar, Number(m.tasGram) || 0) : 0;
+  const f2 = (x) => (Number(x) || 0).toFixed(2).replace(".", ",");
+  const kac = (t) => String(t == null ? "" : t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/'/g, "&#39;");
+  const ust = duzen.filter(k => k !== "B"), altVar = duzen.includes("B");
+  const ustKolon = ust.length === 3 && ust[0] === "K" ? "1.5fr 1fr 1fr" : "repeat(" + Math.max(1, ust.length) + ",1fr)";
+  const css = "*{margin:0;padding:0;box-sizing:border-box}body{font-family:Arial,Helvetica,sans-serif;background:#fff;color:#1a1a1a}"
+    + "@media print{.np{display:none!important}@page{size:A4 portrait;margin:8mm}}"
+    + ".pg{height:98vh;display:flex;flex-direction:column;gap:9mm;page-break-after:always;padding:2mm 0}.pg:last-child{page-break-after:auto}"
+    + ".st{flex:0 0 auto;border:1px solid #dcdce0;border-radius:10px;overflow:hidden;display:flex;flex-direction:column;background:#fff}"
+    + ".gr{display:grid;gap:1px;background:#e3e3e6}"
+    + ".sl{position:relative;background:#f3f3f3;overflow:hidden}.sl img{position:absolute;inset:0;width:100%;height:100%;display:block}"
+    + ".lb{position:absolute;left:6px;bottom:5px;font-size:9.5px;font-weight:700;background:rgba(255,255,255,0.94);border-radius:7px;padding:2px 7px;white-space:nowrap}.lb i{font-style:normal;color:#4a5568;font-weight:600;margin-left:4px}"
+    + ".ft{display:flex;align-items:center;gap:8px;padding:6px 10px;border-top:1px solid #dedee2}.ft b{font-size:13px}.ft span{font-size:10px;color:#666}.ft .tp{margin-left:auto;font-size:12.5px;font-weight:700}"
+    + "table{width:100%;border-collapse:collapse;font-size:10px}td,th{padding:3px 10px;text-align:left}th{font-weight:600;color:#888;font-size:9px;text-transform:uppercase;letter-spacing:.06em}td.r,th.r{text-align:right}tr.on td{font-weight:700}tbody tr{border-top:1px solid #f0f0f2}"
+    + ".bs{margin-top:auto;display:flex;justify-content:space-between;font-size:8px;color:#888;letter-spacing:.08em;text-transform:uppercase;padding:0 1mm}"
+    + ".pb{position:fixed;bottom:16px;right:16px;background:#1a1a1a;border:none;border-radius:8px;padding:10px 20px;color:#fff;font-size:13px;cursor:pointer}";
+  const slotBul = (uy, k) => uy.find(x => SLOT[k].includes(x.kategori));
+  const slotHTML = (x, stil, kolye, bil) => {
+    if (!x) return "<div class='sl' style='" + stil + "'></div>";
+    const tr = fotoYCss((Number(x.fotoY) || 0) + (Number(x.setFotoY) || 0), (Number(x.fotoS) || 1) * (Number(x.setFotoS) || 1) * (kolye || bil ? 1 : 1.25));
+    const fit = kolye ? "object-fit:cover;object-position:50% 85%;" : (bil ? "object-fit:cover;" : "object-fit:contain;");
+    return "<div class='sl' style='" + stil + "'>" + (x.foto ? "<img src='" + kac(x.foto) + "' style='" + fit + tr + "'/>" : "") + "<span class='lb'>" + kac(x.kod) + "<i>" + f2(gr(x)) + " gr</i></span></div>";
+  };
+  const setHTML = (st) => {
+    const yer = {}; duzen.forEach(k => { yer[k] = slotBul(st.uyeler, k); });
+    const ortala = ust.length === 3 && ust[0] === "K" && !!yer.K && ust.slice(1).every(k => !yer[k]);
+    let h = "<div class='st'><div class='gr' style='grid-template-columns:" + (ortala ? "1fr 1.5fr 1fr" : ustKolon) + "'>";
+    if (ortala) h += slotHTML(null, "aspect-ratio:1/1") + slotHTML(yer.K, "aspect-ratio:1.5/1", true, false) + slotHTML(null, "aspect-ratio:1/1");
+    else ust.forEach((k, i) => { h += slotHTML(yer[k], "aspect-ratio:" + (ust.length === 3 && i === 0 && k === "K" ? "1.5/1" : (ust.length <= 2 ? "1/0.9" : "1/1")), yer[k] && yer[k].kategori === "kolye", false); });
+    if (altVar) h += slotHTML(yer.B, "grid-column:1/-1;aspect-ratio:" + (ust.length <= 2 ? "10/2.2" : "10/1.49"), false, true);
+    const top = st.uyeler.reduce((a, x) => a + gr(x), 0);
+    h += "</div><div class='ft'><b>" + kac(st.ad) + "</b><span>" + st.uyeler.length + " parça · " + ayar + "</span><span class='tp'>" + f2(top) + " gr</span></div>";
+    if (st.olcu && st.olcu.length > 1) {
+      const kolonlar = duzen.filter(k => st.olcu.some(o => slotBul(o.uyeler, k)));
+      h += "<table><thead><tr><th>Ölçü</th>" + kolonlar.map(k => "<th>" + KAT_AD[k] + "</th>").join("") + "<th class='r'>Toplam</th></tr></thead><tbody>";
+      st.olcu.forEach(o => { const t = o.uyeler.reduce((a, x) => a + gr(x), 0);
+        h += "<tr" + (o.aktif ? " class='on'" : "") + "><td>" + kac(o.et) + "</td>" + kolonlar.map(k => { const x = slotBul(o.uyeler, k); return "<td>" + (x ? kac(x.kod) + " · " + f2(gr(x)) + " gr" : "—") + "</td>"; }).join("") + "<td class='r'>" + f2(t) + " gr</td></tr>"; });
+      h += "</tbody></table>";
+    }
+    return h + "</div>";
+  };
+  let h = "<!DOCTYPE html><html><head><meta charset='utf-8'><title>" + kac(baslik) + "</title><style>" + css + "</style></head><body>";
+  const sayfa = Math.ceil(setler.length / 2);
+  for (let p = 0; p < sayfa; p++) {
+    h += "<div class='pg'>" + setler.slice(p * 2, p * 2 + 2).map(setHTML).join("") + "<div class='bs'><span>" + kac(baslik) + "</span><span>" + (p + 1) + " / " + sayfa + "</span></div></div>";
+  }
+  h += "<button class='np pb' onclick='window.print()'>Yazdir / PDF</button>";
+  h += "<script>(function(){var mob=/iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent);if(mob)return;function go(){var l=[].slice.call(document.images);var n=l.filter(function(x){return !x.complete}).length;if(!n){setTimeout(function(){window.print()},400);return;}l.forEach(function(x){if(!x.complete){x.addEventListener('load',c);x.addEventListener('error',c);}});function c(){if(--n<=0)setTimeout(function(){window.print()},400);}}if(document.readyState==='complete')go();else window.addEventListener('load',go);})();<\/script>";
+  return h + "</body></html>";
+}
 function buildKatalogHTML(kol, modeller, sutun, hedefAyar, kollar, gruplu, tamKatalog) {
   // tamKatalog: SET modellerinin parçalarını (setParcalari) bulmak için TÜM katalog — "modeller" parametresi
   // sadece PDF'e seçilmiş/gösterilecek alt küme olabileceğinden, parça araması bu tam listede yapılır.
@@ -13969,6 +14025,8 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
   const [renkBirlestir, setRenkBirlestir] = useState(null); // { idler:[...], renk:{ id:{a,t} }, hata }
   const [renkAktif, setRenkAktif] = useState({}); // renk grubu kartında seçili model: { "grup|ki": modelId }
   const [olcuBirlestir, setOlcuBirlestir] = useState(null); // { idler:[...], et:{ id:"6" }, hata } — ölçü versiyonu bağlama
+  const [setPdf, setSetPdf] = useState(null); // { sec:{ setAnahtar:true }, ayar } — set koleksiyonu PDF
+  const setPdfVeri = useRef(null); // set bölümü çizilirken hesaplanan set listesi (PDF penceresi kullanır)
   const [tasRenkleri, setTasRenkleri] = useState(TAS_RENK_VARSAYILAN);
   const [fAltinRenk, setFAltinRenk] = useState(""); const [fTasRenk, setFTasRenk] = useState(""); const [fRenkGrup, setFRenkGrup] = useState("");
   const [fFotoS, setFFotoS] = useState(1); const [fFotoY, setFFotoY] = useState(0); // fotoğrafı değiştirmeden büyütme / kaydırma (formda)
@@ -16387,8 +16445,8 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
               </div>
               <div style={{ display:"flex", gap:4 }}>
                 {ayarKisitli() && <button onClick={() => { ayarDonus.current = "modeller"; setSayfa("ayarlar"); }} style={{ ...GH, fontSize:9, padding:"5px 9px" }}>Model ayarları</button>}
-                {aktifKol && <button onClick={() => { setKatalogKol(aktifKol); setKatalogSiraliModeller(seciliModeller.size>0 ? modeller.filter(m=>seciliModeller.has(m.id)) : []); setKatalogSutun(3); setKatalogAyar("14K"); setKatalogSiralaModal(true); }} style={{ ...GH, fontSize:9, padding:"5px 9px" }}>PDF 3'lü{seciliModeller.size>0?" ("+seciliModeller.size+")":""}</button>}
-                {aktifKol && <button onClick={() => { setKatalogKol(aktifKol); setKatalogSiraliModeller(seciliModeller.size>0 ? modeller.filter(m=>seciliModeller.has(m.id)) : []); setKatalogSutun(4); setKatalogAyar("14K"); setKatalogSiralaModal(true); }} style={{ background:"rgba(167,139,250,0.06)", border:"1px solid rgba(167,139,250,0.15)", borderRadius:9, padding:"5px 9px", color:"#a78bfa", fontSize:9, fontWeight:700, cursor:"pointer" }}>PDF 4'lü{seciliModeller.size>0?" ("+seciliModeller.size+")":""}</button>}
+                {aktifKol && <button onClick={() => { if (setBolumBul() && setPdfVeri.current && setPdfVeri.current.setler.length) { setSetPdf({ sec: Object.fromEntries(setPdfVeri.current.setler.map(st => [st.olcu ? st.olcu.anahtar : st.id, true])), ayar: "14K" }); return; } setKatalogKol(aktifKol); setKatalogSiraliModeller(seciliModeller.size>0 ? modeller.filter(m=>seciliModeller.has(m.id)) : []); setKatalogSutun(3); setKatalogAyar("14K"); setKatalogSiralaModal(true); }} style={{ ...GH, fontSize:9, padding:"5px 9px" }}>PDF 3'lü{seciliModeller.size>0?" ("+seciliModeller.size+")":""}</button>}
+                {aktifKol && <button onClick={() => { if (setBolumBul() && setPdfVeri.current && setPdfVeri.current.setler.length) { setSetPdf({ sec: Object.fromEntries(setPdfVeri.current.setler.map(st => [st.olcu ? st.olcu.anahtar : st.id, true])), ayar: "14K" }); return; } setKatalogKol(aktifKol); setKatalogSiraliModeller(seciliModeller.size>0 ? modeller.filter(m=>seciliModeller.has(m.id)) : []); setKatalogSutun(4); setKatalogAyar("14K"); setKatalogSiralaModal(true); }} style={{ background:"rgba(167,139,250,0.06)", border:"1px solid rgba(167,139,250,0.15)", borderRadius:9, padding:"5px 9px", color:"#a78bfa", fontSize:9, fontWeight:700, cursor:"pointer" }}>PDF 4'lü{seciliModeller.size>0?" ("+seciliModeller.size+")":""}</button>}
                 {seciliModeller.size > 0 && (
                   <>
                     <button onClick={()=>{ const hepsi = new Set(gorunen.map(m=>m.id)); setSeciliModeller(hepsi); }} style={{ ...GH, fontSize:9, padding:"5px 9px" }}>Tümünü Seç ({gorunen.length})</button>
@@ -16866,6 +16924,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                 const SLOT_TANIM = { K: { kat:["kolye","pendant"], l:"KOLYE / PENDANT" }, R: { kat:["yuzuk"], l:"YÜZÜK" }, E: { kat:["kupe"], l:"KÜPE" }, B: { kat:["bileklik","bilezik"], l:"BİLEKLİK" } };
                 const kullanilan = ["K","R","E","B"].filter(k => tumSetler.some(st => st.uyeler.some(x => SLOT_TANIM[k].kat.includes(x.kategori))));
                 const duzen = setBolumK.set && Array.isArray(setBolumK.setDuzen) && setBolumK.setDuzen.length ? ["K","R","E","B"].filter(k => setBolumK.setDuzen.includes(k)) : (kullanilan.length >= 2 ? kullanilan : ["K","R","E","B"]);
+                setPdfVeri.current = { setler: tumSetler, duzen, kolAd: setBolumK.ad };
                 const ustSlot = duzen.filter(k => k !== "B");
                 const ustKolon = ustSlot.length === 3 && ustSlot[0] === "K" ? "1.5fr 1fr 1fr" : "repeat(" + Math.max(1, ustSlot.length) + ",1fr)";
                 const digerKart = kartListe.filter(k => !setliKod.has(String(k.m.kod||k.m.id).toUpperCase()));
@@ -22825,6 +22884,47 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
               <div style={{ display:"flex", gap:8 }}>
                 <button onClick={() => setRenkBirlestir(null)} style={{ ...GH, flex:1 }}>Vazgeç</button>
                 <button onClick={kaydet} style={{ ...BG, flex:2 }}>Birleştir</button>
+              </div>
+            </div>
+          );
+        })()}
+      </Modal>
+
+      <Modal open={!!setPdf} onClose={()=>setSetPdf(null)} title="Set PDF" wide T={T}>
+        {setPdf && setPdfVeri.current && (() => {
+          const { setler, duzen, kolAd } = setPdfVeri.current;
+          const anahtar = st => st.olcu ? st.olcu.anahtar : st.id;
+          const adOf = st => st.ad || (st.uyeler.find(x => x.setAd) || {}).setAd || st.uyeler.map(x => x.kod).filter(Boolean).join(" · ");
+          const secilen = setler.filter(st => setPdf.sec[anahtar(st)]);
+          const tmsl = st => st.uyeler.find(u => u.kategori === "kolye" || u.kategori === "pendant") || st.uyeler.find(u => u.olcuGrup) || st.uyeler[0];
+          const al = () => {
+            if (!secilen.length) { alert("Hiç set seçilmedi!"); return; }
+            const veri = secilen.map(st => ({ ad: adOf(st), uyeler: st.uyeler, olcu: st.olcu ? st.olcu.setler.map(s2 => ({ et: (() => { const e = olcuEtiket(tmsl(s2)); return /^[\d.,]+$/.test(e) ? e + " mm" : e; })(), uyeler: s2.uyeler, aktif: s2.id === st.id })) : null }));
+            downloadPDF(buildSetKatalogHTML(kolAdGoster(kolAd || "Setler"), veri, duzen, setPdf.ayar), (kolAd || "setler") + "-" + setPdf.ayar);
+          };
+          return (
+            <div>
+              <div style={{ display:"flex", gap:6, marginBottom:10, alignItems:"center", flexWrap:"wrap" }}>
+                <span style={{ fontSize:11, color:T.sub, fontWeight:700 }}>Ayar:</span>
+                {["8K","10K","14K","18K","22K","925"].map(a => <button key={a} onClick={() => setSetPdf(p => ({ ...p, ayar:a }))} style={{ background: setPdf.ayar===a ? T.gold : T.btnBg, border:"1px solid "+(setPdf.ayar===a?T.gold:T.btnBorder), borderRadius:6, padding:"3px 10px", fontSize:11, fontWeight:setPdf.ayar===a?800:400, color:setPdf.ayar===a?T.bg2:T.text, cursor:"pointer" }}>{a}</button>)}
+                <span style={{ marginLeft:"auto", display:"flex", gap:6 }}>
+                  <button onClick={() => setSetPdf(p => ({ ...p, sec: Object.fromEntries(setler.map(st => [anahtar(st), true])) }))} style={{ ...GH, padding:"3px 10px", fontSize:11 }}>Tümünü seç</button>
+                  <button onClick={() => setSetPdf(p => ({ ...p, sec: {} }))} style={{ ...GH, padding:"3px 10px", fontSize:11 }}>Temizle</button>
+                </span>
+              </div>
+              <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fill,minmax(210px,1fr))", gap:6, maxHeight:420, overflowY:"auto", marginBottom:12 }}>
+                {setler.map(st => { const k = anahtar(st), on = !!setPdf.sec[k]; return (
+                  <div key={k} onClick={() => setSetPdf(p => ({ ...p, sec: { ...p.sec, [k]: !on } }))} style={{ display:"flex", alignItems:"center", gap:8, padding:6, borderRadius:9, cursor:"pointer", border:"1px solid "+(on?T.text:T.border), opacity:on?1:0.55 }}>
+                    <span style={{ display:"flex", gap:2, flexShrink:0 }}>{st.uyeler.slice(0, 3).map(x => <span key={x.id} style={{ width:30, height:30, borderRadius:5, background:"#f3f3f3"+(x.foto ? " url(\""+x.foto+"\") center/cover no-repeat" : "") }}/>)}</span>
+                    <div style={{ minWidth:0 }}><div style={{ fontSize:12, fontWeight:700, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>{adOf(st)}</div><div style={{ fontSize:10.5, color:T.sub }}>{st.uyeler.length} parça{st.olcu ? " · " + st.olcu.setler.length + " ölçü" : ""}</div></div>
+                    <span style={{ marginLeft:"auto", fontSize:14 }}>{on ? "✓" : ""}</span>
+                  </div>
+                ); })}
+              </div>
+              <div style={{ fontSize:11.5, color:T.sub, marginBottom:10 }}>Sayfa başına 2 set · {secilen.length} set → {Math.ceil(secilen.length / 2)} sayfa. Ölçü versiyonlu setlerde ekranda seçili ölçünün fotoğrafı ve tüm ölçülerin gram tablosu girer.</div>
+              <div style={{ display:"flex", gap:8 }}>
+                <button onClick={() => setSetPdf(null)} style={{ ...GH, flex:1 }}>Vazgeç</button>
+                <button onClick={al} style={{ ...BG, flex:2 }}>📄 PDF Al — {secilen.length} set · {setPdf.ayar}</button>
               </div>
             </div>
           );
