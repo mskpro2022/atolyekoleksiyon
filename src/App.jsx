@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "4 Ara 16:45"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "4 Ara 17:10"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -11601,6 +11601,13 @@ function VitrinModu({ kod, onizleme }) {
       setAktifOnek(onek);
       // Açılışta KOLEKSİYON KARTLARI gösterilir — otomatik koleksiyon açılmaz
       setAktifKol(null);
+      // Paylaşılan link: ?vitrin=KOD&model=MODELKODU → o modelin koleksiyonu + büyük fotoğrafı · &set=SETID → set sayfası
+      try {
+        const up = new URLSearchParams(window.location.search); const lModel = up.get("model"), lSet = up.get("set");
+        if (lSet) { const uy = setUyeleri(lSet, guvenliModeller); const st = uy.length ? modelSetiBul(uy[0], aktifKollar, guvenliModeller) : null; if (st) setAktifKol(st.kol); }
+        else if (lModel) { const hedef = String(lModel).toUpperCase(); const m = guvenliModeller.find(x => String(x.kod || "").toUpperCase() === hedef);
+          if (m) { const k = aktifKollar.find(x => x.id === (m.kaynakKi || m.ki)) || aktifKollar.find(x => x.id === m.ki); if (k) setAktifKol(k); setDetayModel(m); } }
+      } catch {}
       setDurum("hazir");
     } catch (e) {
       console.error("Vitrin yükleme hatası:", e);
@@ -12035,7 +12042,7 @@ function VitrinModu({ kod, onizleme }) {
 
   return (
     <div style={{ minHeight:"100vh", background:"var(--vb)", color:"var(--vt1)", fontFamily:"-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', sans-serif", WebkitFontSmoothing:"antialiased", "--vb":vRenkler.vb, "--vt1":vRenkler.vt1, "--vt2":vRenkler.vt2, "--vt3":vRenkler.vt3, "--vcard":vRenkler.vcard, "--voverlay-rgb":vRenkler.voverlay, "--vfloatbg":vRenkler.vfloat }}>
-      <style>{"*{box-sizing:border-box}html,body,#root{margin:0!important;padding:0!important;width:100%!important;max-width:100%!important;min-height:100vh;background:var(--vb)!important;text-align:left}body{overflow-x:hidden}.vm-card{cursor:pointer}.vm-ph{transition:transform .5s cubic-bezier(.2,.8,.2,1)}.vm-card:hover .vm-ph{transform:scale(1.04)}:root{--bk-h:75px}@media(max-width:640px){:root{--bk-h:56px}}.vm-ph-z{transition:transform .25s cubic-bezier(.25,.46,.45,.94)}@media (hover:hover){.vm-card:hover img.vm-ph-z{transform:scale(2)}}.vm-pill{transition:all .2s ease}.vm-sel{transition:opacity .18s ease}.vm-card:hover .vm-sel{opacity:1}.vm-hscroll{overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}.vm-hscroll::-webkit-scrollbar{display:none}.vm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:16px}.vm-kart-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}.vm-kod{font-size:12px;color:var(--vt3);font-weight:600;letter-spacing:.02em}.vm-gram{font-size:15px;color:var(--vt1);font-weight:600}@media (max-width:640px){.vm-grid{grid-template-columns:repeat(4,1fr);gap:7px}.vm-kart-grid{grid-template-columns:repeat(3,1fr);gap:9px}.vm-pad{padding-left:14px!important;padding-right:14px!important}.vm-kod{font-size:11px}.vm-gram{font-size:13px}.vm-meta{flex-direction:column;align-items:flex-start!important;gap:1px}.vm-baslik{font-size:20px!important}.vm-aciklama{font-size:12px!important}.vm-filtre{gap:7px!important;padding-top:8px!important;padding-bottom:10px!important}.vm-yeni-badge{font-size:8px!important;padding:2px 7px!important;top:5px!important;left:5px!important}.vm-sel-btn{width:19px!important;height:19px!important;font-size:9px!important;top:5px!important;right:5px!important}}@keyframes vmpulse{0%,100%{box-shadow:0 3px 12px rgba(0,0,0,0.4),0 0 0 0 rgba(var(--voverlay-rgb),0.25)}50%{box-shadow:0 3px 12px rgba(0,0,0,0.4),0 0 0 6px rgba(255,255,255,0)}}"}</style>
+      <style>{"*{box-sizing:border-box}html,body,#root{margin:0!important;padding:0!important;width:100%!important;max-width:100%!important;min-height:100vh;background:var(--vb)!important;text-align:left}body{overflow-x:hidden}.vm-card{cursor:pointer}.vm-ph{transition:transform .5s cubic-bezier(.2,.8,.2,1)}.vm-card:hover .vm-ph{transform:scale(1.04)}:root{--bk-h:75px}@media(max-width:640px){:root{--bk-h:56px}}.vm-ph-z{transition:transform .25s cubic-bezier(.25,.46,.45,.94)}@media (hover:hover){.vm-card:hover img.vm-ph-z{transform:scale(2)}}.vm-pill{transition:all .2s ease}.vm-sel{transition:opacity .18s ease}.vm-card:hover .vm-sel{opacity:1}.vm-hscroll{overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}.vm-hscroll::-webkit-scrollbar{display:none}.vm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:16px}.vm-kart-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:24px}.vm-kod{font-size:12px;color:var(--vt3);font-weight:600;letter-spacing:.02em}.vm-gram{font-size:15px;color:var(--vt1);font-weight:600}@media (max-width:640px){.vm-grid{grid-template-columns:repeat(4,1fr);gap:7px}.vm-kart-grid{grid-template-columns:repeat(3,1fr);gap:9px}.vm-pad{padding-left:14px!important;padding-right:14px!important}.vm-kod{font-size:11px}.vm-gram{font-size:13px}.vm-meta{flex-direction:column;align-items:flex-start!important;gap:1px}.vm-baslik{font-size:20px!important}.vm-aciklama{font-size:12px!important}.vm-filtre{gap:7px!important;padding-top:8px!important;padding-bottom:10px!important}.vm-yeni-badge{font-size:8px!important;padding:2px 7px!important;top:5px!important;left:5px!important}.vm-sel-btn{width:19px!important;height:19px!important;font-size:9px!important;top:5px!important;right:5px!important}}@keyframes vmpulse{0%,100%{box-shadow:0 3px 12px rgba(0,0,0,0.4),0 0 0 0 rgba(var(--voverlay-rgb),0.25)}50%{box-shadow:0 3px 12px rgba(0,0,0,0.4),0 0 0 6px rgba(255,255,255,0)}}"}</style>
 
       {/* ÖNİZLEME BANDI — sahibi kendi bakıyor, kayıt tutulmuyor */}
       {onizleme && (
@@ -12261,7 +12268,7 @@ function VitrinModu({ kod, onizleme }) {
           })()}
 
           {/* KOLEKSİYON KARTLARI */}
-          <div className="vm-kart-grid vm-pad" style={{ padding:"14px 28px 8px", alignItems:"start", ...(kolSayi ? { gridTemplateColumns:"repeat("+kolSayi+", minmax(0,1fr))", gap: yogun ? 8 : 12 } : {}), ...(satirH ? { gridAutoRows:satirH+"px" } : {}) }}>
+          <div className="vm-kart-grid vm-pad" style={{ padding:"14px 28px 8px", alignItems:"start", ...(kolSayi ? { gridTemplateColumns:"repeat("+kolSayi+", minmax(0,1fr))", gap: yogun ? 12 : 24 } : {}), ...(satirH ? { gridAutoRows:satirH+"px" } : {}) }}>
             {kollarSirali.map(k => {
               const kolModelleri = modeller.filter(m => m.ki === k.id);
               const kapaklar = kapakAl(k.id);
@@ -12274,10 +12281,10 @@ function VitrinModu({ kod, onizleme }) {
                 {yeniSay > 0 && (
                   <div style={{ position:"absolute", top: yogun?5:7, left: yogun?5:7, zIndex:3, background:"var(--vurgu)", color:"#1d1d1f", fontSize: yogun?8:9.5, fontWeight:700, padding: yogun?"1px 6px":"2px 8px", borderRadius:980, boxShadow:"0 1px 5px rgba(0,0,0,0.3)", lineHeight:1.3 }}>{yeniSay} yeni</div>
                 )}
-                <div style={{ ...(satirH ? { flex:"1 1 0", minHeight:0 } : { aspectRatio: mobilKol ? (kolEf === 1 ? "4/3" : "1/1") : "5/4" }), background:"#f7f7f8", display:"grid", gridTemplateColumns:"1fr 1fr", gridTemplateRows:"1fr 1fr", gap:1 }}>
+                <div style={{ ...(satirH ? { flex:"1 1 0", minHeight:0 } : { aspectRatio: mobilKol ? (kolEf === 1 ? "4/3" : "1/1") : "5/4" }), background:"#f4f4f6", display:"grid", gridTemplateColumns:"1fr 1fr", gridTemplateRows:"1fr 1fr", gap: yogun ? 2 : 4, padding: yogun ? 2 : 4 }}>
                   {kapaklar.length > 0 ? [0,1,2,3].map(i => (
-                    <div key={i} style={{ overflow:"hidden", background:"#f0f0f0" }}>
-                      {kapaklar[i] ? <img src={kapaklar[i]} alt="" style={{ width:"100%", height:"100%", objectFit:"cover", display:"block" }}/> : <div style={{ width:"100%", height:"100%", background:"#eee" }}/>}
+                    <div key={i} style={{ overflow:"hidden", background:"#f0f0f0", borderRadius: yogun ? 4 : 6, display:"flex", alignItems:"center", justifyContent:"center", minHeight:0 }}>
+                      {kapaklar[i] ? <img src={kapaklar[i]} alt="" style={{ width:"95%", height:"95%", objectFit:"cover", display:"block" }}/> : <div style={{ width:"100%", height:"100%", background:"#eee" }}/>}
                     </div>
                   )) : <div style={{ gridColumn:"1/-1", gridRow:"1/-1", display:"flex", alignItems:"center", justifyContent:"center", color:"#d2d2d7", fontSize:32 }}>◇</div>}
                 </div>
@@ -14026,6 +14033,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
   const [renkAktif, setRenkAktif] = useState({}); // renk grubu kartında seçili model: { "grup|ki": modelId }
   const [olcuBirlestir, setOlcuBirlestir] = useState(null); // { idler:[...], et:{ id:"6" }, hata } — ölçü versiyonu bağlama
   const [setPdf, setSetPdf] = useState(null); // { sec:{ setAnahtar:true }, ayar } — set koleksiyonu PDF
+  const [musLink, setMusLink] = useState(null); // { tip:"model"|"set", kod, setId, uyeler:[model], ad, ara } — müşteriye doğrudan model/set linki
   const setPdfVeri = useRef(null); // set bölümü çizilirken hesaplanan set listesi (PDF penceresi kullanır)
   const [tasRenkleri, setTasRenkleri] = useState(TAS_RENK_VARSAYILAN);
   const [fAltinRenk, setFAltinRenk] = useState(""); const [fTasRenk, setFTasRenk] = useState(""); const [fRenkGrup, setFRenkGrup] = useState("");
@@ -16824,6 +16832,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                                   <div onClick={e=>e.stopPropagation()} style={{ position:"fixed", right:kartMenuPos.sag, ...(kartMenuPos.ust != null ? { top:kartMenuPos.ust } : { bottom:kartMenuPos.alt }), maxHeight:Math.max(160, kartMenuPos.maxH), overflowY:"auto", zIndex:901, minWidth:200, background:T.bg2, border:"1px solid "+T.border, borderRadius:10, padding:4, boxShadow:"0 8px 24px rgba(0,0,0,0.35)" }}>
                                     {it(secili ? "✓ Seçimi kaldır" : "Seç", ()=>setSeciliModeller(prev=>{ const s2=new Set(prev); s2.has(m.id)?s2.delete(m.id):s2.add(m.id); return s2; }))}
                                     {it("Kopyala", ()=>setKopyalaModal({ model:m, hedefKolId:"" }))}
+                                    {it("🔗 Müşteriye link…", ()=>setMusLink({ tip:"model", kod:m.kod, uyeler:[m], ad:m.kod, ara:"" }))}
                                     {it("Renk versiyonu ekle…", ()=>renkVersiyonAc(m))}
                                     {(OLCU_KATEGORI.includes(m.kategori) || m.olcuGrup) && it(m.olcuGrup ? "Ölçü versiyonları…" : "Ölçü versiyonu bağla…", ()=>olcuBirlestirAc(m.olcuGrup ? modeller.filter(x => x.olcuGrup===m.olcuGrup && x.ki===m.ki).sort(olcuSirala).map(x=>x.id) : [m.id]))}
                                     {m.olcuGrup && it("Ölçü grubundan ayır", ()=>{ const kalan = modeller.filter(x => x.olcuGrup===m.olcuGrup && x.ki===m.ki && x.id!==m.id); const y = { ...m }; delete y.olcuGrup; delete y.olcuEt; const ek = kalan.length===1 ? [(() => { const z = { ...kalan[0] }; delete z.olcuGrup; delete z.olcuEt; return z; })()] : []; svMUpsert([y, ...ek]); islemKaydet(AKTIF_SIRKET_ONEK, "düzenle", "model", "Ölçü grubundan ayrıldı: " + m.kod); toastGoster("ok", m.kod + " ölçü grubundan ayrıldı"); })}
@@ -16980,6 +16989,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                           </span>
                         ) : <span style={{ fontSize:11, color:T.sub, whiteSpace:"nowrap" }}>{st.uyeler.length} parça{fazla.length ? " · +" + fazla.map(x=>x.kod).join(", ") : ""}</span>}
                         <b style={{ marginLeft:"auto", fontSize:12.5, color:T.text, whiteSpace:"nowrap" }}>{fN(topGr, 2)} gr</b>
+                        {!st.varyant && <button onClick={() => setMusLink({ tip:"set", setId: st.id, uyeler: st.uyeler, ad, ara:"" })} title="Müşteriye bu setin linki" style={{ background:"transparent", border:"1px solid "+T.border, borderRadius:"50%", width:26, height:26, color:T.sub, cursor:"pointer", fontSize:12, lineHeight:"22px", flexShrink:0 }}>🔗</button>}
                         <button onClick={() => { if (st.varyant) { openEM(vSec || st.varyant[0]); return; } const ilk = st.uyeler[0]; setSetModal({ modelId: ilk.id, uyeIdler: st.uyeler.map(x => x.id), ara:"" }); }} title="Set bağlantısı / adı" style={{ background:"transparent", border:"1px solid "+T.border, borderRadius:"50%", width:26, height:26, color:T.sub, cursor:"pointer", fontSize:12, lineHeight:"22px", flexShrink:0 }}>⋯</button>
                       </div>
                     </div>
@@ -22884,6 +22894,36 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
               <div style={{ display:"flex", gap:8 }}>
                 <button onClick={() => setRenkBirlestir(null)} style={{ ...GH, flex:1 }}>Vazgeç</button>
                 <button onClick={kaydet} style={{ ...BG, flex:2 }}>Birleştir</button>
+              </div>
+            </div>
+          );
+        })()}
+      </Modal>
+
+      <Modal open={!!musLink} onClose={()=>setMusLink(null)} title={musLink ? (musLink.tip === "set" ? "Set linki — " : "Model linki — ") + musLink.ad : ""} T={T}>
+        {musLink && (() => {
+          // Müşteri bu modeli görebilir mi: aynı kodlu kopyalardan biri, müşteriye açık bir koleksiyonda ve gizli değil
+          const gorur = (mkod, x) => modeller.some(y => String(y.kod || "").toUpperCase() === String(x.kod || "").toUpperCase() && !(Array.isArray(y.gizliMus) && y.gizliMus.includes(mkod)) && (k => !!k && Array.isArray(k.vitrinMus) && k.vitrinMus.includes(mkod))(kollar.find(k => k.id === y.ki))); // sunucu (vitrin_getir) gibi: koleksiyonun kendi müşteri listesi
+          const ara = String(musLink.ara || "").toLowerCase();
+          const liste = Object.entries(musteriler).filter(([ad, kd]) => !ara || (ad + " " + kd).toLowerCase().includes(ara)).sort((a, b) => a[0].localeCompare(b[0], "tr"));
+          const url = (mkod) => window.location.origin + "?vitrin=" + encodeURIComponent(mkod) + (musLink.tip === "set" ? "&set=" + encodeURIComponent(musLink.setId) : "&model=" + encodeURIComponent(musLink.kod));
+          return (
+            <div>
+              <div style={{ fontSize:12.5, color:T.sub, marginBottom:10 }}>Müşteriyi seçin, link kopyalanır. Müşteri açınca vitrin doğrudan {musLink.tip === "set" ? "bu setle" : "bu modelle"} açılır; normal vitrin linkiyle aynı cihaz kuralları geçerlidir.</div>
+              <input autoFocus value={musLink.ara} onChange={e => setMusLink(p => ({ ...p, ara: e.target.value }))} placeholder="Müşteri ara" style={{ width:"100%", boxSizing:"border-box", padding:"8px 10px", borderRadius:8, border:"1px solid "+T.border, background:"transparent", color:T.text, fontSize:13, marginBottom:8 }}/>
+              <div style={{ display:"flex", flexDirection:"column", gap:4, maxHeight:380, overflowY:"auto" }}>
+                {liste.length === 0 && <div style={{ fontSize:12, color:T.dim }}>Müşteri bulunamadı.</div>}
+                {liste.map(([ad, mkod]) => { const kapali = musLink.tip === "set" // sunucu: setin bir parçası açıksa diğer parçaları da gelir (gizlenenler hariç)
+                  ? (musLink.uyeler.some(x => gorur(mkod, x)) ? musLink.uyeler.filter(x => Array.isArray(x.gizliMus) && x.gizliMus.includes(mkod)) : musLink.uyeler)
+                  : musLink.uyeler.filter(x => !gorur(mkod, x)); return (
+                  <div key={mkod} style={{ display:"flex", alignItems:"center", gap:8, padding:"6px 8px", border:"1px solid "+T.border, borderRadius:8 }}>
+                    <div style={{ minWidth:0, flex:1 }}>
+                      <div style={{ fontSize:13, fontWeight:700 }}>{ad} <span style={{ fontSize:11, color:T.sub, fontWeight:500 }}>{mkod}</span></div>
+                      {kapali.length > 0 && <div style={{ fontSize:11, color:"#e8833a" }}>{kapali.length === musLink.uyeler.length ? "Bu müşterinin vitrininde kapalı — link açılınca görünmez" : "Vitrinde kapalı: " + kapali.map(x => x.kod).join(", ")}</div>}
+                    </div>
+                    <button onClick={() => { const u = url(mkod); try { navigator.clipboard.writeText(u); toastGoster("ok", "🔗 " + ad + " için link kopyalandı"); } catch (e) { window.prompt("Linki kopyalayın:", u); } }} style={{ ...(kapali.length ? GH : BG), padding:"6px 12px", fontSize:12, flexShrink:0 }}>Linki kopyala</button>
+                  </div>
+                ); })}
               </div>
             </div>
           );
