@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "4 Ara 18:25"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "5 Ara 10:40"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -14405,7 +14405,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     if (!document.getElementById("atolye-hover-zoom")) {
       const s = document.createElement("style");
       s.id = "atolye-hover-zoom";
-      s.textContent = `.model-foto-wrap { overflow:hidden; position:relative; } .model-foto-wrap img { transition: transform .25s cubic-bezier(.25,.46,.45,.94), transform-origin 0s !important; transform-origin: center center; } .model-foto-wrap:hover img { transform: scale(1.90) !important; -webkit-mask-image:none !important; mask-image:none !important; image-rendering:auto; backface-visibility:hidden; }`;
+      s.textContent = `.model-foto-wrap { overflow:hidden; position:relative; } .model-foto-wrap img { transition: transform .25s cubic-bezier(.25,.46,.45,.94), transform-origin 0s !important; transform-origin: center center; } @media (hover:hover) and (pointer:fine) { .model-foto-wrap:hover img { transform: scale(1.90) !important; -webkit-mask-image:none !important; mask-image:none !important; image-rendering:auto; backface-visibility:hidden; } }`;
       document.head.appendChild(s);
     }
     const hoverHandler = function(e) {
