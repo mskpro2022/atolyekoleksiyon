@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "5 Ara 10:40"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "6 Ara 19:15"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -666,7 +666,7 @@ function olcuKodCoz(kod) { // FB13M6 → { kok:"FB13", deger:6, ek:"" } · NCK11
 function olcuSayi(x) { const s = parseFloat(String((x && x.olcuEt) || "").replace(",", ".")); if (isFinite(s)) return s; if (x && Number(x.mm) > 0) return Number(x.mm); const k = olcuKodCoz(x && x.kod); return k ? k.deger : 1e9; }
 function olcuEtiket(x) { if (x && x.olcuEt) return String(x.olcuEt); const n = olcuSayi(x); return n < 1e9 ? String(n).replace(".", ",") : String((x && x.kod) || "?"); }
 const olcuSirala = (a, b) => olcuSayi(a) - olcuSayi(b) || String(a.kod || "").localeCompare(String(b.kod || ""), "tr", { numeric: true });
-const OLCU_KATEGORI = ["bileklik", "bilezik", "kolye", "pendant"]; // yüzükte ölçü versiyonu yok
+const OLCU_KATEGORI = ["bileklik", "bilezik", "kolye", "pendant", "yuzuk"]; // 6 Ara: yüzükte de GENİŞLİK versiyonu (2,5/3/3,5 mm) — parmak boyu değil
 // ── SETİ VAR: model, "set koleksiyonu" işaretli bir koleksiyonda aynı kodla da duruyorsa o setin parçası sayılır ──
 // Set üyeleri (doğrudan bağlantı): aynı setId'li modeller, aynı kodun kopyaları tek sayılır
 function setUyeleri(setId, modeller) {
@@ -11266,7 +11266,12 @@ function vitrinCihazEtiketiAl() {
 // Müşteriye verilen link (?vitrin=KOD) ile açılır. Salt okunur, mahrem veri YOK.
 // Sadece foto + ad + kod + gram + ayar gösterir. Seçtiklerinden PDF yapabilir.
 function VitrinModu({ kod, onizleme }) {
-  const [durum, setDurum] = useState("yukleniyor"); // yukleniyor, gecersiz, hazir
+  const [durum, setDurum] = useState("yukleniyor"); // yukleniyor, gecersiz, hazir, kilitli, otp
+  const [otpBilgi, setOtpBilgi] = useState(null); // { ad, kod, onek, telMaske, telYok } — yeni cihazda WhatsApp kodu
+  const [otpGitti, setOtpGitti] = useState(false);
+  const [otpKod, setOtpKod] = useState("");
+  const [otpMesgul, setOtpMesgul] = useState(false);
+  const [otpHata, setOtpHata] = useState("");
   const [vitrinAd, setVitrinAd] = useState("");
   const [kollar, setKollar] = useState([]);
   const [modeller, setModeller] = useState([]);
@@ -11422,6 +11427,20 @@ function VitrinModu({ kod, onizleme }) {
     gece_moduna_gec: { tr:"Gece moduna geç", en:"Switch to dark mode", es:"Cambiar a modo oscuro" },
     gunduz_moduna_gec: { tr:"Gündüz moduna geç", en:"Switch to light mode", es:"Cambiar a modo claro" },
     model_bulunamadi: { tr:"Model bulunamadı", en:"Model not found", es:"Modelo no encontrado" },
+    otp_baslik: { tr:"Yeni cihaz girişi", en:"New device sign-in", es:"Inicio de sesión en nuevo dispositivo" },
+    otp_aciklama: { tr:"Güvenliğiniz için bu cihazdan ilk girişte WhatsApp numaranıza bir kod gönderiyoruz.", en:"For your security, we send a code to your WhatsApp number the first time you sign in on this device.", es:"Por su seguridad, enviamos un código a su WhatsApp la primera vez que inicia sesión en este dispositivo." },
+    otp_gonder: { tr:"Giriş kodunu gönder", en:"Send sign-in code", es:"Enviar código" },
+    otp_tekrar: { tr:"Kodu tekrar gönder", en:"Resend code", es:"Reenviar código" },
+    otp_gonderildi: { tr:"Kod WhatsApp'a gönderildi. 6 haneli kodu yazın:", en:"Code sent to WhatsApp. Enter the 6-digit code:", es:"Código enviado a WhatsApp. Introduzca el código de 6 dígitos:" },
+    otp_giris: { tr:"Giriş yap", en:"Sign in", es:"Entrar" },
+    otp_tel_yok: { tr:"Bu hesap için kayıtlı WhatsApp numarası yok. Lütfen bizimle iletişime geçin.", en:"No WhatsApp number is registered for this account. Please contact us.", es:"No hay ningún número de WhatsApp registrado. Contáctenos." },
+    otp_h_yanlis: { tr:"Kod hatalı, tekrar deneyin.", en:"Wrong code, try again.", es:"Código incorrecto." },
+    otp_h_sure: { tr:"Kodun süresi doldu, yeni kod isteyin.", en:"Code expired, request a new one.", es:"El código caducó, solicite uno nuevo." },
+    otp_h_kilit: { tr:"Çok fazla hatalı deneme. 15 dakika sonra tekrar deneyin.", en:"Too many attempts. Try again in 15 minutes.", es:"Demasiados intentos. Inténtelo en 15 minutos." },
+    otp_h_bekle: { tr:"Yeni kod için 1 dakika bekleyin.", en:"Wait 1 minute before requesting a new code.", es:"Espere 1 minuto para un nuevo código." },
+    otp_h_cok: { tr:"Çok fazla kod istendi. Biraz sonra tekrar deneyin.", en:"Too many codes requested. Try again later.", es:"Demasiadas solicitudes. Inténtelo más tarde." },
+    otp_h_limit: { tr:"Bu hesabın cihaz sınırı dolu. Lütfen bizimle iletişime geçin.", en:"This account's device limit is reached. Please contact us.", es:"Se alcanzó el límite de dispositivos. Contáctenos." },
+    otp_h_genel: { tr:"Kod gönderilemedi. Lütfen bizimle iletişime geçin.", en:"Could not send the code. Please contact us.", es:"No se pudo enviar el código. Contáctenos." },
     katalog_yukleniyor: { tr:"Katalog yükleniyor...", en:"Loading catalog...", es:"Cargando catálogo..." },
     henuz_koleksiyon_yok: { tr:"Henüz size açılmış koleksiyon yok", en:"No collections have been shared with you yet", es:"Aún no se le ha compartido ninguna colección" },
     gecersiz_link_baslik: { tr:"Geçersiz veya Süresi Dolmuş Bağlantı", en:"Invalid or Expired Link", es:"Enlace inválido o expirado" },
@@ -11573,6 +11592,7 @@ function VitrinModu({ kod, onizleme }) {
 
       if (!veri) { setDurum("gecersiz"); return; }
       if (veri.kilitli) { setDurum("kilitli"); return; } // bu link başka cihaza tanımlı
+      if (veri.otpGerekli) { setOtpBilgi({ ad: veri.musteriAd, kod: veri.musteriKod || kod, onek, telMaske: veri.telMaske, telYok: !!veri.telYok }); setDurum("otp"); return; } // yeni cihaz → WhatsApp kodu
 
       // Önceki ziyareti localStorage'dan al (yeni model tespiti için) — cihaz bazlı
       try {
@@ -11629,6 +11649,7 @@ function VitrinModu({ kod, onizleme }) {
         const veri = await vitrinGetirCihazli(vitrinMusteri.kod, vitrinMusteri.onek, onizleme);
         if (!veri || !veri.gecerli) return;
         if (veri.kilitli) { setDurum("kilitli"); return; }
+        if (veri.otpGerekli) { setOtpBilgi({ ad: veri.musteriAd, kod: veri.musteriKod || vitrinMusteri.kod, onek: vitrinMusteri.onek, telMaske: veri.telMaske, telYok: !!veri.telYok }); setDurum("otp"); return; } // cihaz kaldırıldıysa
         const aktifKollar = veri.koleksiyonlar || [];
         const aktifKolIdler = new Set(aktifKollar.map(kol => kol.id));
         const guvenli = (veri.modeller || []).map(mod => {
@@ -11705,6 +11726,51 @@ function VitrinModu({ kod, onizleme }) {
       <div style={{ fontSize:20, fontWeight:700, color:GOLD2, marginBottom:10 }}>{ce("kilitli_link_baslik")}</div>
       <div style={{ width:40, height:2, background:GOLD2, opacity:0.5, marginBottom:14 }} />
       <div style={{ fontSize:13, color:"#998a6e", maxWidth:360, lineHeight:1.6 }}>{ce("kilitli_link_mesaj")}</div>
+    </div>;
+  }
+  if (durum === "otp" && otpBilgi) {
+    const hataMetni = { yanlis:"otp_h_yanlis", sure:"otp_h_sure", kilit:"otp_h_kilit", bekle:"otp_h_bekle", cok_fazla:"otp_h_cok", limit:"otp_h_limit", tel_yok:"otp_tel_yok" };
+    const kodGonder = async () => {
+      setOtpMesgul(true); setOtpHata("");
+      try {
+        const { data, error } = await supabase.functions.invoke("vitrin-otp-gonder", { body: { kod: otpBilgi.kod, onek: otpBilgi.onek, cihazId: vitrinCihazIdAl() } });
+        if (error || !data || !data.ok) setOtpHata(ce(hataMetni[data && data.hata] || "otp_h_genel"));
+        else { setOtpGitti(true); setOtpKod(""); }
+      } catch { setOtpHata(ce("otp_h_genel")); }
+      setOtpMesgul(false);
+    };
+    const kodDogrula = async () => {
+      if (otpKod.length !== 6) return;
+      setOtpMesgul(true); setOtpHata("");
+      try {
+        const { data, error } = await supabase.rpc("vitrin_otp_dogrula", { p_kod: otpBilgi.kod, p_onek: otpBilgi.onek, p_cihaz_id: vitrinCihazIdAl(), p_cihaz_bilgi: vitrinCihazEtiketiAl(), p_otp: otpKod });
+        if (!error && data && data.ok) { window.location.reload(); return; }
+        setOtpHata(ce(hataMetni[data && data.hata] || "otp_h_genel"));
+      } catch { setOtpHata(ce("otp_h_genel")); }
+      setOtpMesgul(false);
+    };
+    const btn = { width:"100%", padding:"13px 0", borderRadius:10, border:"none", background:GOLD2, color:"#0d0b07", fontSize:14, fontWeight:700, cursor:"pointer", opacity: otpMesgul ? 0.6 : 1 };
+    return <div style={{ minHeight:"100vh", background:"#0d0b07", display:"flex", alignItems:"center", justifyContent:"center", color:"#e8dcc8", fontFamily:"sans-serif", padding:20 }}>
+      <div style={{ width:"100%", maxWidth:340, textAlign:"center" }}>
+        <div style={{ fontSize:11, letterSpacing:".14em", textTransform:"uppercase", color:"#998a6e", marginBottom:18 }}>{ce("otp_baslik")}</div>
+        <div style={{ fontSize:22, fontWeight:700, color:GOLD2, marginBottom:6 }}>{otpBilgi.ad || otpBilgi.kod}</div>
+        {otpBilgi.telMaske && <div style={{ fontSize:15, color:"#e8dcc8", letterSpacing:".04em", marginBottom:18 }}>{otpBilgi.telMaske}</div>}
+        <div style={{ width:40, height:2, background:GOLD2, opacity:0.5, margin:"0 auto 16px" }} />
+        {otpBilgi.telYok ? <div style={{ fontSize:13, color:"#998a6e", lineHeight:1.6 }}>{ce("otp_tel_yok")}</div> : <>
+          {!otpGitti ? <>
+            <div style={{ fontSize:12.5, color:"#998a6e", lineHeight:1.6, marginBottom:20 }}>{ce("otp_aciklama")}</div>
+            <button onClick={kodGonder} disabled={otpMesgul} style={btn}>{otpMesgul ? "…" : ce("otp_gonder")}</button>
+          </> : <>
+            <div style={{ fontSize:12.5, color:"#998a6e", lineHeight:1.6, marginBottom:12 }}>{ce("otp_gonderildi")}</div>
+            <input value={otpKod} onChange={e=>setOtpKod(e.target.value.replace(/\D/g,"").slice(0,6))} onKeyDown={e=>{ if (e.key==="Enter") kodDogrula(); }}
+              inputMode="numeric" autoComplete="one-time-code" autoFocus placeholder="••••••"
+              style={{ width:"100%", boxSizing:"border-box", padding:"12px 0", textAlign:"center", fontSize:26, letterSpacing:".4em", background:"#1a1712", border:"1px solid #3a342a", borderRadius:10, color:"#e8dcc8", marginBottom:12, outline:"none" }} />
+            <button onClick={kodDogrula} disabled={otpMesgul || otpKod.length !== 6} style={{ ...btn, opacity: (otpMesgul || otpKod.length !== 6) ? 0.5 : 1 }}>{otpMesgul ? "…" : ce("otp_giris")}</button>
+            <button onClick={kodGonder} disabled={otpMesgul} style={{ marginTop:14, background:"none", border:"none", color:"#998a6e", fontSize:12, textDecoration:"underline", cursor:"pointer" }}>{ce("otp_tekrar")}</button>
+          </>}
+          {otpHata && <div style={{ marginTop:14, fontSize:12.5, color:"#e8857a" }}>{otpHata}</div>}
+        </>}
+      </div>
     </div>;
   }
   if (durum === "gecersiz") {
@@ -15226,6 +15292,32 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     vitrinCevrimiciMusteriler(AKTIF_SIRKET_ONEK).then(setVitrinCevrimici);
     cihazKilitYukle();
   }, []);
+  // ═══ WHATSAPP KOD GİRİŞİ — şirket bazlı aç/kapa + müşteri telefonlarını vitrin_telefon tablosuna aynala ═══
+  const [otpAktif, setOtpAktif] = useState(null); // null = yükleniyor
+  useEffect(() => { supabase.from("vitrin_otp_ayar").select("aktif").eq("onek", AKTIF_SIRKET_ONEK).maybeSingle().then(({ data }) => setOtpAktif(!!(data && data.aktif))).catch(()=>{}); }, []);
+  const otpAktifDegis = async (yeni) => {
+    if (yeni && !window.confirm("WhatsApp kod girişi açılsın mı?\n\nŞu an kayıtlı cihazlar etkilenmez. Yeni bir cihaz vitrine girerken müşterinin WhatsApp numarasına kod gider.\nTelefonu kayıtlı olmayan müşteriler yeni cihazdan giremez.")) return;
+    const { error } = await supabase.from("vitrin_otp_ayar").upsert({ onek: AKTIF_SIRKET_ONEK, aktif: yeni });
+    if (error) { toastGoster("hata","Kaydedilemedi"); return; }
+    setOtpAktif(yeni); toastGoster("ok", yeni ? "WhatsApp kod girişi açıldı" : "WhatsApp kod girişi kapatıldı");
+  };
+  const telSonRef = useRef("");
+  useEffect(() => {
+    const kodlar = Object.entries(musteriler || {}); if (!kodlar.length) return;
+    const tamTel = (t) => { let x = String(t||"").replace(/\D/g,""); if (!x) return ""; if (x.startsWith("00")) x = x.slice(2); else if (x.startsWith("0")) x = "90" + x.slice(1); else if (x.length === 10) x = "90" + x; return x.length >= 11 ? x : ""; };
+    const satirlar = []; const telsiz = [];
+    kodlar.forEach(([ad, kod]) => { if (!kod) return; const t = tamTel(musteriTel[ad]); if (t) satirlar.push({ onek: AKTIF_SIRKET_ONEK, musteri_kod: kod, telefon: t, guncelleme: new Date().toISOString() }); else telsiz.push(kod); });
+    const imza = JSON.stringify([satirlar.map(r => r.musteri_kod + ":" + r.telefon), telsiz]);
+    if (imza === telSonRef.current) return;
+    const zm = setTimeout(async () => {
+      try {
+        if (satirlar.length) await supabase.from("vitrin_telefon").upsert(satirlar);
+        if (telsiz.length) await supabase.from("vitrin_telefon").delete().eq("onek", AKTIF_SIRKET_ONEK).in("musteri_kod", telsiz);
+        telSonRef.current = imza;
+      } catch (e) { console.error("vitrin_telefon:", e.message); }
+    }, 1500);
+    return () => clearTimeout(zm);
+  }, [musteriler, musteriTel]);
   const cihazKilitYukle = async () => {
     try {
       const [c, e] = await Promise.all([
@@ -16884,7 +16976,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                                   {og.uyeler.map(x => { const on = x.id === m.id; return <button key={x.id} onClick={e => { e.stopPropagation(); setRenkAktif(p => ({ ...p, [og.anahtar]: x.id })); }} title={x.kod + (x.gram ? " · " + x.gram + " gr" : "")} style={{ fontSize:10, fontWeight:700, lineHeight:"15px", padding:"0 5px", borderRadius:8, cursor:"pointer", border:"1px solid "+(on?T.text:(psTemaAcik(T)?"#cfcfd4":T.border)), background:on?T.text:"transparent", color:on?(T.bg2||"#fff"):T.sub }}>{olcuEtiket(x)}</button>; })}
                                 </span>
                               )}
-                              {rg && rg.uyeler.length > 1 && (() => {
+                              {rg && rg.uyeler.length > 1 && !(og && og.uyeler.length > 1) && (() => {
                                 const altinOf = x => x.altinRenk || renkKodCoz(x.kod, tasKlar).altin;
                                 const altinlar = ALTIN_RENKLER.filter(r => rg.uyeler.some(x => altinOf(x) === r.k));
                                 const taslar = [...new Set(rg.uyeler.map(x => x.tasRenk || ""))];
@@ -16949,6 +17041,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                             {tasYuzde>0 && <span style={{ marginLeft:"auto", flexShrink:0, color:T.text, fontWeight:600 }} title="Taş gramı ÷ ürün gramı">%{fN(tasYuzde,1)} taş</span>}
                           </div>
                           {og && og.uyeler.length > 1 && <div title={og.uyeler.map(x => olcuEtiket(x) + " mm: " + (x.gram || "—") + " gr").join(" · ")} style={{ display:"flex", alignItems:"center", gap:4, fontSize:11, lineHeight:"16px", color:T.sub, minWidth:0, ...sabit }}>
+                            {rg && rg.uyeler.length > 1 && (() => { const altinOf = x => x.altinRenk || renkKodCoz(x.kod, tasKlar).altin; const altinlar = ALTIN_RENKLER.filter(r => rg.uyeler.some(x => altinOf(x) === r.k)); return <span title="Renk" style={{ display:"flex", alignItems:"center", gap:4, flexShrink:0, marginRight:4 }}>{altinlar.map(r => { const on = altinOf(m) === r.k; const hedef = rg.uyeler.find(x => altinOf(x) === r.k && (x.tasRenk||"") === (m.tasRenk||"")) || rg.uyeler.find(x => altinOf(x) === r.k); return <span key={r.k} title={r.ad + " altın"} onClick={e => { e.stopPropagation(); if (hedef) setRenkAktif(p => ({ ...p, [rg.anahtar]: hedef.id })); }} style={{ width:12, height:12, borderRadius:"50%", background:r.c, border:"2px solid "+(psTemaAcik(T)?"#fff":"#1a1a1c"), boxShadow:"0 0 0 1px "+(on?T.text:"rgba(0,0,0,0.25)"), cursor:"pointer", flexShrink:0, transform:on?"scale(1.12)":"none" }}/>; })}</span>; })()}
                             {og.uyeler.map((x, xi) => <span key={x.id} style={{ flexShrink:0 }}>{xi > 0 && <span style={{ color:T.dim }}>·&nbsp;</span>}<span style={{ color: x.id === m.id ? T.text : T.sub, fontWeight: x.id === m.id ? 700 : 500 }}>{olcuEtiket(x)}{/^[\d.,]+$/.test(olcuEtiket(x)) ? " mm" : ""} {x.gram ? x.gram + " gr" : "—"}</span></span>)}
                           </div>}
                         </div>
@@ -16967,6 +17060,17 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                   const oa = "og|" + m.olcuGrup + "|" + m.ki;
                   if (gGor.has(oa)) return;
                   const ou = modeller.filter(x => x.olcuGrup === m.olcuGrup && x.ki === m.ki).sort(olcuSirala);
+                  if (ou.length >= 2 && ou.some(x => x.renkGrup)) {
+                    // 6 Ara: ÖLÇÜ + RENK birlikte — kartta iki sıra seçim (ölçü çipleri + renk noktaları), seçili kombinasyon gösterilir
+                    gGor.add(oa); ou.forEach(x => { if (x.renkGrup) gGor.add(x.renkGrup + "|" + x.ki); });
+                    const altinOf = x => x.altinRenk || renkKodCoz(x.kod, tasKlar).altin;
+                    const etler = [...new Set(ou.map(x => olcuEtiket(x)))];
+                    const ortaEt = etler[Math.floor((etler.length - 1) / 2)];
+                    const aktif = ou.find(x => x.id === renkAktif[oa]) || (arama.trim() ? m : (ou.find(x => olcuEtiket(x) === ortaEt && altinOf(x) === "Y") || ou.find(x => olcuEtiket(x) === ortaEt) || m));
+                    const ogU = etler.map(e => ou.find(x => olcuEtiket(x) === e && altinOf(x) === altinOf(aktif) && (x.tasRenk || "") === (aktif.tasRenk || "")) || ou.find(x => olcuEtiket(x) === e && altinOf(x) === altinOf(aktif)) || ou.find(x => olcuEtiket(x) === e));
+                    const rgU = aktif.renkGrup ? ou.filter(x => x.renkGrup === aktif.renkGrup) : [aktif];
+                    kartListe.push({ m: aktif, og: { uyeler: ogU, anahtar: oa }, rg: rgU.length > 1 ? { uyeler: rgU, anahtar: oa } : undefined }); return;
+                  }
                   if (ou.length >= 2) { gGor.add(oa); const aktif = ou.find(x => x.id === renkAktif[oa]) || (arama.trim() ? m : ou[Math.floor((ou.length - 1) / 2)]); kartListe.push({ m: aktif, og: { uyeler: ou, anahtar: oa } }); return; }
                 }
                 if (!m.renkGrup) { kartListe.push({ m }); return; }
@@ -19051,13 +19155,14 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                       <div style={{ borderTop:"1px solid "+T.border, margin:"0 0 12px", paddingTop:14 }}>
                         <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:8 }}>
                           <div style={{ fontSize:12, color:T.sub }}>Linke tanımlı cihazlar ({(vitrinCihazlar[secKod]||[]).length} / 7)</div>
+                          {otpAktif !== null && <button onClick={()=>otpAktifDegis(!otpAktif)} title="Tüm müşteriler için geçerli (bu şirket)" style={{ ...dBtn, padding:"4px 10px", fontSize:11, marginLeft:"auto", marginRight:6, color: otpAktif ? "#34a853" : T.sub }}>WhatsApp kod girişi: {otpAktif ? "AÇIK" : "kapalı"}</button>}
                           {((vitrinCihazlar[secKod]||[]).length>0 || (vitrinEngeller[secKod]||[]).length>0) && <button onClick={()=>cihazlariSifirla(secKod, secAd)} style={{ ...dBtn, padding:"4px 10px", fontSize:11 }}>Tümünü sıfırla</button>}
                         </div>
                         {(vitrinCihazlar[secKod]||[]).length===0 && <div style={{ fontSize:12, color:T.sub, lineHeight:1.5 }}>Henüz cihaz tanımlı değil. Linki ilk açan 7 cihaz tanımlanır; altıncı cihaz giremez.</div>}
                         {(vitrinCihazlar[secKod]||[]).map(c => (
                           <div key={c.id} style={{ display:"flex", justifyContent:"space-between", alignItems:"center", gap:8, padding:"8px 0", borderTop:"1px solid "+T.border }}>
                             <div style={{ minWidth:0 }}>
-                              <div style={{ fontSize:13, color:T.text, fontWeight:600 }}>{c.cihaz_bilgi || "Bilinmeyen cihaz"}</div>
+                              <div style={{ fontSize:13, color:T.text, fontWeight:600 }}>{c.cihaz_bilgi || "Bilinmeyen cihaz"}{c.onay === "whatsapp" ? <span style={{ marginLeft:6, fontSize:10, fontWeight:700, color:"#34a853" }}>✓ WhatsApp onaylı</span> : <span style={{ marginLeft:6, fontSize:10, fontWeight:600, color:T.sub }}>eski cihaz</span>}</div>
                               <div style={{ fontSize:11, color:T.sub }}>ilk: {new Date(c.ilk_zaman).toLocaleDateString("tr-TR")} · son: {new Date(c.son_zaman).toLocaleString("tr-TR",{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"})}</div>
                             </div>
                             <button onClick={()=>cihazSil(secKod, c.id)} style={{ ...dBtn, padding:"4px 10px", fontSize:11, color:T.danger||"#e85a4f", borderColor:"transparent" }}>Kaldır</button>
@@ -23065,7 +23170,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
           const ara = String(olcuBirlestir.ara || "").trim().toUpperCase();
           // Seçim listesi: arama boşsa bu koleksiyondaki bileklik/kolye/pendant'lar (aynı kodun kopyası tek), yazılınca tüm koleksiyonlarda arar
           const kodGor = new Set(uyeler.map(x => String(x.kod || "").toUpperCase() + "|" + x.ki));
-          const araSonuc = modeller.filter(x => !olcuBirlestir.idler.includes(x.id) && x.kategori !== "yuzuk" && (ara ? String(x.kod || "").toUpperCase().includes(ara) : (x.ki === ki && OLCU_KATEGORI.includes(x.kategori))))
+          const araSonuc = modeller.filter(x => !olcuBirlestir.idler.includes(x.id) && (ara ? String(x.kod || "").toUpperCase().includes(ara) : (x.ki === ki && OLCU_KATEGORI.includes(x.kategori))))
             .sort((a, b) => (a.ki === ki ? 0 : 1) - (b.ki === ki ? 0 : 1) || String(a.kod || "").localeCompare(String(b.kod || ""), "tr", { numeric: true }))
             .filter(x => { const k = String(x.kod || "").toUpperCase() + "|" + x.ki; if (kodGor.has(k)) return false; kodGor.add(k); return true; }).slice(0, 80);
           const ekle = (x) => setOlcuBirlestir(p => p.idler.includes(x.id) ? p : ({ ...p, hata:"", ara:"", idler: [...p.idler, x.id], et: { ...p.et, [x.id]: x.olcuEt || (olcuSayi(x) < 1e9 ? String(olcuSayi(x)).replace(".", ",") : "") } }));
