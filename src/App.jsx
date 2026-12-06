@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "6 Ara 19:15"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "6 Ara 21:55"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -18,7 +18,7 @@ async function atolyeAuthGiris() {
 }
 // ═══ KULLANICI SİSTEMİ — her kişi kendi hesabıyla girer, görebileceği yerleri admin belirler ═══
 const kullaniciEposta = (u) => String(u||"").trim().toLowerCase().replace(/[^a-z0-9._-]/g,"") + "@atolyekoleksiyon.internal";
-const SAYFA_LISTESI = [["koleksiyonlar","Koleksiyonlar"],["modeller","Modeller"],["konfirmasyon","Konfirmasyon"],["siparisler","Siparişler"],["musteriler","Müşteriler"],["kasa","Kasa & Muhasebe"],["personel","Personel"],["analiz","Keşfet"],["ayarlar","Ayarlar"]];
+const SAYFA_LISTESI = [["koleksiyonlar","Koleksiyonlar"],["modeller","Modeller"],["konfirmasyon","Konfirmasyon"],["siparisler","Siparişler"],["musteriler","Müşteriler"],["kasa","Kasa & Muhasebe"],["personel","Personel"],["analiz","Keşfet"],["tarti","Tartı"],["ayarlar","Ayarlar"]];
 const KESFET_LISTESI = [["genel","Genel"],["uretim","Üretim"],["musteri","Müşteri"],["modeller","Modeller"],["vitrin","Vitrin"],["iade","İade"],["karlilik","Karlılık raporu"]];
 const HASSAS_LISTESI = [["karlilik","Karlılık / kâr rakamları (Keşfet)"],["bsppersonel","Personel — şifre sorulmasın (MSK ve BSP)"],["personelkendi","Personel — kendi giriş şifresiyle açılsın (MSK ve BSP)"],["kasaislem","MSK Kasa işlemleri — satış, iade, tahsilat, ödeme girişi (şifre sorulmaz)"],["ozsermaye","MSK Net durum, öz sermaye ve bilanço"]];
 const SAYFA_ESLE = { iadeler:"analiz", radar:"analiz", vitrin:"koleksiyonlar", muhasebe:"kasa" };
@@ -16258,7 +16258,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
               <span style={{ fontWeight:800, letterSpacing:".04em", color: AKTIF_SIRKET_ONEK==="bsp2_" ? "#34b889" : GOLD }}>{AKTIF_SIRKET_ONEK==="bsp2_" ? "BSP" : "MSK"}</span>
             </h1>
             <div className="am-nav" style={{ display:"flex", gap:3, flexWrap:"wrap" }}>
-              {(AKTIF_KULLANICI && AKTIF_KULLANICI.rol==="usta" ? ["ustatakip"] : ["koleksiyonlar","modeller","konfirmasyon","siparisler","musteriler","kasa","personel","analiz","ayarlar"].filter(izinSayfa).filter(n => !(n==="ayarlar" && ayarKisitli()))).map(n => { // İadeler → Keşfet içine taşındı, Trend Radar gizlendi (sayfa kodu duruyor)
+              {(AKTIF_KULLANICI && AKTIF_KULLANICI.rol==="usta" ? ["ustatakip"] : ["koleksiyonlar","modeller","konfirmasyon","siparisler","musteriler","kasa","personel","analiz","tarti","ayarlar"].filter(izinSayfa).filter(n => !(n==="ayarlar" && ayarKisitli()))).map(n => { // İadeler → Keşfet içine taşındı, Trend Radar gizlendi (sayfa kodu duruyor)
                 let badgeSayi = 0;
                 if (n === "analiz") {
                   siparisler.forEach(s => {
@@ -16269,7 +16269,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                 return (
                 <button key={n} className={"am-nb" + ((sayfa===n||(n==="analiz"&&sayfa==="iadeler")) ? " am-on" : "")} onClick={() => { setSayfa(n); if (n==="koleksiyonlar") { setAktifKol(null); setAcikUstKol(null); } }}
                   style={{ ...GH, color:(sayfa===n||(n==="analiz"&&sayfa==="iadeler"))?T.gold:T.sub, background:(sayfa===n||(n==="analiz"&&sayfa==="iadeler"))?T.btnBg:"transparent", borderColor:(sayfa===n||(n==="analiz"&&sayfa==="iadeler"))?T.btnBorder:T.border, fontSize:9, padding:"5px 9px", position:"relative" }}>
-                  {{"ustatakip":"Sipariş Takip","koleksiyonlar":"Koleksiyonlar","modeller":"Modeller","konfirmasyon":"Konfirmasyon","siparisler":"Siparişler","iadeler":"İadeler","musteriler":"Müşteriler","vitrin":"🛍 Vitrin","kasa":"Kasa & Muhasebe","muhasebe":"Muhasebe","personel":"Personel","analiz":"Keşfet","radar":"📡 Trend Radar","ayarlar":"Ayarlar"}[n]||n.charAt(0).toUpperCase()+n.slice(1)}
+                  {{"ustatakip":"Sipariş Takip","koleksiyonlar":"Koleksiyonlar","modeller":"Modeller","konfirmasyon":"Konfirmasyon","siparisler":"Siparişler","iadeler":"İadeler","musteriler":"Müşteriler","vitrin":"🛍 Vitrin","kasa":"Kasa & Muhasebe","muhasebe":"Muhasebe","personel":"Personel","analiz":"Keşfet","radar":"📡 Trend Radar","tarti":"Tartı","ayarlar":"Ayarlar"}[n]||n.charAt(0).toUpperCase()+n.slice(1)}
                   {n==="konfirmasyon" && konfList.length>0 && <span style={{ position:"absolute", top:-4, right:-4, background:GOLD, color:DARK, width:13, height:13, borderRadius:7, fontSize:7, fontWeight:800, display:"flex", alignItems:"center", justifyContent:"center" }}>{konfList.length}</span>}
                   {n==="analiz" && badgeSayi>0 && <span style={{ position:"absolute", top:-4, right:-4, background:"#a78bfa", color:"#fff", width:13, height:13, borderRadius:7, fontSize:7, fontWeight:800, display:"flex", alignItems:"center", justifyContent:"center" }}>{badgeSayi}</span>}
                 </button>
@@ -16477,11 +16477,11 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
             </div>)}
       {/* MOBİL ALT MENÜ ÇUBUĞU (sadece telefonda görünür) */}
       {(() => {
-        const izinli = (AKTIF_KULLANICI && AKTIF_KULLANICI.rol==="usta" ? ["ustatakip"] : ["koleksiyonlar","modeller","konfirmasyon","siparisler","musteriler","kasa","personel","analiz","ayarlar"].filter(izinSayfa).filter(n => !(n==="ayarlar" && ayarKisitli())));
+        const izinli = (AKTIF_KULLANICI && AKTIF_KULLANICI.rol==="usta" ? ["ustatakip"] : ["koleksiyonlar","modeller","konfirmasyon","siparisler","musteriler","kasa","personel","analiz","tarti","ayarlar"].filter(izinSayfa).filter(n => !(n==="ayarlar" && ayarKisitli())));
         const ana0 = ["koleksiyonlar","modeller","siparisler","analiz"].filter(n => izinli.includes(n));
         const ana = izinli.length <= 5 ? izinli : ana0;
         const diger = izinli.filter(n => !ana.includes(n));
-        const AD = {"ustatakip":"Sipariş Takip","koleksiyonlar":"Koleksiyon","modeller":"Modeller","konfirmasyon":"Konfirmasyon","siparisler":"Siparişler","musteriler":"Müşteriler","kasa":"Kasa & Muhasebe","personel":"Personel","analiz":"Keşfet","ayarlar":"Ayarlar"};
+        const AD = {"ustatakip":"Sipariş Takip","koleksiyonlar":"Koleksiyon","modeller":"Modeller","konfirmasyon":"Konfirmasyon","siparisler":"Siparişler","musteriler":"Müşteriler","kasa":"Kasa & Muhasebe","personel":"Personel","analiz":"Keşfet","tarti":"Tartı","ayarlar":"Ayarlar"};
         const aktifS = (n) => sayfa===n || (n==="analiz" && sayfa==="iadeler");
         const git = (n) => { setSayfa(n); if (n==="koleksiyonlar") { setAktifKol(null); setAcikUstKol(null); } setMobMenuAcik(false); };
         const iadeSay = (() => { let c = 0; siparisler.forEach(x => { Object.values(x.kalemIade||{}).forEach(v => c += (v||0)>0?1:0); Object.values(x.kalemTamir||{}).forEach(v => c += (v||0)>0?1:0); }); return c; })();
@@ -20217,6 +20217,8 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
 
 
         {sayfa==="ustatakip" && <UstaTakip T={T} siparisler={siparisler} profil={AKTIF_KULLANICI} />}
+        {/* 6 Ara: TARTI — STL tartı / boylama / taş aracı (public/tarti.html), MSK+BSP ortak, sayfa izniyle */}
+        {sayfa==="tarti" && <iframe src="/tarti.html" title="Tartı" style={{ width:"100%", height:"calc(100vh - 130px)", minHeight:600, border:"1px solid "+T.border, borderRadius:12, background:"#fff", display:"block" }} />}
 
         {/* ANALİZ */}
         {sayfa==="analiz" && (
@@ -23177,7 +23179,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
           const kaydet = () => {
             if (uyeler.length < 2) { setOlcuBirlestir(p => ({ ...p, hata:"En az 2 model seçin." })); return; }
             if (new Set(uyeler.map(x => x.ki)).size > 1) { const fark = uyeler.filter(x => x.ki !== uyeler[0].ki); setOlcuBirlestir(p => ({ ...p, hata:"Modeller aynı koleksiyonda olmalı: " + fark.map(x => x.kod + " (" + kolAdGoster((kollar.find(k => k.id === x.ki) || {}).ad || "?") + ")").join(", ") + " farklı koleksiyonda. Önce aynı koleksiyona taşıyın ya da kopyalayın." })); return; }
-            if (uyeler.some(x => x.kategori === "yuzuk")) { setOlcuBirlestir(p => ({ ...p, hata:"Yüzükte ölçü versiyonu kullanılmaz." })); return; }
+            // 6 Ara: yüzükte de genişlik versiyonu serbest (eski "Yüzükte ölçü versiyonu kullanılmaz" engeli kaldırıldı)
             const et = uyeler.map(x => String(olcuBirlestir.et[x.id] || "").trim());
             if (et.some(e => !e)) { setOlcuBirlestir(p => ({ ...p, hata:"Her modelin ölçüsünü yazın (ör. 6, 8, 10)." })); return; }
             if (new Set(et.map(e => e.toLowerCase())).size !== et.length) { setOlcuBirlestir(p => ({ ...p, hata:"Aynı ölçü iki modelde yazılı." })); return; }
