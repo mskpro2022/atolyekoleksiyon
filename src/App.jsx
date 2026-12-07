@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "7 Ara 14:20"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "7 Ara 16:55"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -12112,7 +12112,7 @@ function VitrinModu({ kod, onizleme }) {
   const vGrupSecici = (m, kucuk) => { const gb = vGrupBilgi.get(m.id); if (!gb) return null;
     const sec = id => setVGrupAktif(p => ({ ...p, [gb.anahtar]: id }));
     const buEt = gb.etler ? olcuEtiket(m) : null;
-    const renkUye = gb.etler ? gb.uye.filter(x => olcuEtiket(x) === buEt) : gb.uye;
+    const renkUye = gb.etler ? (() => { const l = gb.uye.filter(x => olcuEtiket(x) === buEt); ALTIN_RENKLER.forEach(r => { if (l.some(x => vAltin(x) === r.k)) return; const h = gb.uye.find(x => vAltin(x) === r.k); if (h) l.push(h); }); return l; })() : gb.uye; // seçili ölçüde olmayan renk de görünür
     const altinlar = ALTIN_RENKLER.filter(r => renkUye.some(x => vAltin(x) === r.k));
     const cip = { border:"1px solid rgba(var(--voverlay-rgb),0.22)", borderRadius:20, padding: kucuk ? "1px 6px" : "2px 8px", fontSize: kucuk ? 9.5 : 11, fontWeight:600, cursor:"pointer", background:"transparent", color:"var(--vt2)", lineHeight:1.4, fontFamily:"inherit" };
     return (
@@ -17184,7 +17184,10 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                     const ortaEt = etler[Math.floor((etler.length - 1) / 2)];
                     const aktif = ou.find(x => x.id === renkAktif[oa]) || (arama.trim() ? m : (ou.find(x => olcuEtiket(x) === ortaEt && altinOf(x) === "Y") || ou.find(x => olcuEtiket(x) === ortaEt) || m));
                     const ogU = etler.map(e => ou.find(x => olcuEtiket(x) === e && altinOf(x) === altinOf(aktif) && (x.tasRenk || "") === (aktif.tasRenk || "")) || ou.find(x => olcuEtiket(x) === e && altinOf(x) === altinOf(aktif)) || ou.find(x => olcuEtiket(x) === e));
-                    const rgU = aktif.renkGrup ? ou.filter(x => x.renkGrup === aktif.renkGrup) : [aktif];
+                    // 7 Ara: seçili ölçüde olmayan renkler de noktada görünsün (tıklayınca o rengin en yakın ölçüsü açılır) — aksi halde tek renkli ölçüye geçince diğer renklere dönülemiyordu
+                    const rgU = (() => { const etA = olcuEtiket(aktif); const l = aktif.renkGrup ? ou.filter(x => x.renkGrup === aktif.renkGrup) : [aktif];
+                      ALTIN_RENKLER.forEach(r => { if (l.some(x => altinOf(x) === r.k)) return; const h = ou.find(x => altinOf(x) === r.k && olcuEtiket(x) === etA) || ou.find(x => altinOf(x) === r.k && olcuEtiket(x) === ortaEt) || ou.find(x => altinOf(x) === r.k); if (h) l.push(h); });
+                      return l; })();
                     kartListe.push({ m: aktif, og: { uyeler: ogU, anahtar: oa }, rg: rgU.length > 1 ? { uyeler: rgU, anahtar: oa } : undefined }); return;
                   }
                   if (ou.length >= 2) { gGor.add(oa); const aktif = ou.find(x => x.id === renkAktif[oa]) || (arama.trim() ? m : ou[Math.floor((ou.length - 1) / 2)]); kartListe.push({ m: aktif, og: { uyeler: ou, anahtar: oa } }); return; }
