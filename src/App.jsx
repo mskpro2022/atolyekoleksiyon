@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "6 Ara 21:55"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "7 Ara 11:35"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -11334,6 +11334,7 @@ function VitrinModu({ kod, onizleme }) {
   const [arama, setArama] = useState("");
   const [aktifAyar, setAktifAyar] = useState("14K"); // üstten seçilen ayar — gramlar buna göre
   const [detayModel, setDetayModel] = useState(null); // büyük foto/detay modal
+  const [vGrupAktif, setVGrupAktif] = useState({}); // 7 Ara: vitrinde ölçü/renk gruplu kartta seçili üye (anahtar → model id)
   const [vSetOlcu, setVSetOlcu] = useState({}); // set koleksiyonu: ölçü versiyonlu sette seçili set { grupAnahtar: setId }
   const [tamFotoAc, setTamFotoAc] = useState(false); // ürün fotosunu tam ekran büyüt
   const [fotoBuyuk, setFotoBuyuk] = useState(false); // tam ekranda fotoya tıklayınca ek yakınlaştırma (masaüstü için)
@@ -12032,6 +12033,36 @@ function VitrinModu({ kod, onizleme }) {
   const sadeceBileklik = koldaki.length > 0 && koldaki.every(m => m.kategori === "bileklik");
   const modelGridStil = { display:"grid", gridTemplateColumns:`repeat(${vitrinSutun*6},1fr)`, ...(sadeceBileklik ? { columnGap: 18, rowGap: 18 } : { gap: vitrinSutun >= 5 ? 6 : vitrinSutun === 4 ? 8 : vitrinSutun === 3 ? 10 : 14 }) };
   // Tek model kartı — hem koleksiyon içi hem "Tüm Koleksiyonlar" görünümünde kullanılır
+  // ═══ 7 Ara: ÖLÇÜ / RENK GRUBU — ERP'deki gibi tek kart; ölçü çipleri + renk noktaları ═══
+  const vGrupBilgi = new Map();
+  const vAltin = x => x.altinRenk || renkKodCoz(x.kod, []).altin;
+  const vGrupla = (liste) => { const out = [], gor = new Set();
+    liste.forEach(m => {
+      const ogA = m.olcuGrup ? "o|" + m.olcuGrup + "|" + m.ki : null, rgA = m.renkGrup ? "r|" + m.renkGrup + "|" + m.ki : null;
+      if (ogA && gor.has(ogA)) return; if (!ogA && rgA && gor.has(rgA)) return;
+      const ou = ogA ? liste.filter(x => x.olcuGrup === m.olcuGrup && x.ki === m.ki) : [];
+      if (ou.length >= 2) { gor.add(ogA); ou.forEach(x => { if (x.renkGrup) gor.add("r|" + x.renkGrup + "|" + x.ki); });
+        const etler = [...new Set([...ou].sort(olcuSirala).map(x => olcuEtiket(x)))], orta = etler[Math.floor((etler.length - 1) / 2)];
+        const aktif = ou.find(x => x.id === vGrupAktif[ogA]) || ou.find(x => olcuEtiket(x) === orta && vAltin(x) === "Y") || ou.find(x => olcuEtiket(x) === orta) || m;
+        vGrupBilgi.set(aktif.id, { anahtar: ogA, uye: ou, etler }); out.push(aktif); return; }
+      const ru = rgA ? liste.filter(x => x.renkGrup === m.renkGrup && x.ki === m.ki) : [];
+      if (ru.length >= 2) { gor.add(rgA); const aktif = ru.find(x => x.id === vGrupAktif[rgA]) || ru.find(x => vAltin(x) === "Y") || m;
+        vGrupBilgi.set(aktif.id, { anahtar: rgA, uye: ru, etler: null }); out.push(aktif); return; }
+      out.push(m); });
+    return out; };
+  const vGrupSecici = (m, kucuk) => { const gb = vGrupBilgi.get(m.id); if (!gb) return null;
+    const sec = id => setVGrupAktif(p => ({ ...p, [gb.anahtar]: id }));
+    const buEt = gb.etler ? olcuEtiket(m) : null;
+    const renkUye = gb.etler ? gb.uye.filter(x => olcuEtiket(x) === buEt) : gb.uye;
+    const altinlar = ALTIN_RENKLER.filter(r => renkUye.some(x => vAltin(x) === r.k));
+    const cip = { border:"1px solid rgba(var(--voverlay-rgb),0.22)", borderRadius:20, padding: kucuk ? "1px 6px" : "2px 8px", fontSize: kucuk ? 9.5 : 11, fontWeight:600, cursor:"pointer", background:"transparent", color:"var(--vt2)", lineHeight:1.4, fontFamily:"inherit" };
+    return (
+      <div onClick={e => e.stopPropagation()} style={{ display:"flex", alignItems:"center", gap: kucuk ? 4 : 6, flexWrap:"wrap", marginTop: kucuk ? 4 : 6, padding:"0 2px" }}>
+        {altinlar.length > 1 && altinlar.map(r => { const on = vAltin(m) === r.k; const h = renkUye.find(x => vAltin(x) === r.k);
+          return <button key={r.k} type="button" title={r.ad} aria-label={r.ad} onClick={() => h && sec(h.id)} style={{ width: kucuk ? 13 : 16, height: kucuk ? 13 : 16, borderRadius:"50%", background:r.c, border:"2px solid var(--vcard)", boxShadow:"0 0 0 1px " + (on ? "var(--vt1)" : "rgba(var(--voverlay-rgb),0.25)"), cursor:"pointer", padding:0, flexShrink:0 }}/>; })}
+        {gb.etler && gb.etler.map(e => { const on = e === buEt; const h = gb.uye.find(x => olcuEtiket(x) === e && vAltin(x) === vAltin(m)) || gb.uye.find(x => olcuEtiket(x) === e);
+          return <button key={e} type="button" onClick={() => h && sec(h.id)} style={{ ...cip, ...(on ? { background:"var(--vt1)", color:"var(--vb)", borderColor:"var(--vt1)" } : {}) }}>{e}</button>; })}
+      </div>); };
   const vKart = (m) => {
     const sec = secili.has(m.id);
     const g = ayarliGram(m);
@@ -12079,6 +12110,7 @@ function VitrinModu({ kod, onizleme }) {
               </span>}
             </div>
             <div style={{ fontSize: buyuk ? 14 : 13, color:"var(--vt1)", fontWeight:600 }}>{g || "—"}<span style={{ fontSize:11, color:"var(--vt2)", marginLeft:2, fontWeight:400 }}>g</span></div>
+            {vGrupSecici(m, !buyuk)}
           </div>
         </div>
       );
@@ -12127,6 +12159,7 @@ function VitrinModu({ kod, onizleme }) {
           <span style={{ fontSize:kodBoyut, color:"var(--vt3)", fontWeight:600, letterSpacing:"0.01em", whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>{m.kod}</span>
         </span>
       </div>
+      {vGrupSecici(m, kucuk)}
     </div>
     );
   };
@@ -12483,7 +12516,7 @@ function VitrinModu({ kod, onizleme }) {
         <div className="vm-pad" style={{ padding:"0 28px 40px" }}>
           {koldaki.length === 0
             ? <div style={{ textAlign:"center", color:"var(--vt3)", padding:"60px 0", fontSize:14 }}>{ce("model_bulunamadi")}</div>
-            : <div style={modelGridStil}>{koldaki.map(vKart)}</div>}
+            : <div style={modelGridStil}>{vGrupla(koldaki).map(vKart)}</div>}
         </div>
       )}
 
@@ -12500,7 +12533,7 @@ function VitrinModu({ kod, onizleme }) {
                 <span style={{ fontSize:12, color:"var(--vt2)" }}>{liste.length} model</span>
                 {yeniSay > 0 && <span style={{ fontSize:11, color:"#1d1d1f", background:"var(--vurgu)", padding:"3px 10px", borderRadius:980, fontWeight:700 }}>{yeniSay} yeni</span>}
               </div>
-              <div style={modelGridStil}>{liste.map(vKart)}</div>
+              <div style={modelGridStil}>{vGrupla(liste).map(vKart)}</div>
             </div>
             );
           })}
