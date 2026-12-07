@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "7 Ara 16:55"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "7 Ara 17:05"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -9616,6 +9616,11 @@ function buildSetKatalogHTML(baslik, setler, duzen, hedefAyar) {
   return h + "</body></html>";
 }
 // 7 Ara: katalog PDF'inde ölçü / renk grubu tek kutu — listede grubun bir üyesi bile varsa tüm grup (tam katalogdan) tek kutuda; altta ölçü+gram, renk noktaları
+// Seçili ölçüde olmayan renge geçerken: o rengin en yakın ölçüsü (eşitlikte büyük olan — 3 → 3,5)
+function enYakinOlcu(aday, et) {
+  const sayi = e => parseFloat(String(e || "").replace(",", ".")); const h = sayi(et); if (!aday.length) return null; if (!isFinite(h)) return aday[0];
+  return aday.slice().sort((a, b) => { const da = Math.abs(sayi(olcuEtiket(a)) - h), db = Math.abs(sayi(olcuEtiket(b)) - h); return (isFinite(da) ? da : 1e9) - (isFinite(db) ? db : 1e9) || sayi(olcuEtiket(b)) - sayi(olcuEtiket(a)); })[0];
+}
 function katalogGrupla(liste, tum) {
   const altin = x => x.altinRenk || renkKodCoz(x.kod, []).altin;
   const out = [], gor = new Set();
@@ -12112,12 +12117,13 @@ function VitrinModu({ kod, onizleme }) {
   const vGrupSecici = (m, kucuk) => { const gb = vGrupBilgi.get(m.id); if (!gb) return null;
     const sec = id => setVGrupAktif(p => ({ ...p, [gb.anahtar]: id }));
     const buEt = gb.etler ? olcuEtiket(m) : null;
-    const renkUye = gb.etler ? (() => { const l = gb.uye.filter(x => olcuEtiket(x) === buEt); ALTIN_RENKLER.forEach(r => { if (l.some(x => vAltin(x) === r.k)) return; const h = gb.uye.find(x => vAltin(x) === r.k); if (h) l.push(h); }); return l; })() : gb.uye; // seçili ölçüde olmayan renk de görünür
+    const renkUye = gb.etler ? gb.uye.filter(x => olcuEtiket(x) === buEt) : gb.uye; // sadece seçili ölçüde var olan renkler
+    const grupCokRenk = gb.etler && new Set(gb.uye.map(vAltin)).size > 1;
     const altinlar = ALTIN_RENKLER.filter(r => renkUye.some(x => vAltin(x) === r.k));
     const cip = { border:"1px solid rgba(var(--voverlay-rgb),0.22)", borderRadius:20, padding: kucuk ? "1px 6px" : "2px 8px", fontSize: kucuk ? 9.5 : 11, fontWeight:600, cursor:"pointer", background:"transparent", color:"var(--vt2)", lineHeight:1.4, fontFamily:"inherit" };
     return (
       <div onClick={e => e.stopPropagation()} style={{ display:"flex", alignItems:"center", gap: kucuk ? 4 : 6, flexWrap:"wrap", marginTop: kucuk ? 4 : 6, padding:"0 2px" }}>
-        {altinlar.length > 1 && altinlar.map(r => { const on = vAltin(m) === r.k; const h = renkUye.find(x => vAltin(x) === r.k);
+        {(altinlar.length > 1 || grupCokRenk) && altinlar.map(r => { const on = vAltin(m) === r.k; const h = renkUye.find(x => vAltin(x) === r.k);
           return <button key={r.k} type="button" title={r.ad} aria-label={r.ad} onClick={() => h && sec(h.id)} style={{ width: kucuk ? 13 : 16, height: kucuk ? 13 : 16, borderRadius:"50%", background:r.c, border:"2px solid var(--vcard)", boxShadow:"0 0 0 1px " + (on ? "var(--vt1)" : "rgba(var(--voverlay-rgb),0.25)"), cursor:"pointer", padding:0, flexShrink:0 }}/>; })}
         {gb.etler && gb.etler.map(e => { const on = e === buEt; const h = gb.uye.find(x => olcuEtiket(x) === e && vAltin(x) === vAltin(m)) || gb.uye.find(x => olcuEtiket(x) === e);
           return <button key={e} type="button" onClick={() => h && sec(h.id)} style={{ ...cip, ...(on ? { background:"var(--vt1)", color:"var(--vb)", borderColor:"var(--vt1)" } : {}) }}>{e}</button>; })}
@@ -17157,7 +17163,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                             {tasYuzde>0 && <span style={{ marginLeft:"auto", flexShrink:0, color:T.text, fontWeight:600 }} title="Taş gramı ÷ ürün gramı">%{fN(tasYuzde,1)} taş</span>}
                           </div>
                           {og && og.uyeler.length > 1 && <div title={og.uyeler.map(x => olcuEtiket(x) + " mm: " + (x.gram || "—") + " gr").join(" · ")} style={{ display:"flex", alignItems:"center", gap:4, fontSize:11, lineHeight:"16px", color:T.sub, minWidth:0, ...sabit }}>
-                            {rg && rg.uyeler.length > 1 && (() => { const altinOf = x => x.altinRenk || renkKodCoz(x.kod, tasKlar).altin; const altinlar = ALTIN_RENKLER.filter(r => rg.uyeler.some(x => altinOf(x) === r.k)); return <span title="Renk" style={{ display:"flex", alignItems:"center", gap:4, flexShrink:0, marginRight:4 }}>{altinlar.map(r => { const on = altinOf(m) === r.k; const hedef = rg.uyeler.find(x => altinOf(x) === r.k && (x.tasRenk||"") === (m.tasRenk||"")) || rg.uyeler.find(x => altinOf(x) === r.k); return <span key={r.k} title={r.ad + " altın"} onClick={e => { e.stopPropagation(); if (hedef) setRenkAktif(p => ({ ...p, [rg.anahtar]: hedef.id })); }} style={{ width:12, height:12, borderRadius:"50%", background:r.c, border:"2px solid "+(psTemaAcik(T)?"#fff":"#1a1a1c"), boxShadow:"0 0 0 1px "+(on?T.text:"rgba(0,0,0,0.25)"), cursor:"pointer", flexShrink:0, transform:on?"scale(1.12)":"none" }}/>; })}</span>; })()}
+                            {rg && rg.uyeler.length >= 1 && (() => { const altinOf = x => x.altinRenk || renkKodCoz(x.kod, tasKlar).altin; const altinlar = ALTIN_RENKLER.filter(r => rg.uyeler.some(x => altinOf(x) === r.k)); return <span title="Renk" style={{ display:"flex", alignItems:"center", gap:4, flexShrink:0, marginRight:4 }}>{altinlar.map(r => { const on = altinOf(m) === r.k; const hedef = rg.uyeler.find(x => altinOf(x) === r.k && (x.tasRenk||"") === (m.tasRenk||"")) || rg.uyeler.find(x => altinOf(x) === r.k); return <span key={r.k} title={r.ad + " altın"} onClick={e => { e.stopPropagation(); if (hedef) setRenkAktif(p => ({ ...p, [rg.anahtar]: hedef.id })); }} style={{ width:12, height:12, borderRadius:"50%", background:r.c, border:"2px solid "+(psTemaAcik(T)?"#fff":"#1a1a1c"), boxShadow:"0 0 0 1px "+(on?T.text:"rgba(0,0,0,0.25)"), cursor:"pointer", flexShrink:0, transform:on?"scale(1.12)":"none" }}/>; })}</span>; })()}
                             {og.uyeler.map((x, xi) => <span key={x.id} style={{ flexShrink:0 }}>{xi > 0 && <span style={{ color:T.dim }}>·&nbsp;</span>}<span style={{ color: x.id === m.id ? T.text : T.sub, fontWeight: x.id === m.id ? 700 : 500 }}>{olcuEtiket(x)}{/^[\d.,]+$/.test(olcuEtiket(x)) ? " mm" : ""} {x.gram ? x.gram + " gr" : "—"}</span></span>)}
                           </div>}
                         </div>
@@ -17185,10 +17191,10 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                     const aktif = ou.find(x => x.id === renkAktif[oa]) || (arama.trim() ? m : (ou.find(x => olcuEtiket(x) === ortaEt && altinOf(x) === "Y") || ou.find(x => olcuEtiket(x) === ortaEt) || m));
                     const ogU = etler.map(e => ou.find(x => olcuEtiket(x) === e && altinOf(x) === altinOf(aktif) && (x.tasRenk || "") === (aktif.tasRenk || "")) || ou.find(x => olcuEtiket(x) === e && altinOf(x) === altinOf(aktif)) || ou.find(x => olcuEtiket(x) === e));
                     // 7 Ara: seçili ölçüde olmayan renkler de noktada görünsün (tıklayınca o rengin en yakın ölçüsü açılır) — aksi halde tek renkli ölçüye geçince diğer renklere dönülemiyordu
-                    const rgU = (() => { const etA = olcuEtiket(aktif); const l = aktif.renkGrup ? ou.filter(x => x.renkGrup === aktif.renkGrup) : [aktif];
-                      ALTIN_RENKLER.forEach(r => { if (l.some(x => altinOf(x) === r.k)) return; const h = ou.find(x => altinOf(x) === r.k && olcuEtiket(x) === etA) || ou.find(x => altinOf(x) === r.k && olcuEtiket(x) === ortaEt) || ou.find(x => altinOf(x) === r.k); if (h) l.push(h); });
-                      return l; })();
-                    kartListe.push({ m: aktif, og: { uyeler: ogU, anahtar: oa }, rg: rgU.length > 1 ? { uyeler: rgU, anahtar: oa } : undefined }); return;
+                    // 7 Ara: noktalar sadece seçili ölçüde VAR olan renkler; ölçü tek renkliyse o tek nokta görünür (grupta başka renk varsa)
+                    const rgU = aktif.renkGrup ? ou.filter(x => x.renkGrup === aktif.renkGrup) : [aktif];
+                    const grupCokRenk = new Set(ou.map(altinOf)).size > 1;
+                    kartListe.push({ m: aktif, og: { uyeler: ogU, anahtar: oa }, rg: (rgU.length > 1 || grupCokRenk) ? { uyeler: rgU, anahtar: oa } : undefined }); return;
                   }
                   if (ou.length >= 2) { gGor.add(oa); const aktif = ou.find(x => x.id === renkAktif[oa]) || (arama.trim() ? m : ou[Math.floor((ou.length - 1) / 2)]); kartListe.push({ m: aktif, og: { uyeler: ou, anahtar: oa } }); return; }
                 }
