@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "7 Ara 11:35"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "7 Ara 13:50"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -2076,7 +2076,7 @@ function psTekrarMetin(x) {
   const t = x.tarih ? new Date(x.tarih).toLocaleDateString("tr-TR") : "";
   return (x.musteri || "") + " · " + t + (x.hazirlayan ? " · " + x.hazirlayan : "") + " · " + ((x.kalemler || []).length) + " kalem";
 }
-function PdfSiparisModal({ modeller, kollar, kayitliSiparisler, onKapat, onUygula, onModelDuzenle, T: Tprop }) {
+function PdfSiparisModal({ modeller, kollar, kayitliSiparisler, onKapat, onUygula, onModelDuzenle, sorunBul, T: Tprop }) {
   // Aktif temaya uyar: zemin, yazı, çerçeve ve durum renkleri temadan gelir (açık temada koyu, koyu temada açık)
   const T = Tprop || _tema;
   const acik = psTemaAcik(T);
@@ -2599,6 +2599,7 @@ function PdfSiparisModal({ modeller, kollar, kayitliSiparisler, onKapat, onUygul
                           </div>
                           <div style={{ fontSize: 10, color: T.sub, marginTop: 2 }}>{m.gram ? m.gram + " gr · " : ""}{m.refAyar || ""} · {m.kategori || ""} · bulunan: {s.bulunanKod} ({(s.kalem.kodAdaylari.find(a => a.kod === s.bulunanKod) || {}).kaynak || ""})</div>
                           {s.renkUyari && <div style={{ fontSize: 10, fontWeight: 700, marginBottom: 4, color: s.renkUyari.startsWith("⚠") ? PS.warn : PS.ok }}>🎨 {s.renkUyari}</div>}
+                          {sorunBul && (() => { const so = sorunBul(m); return so ? <div style={{ fontSize: 10, fontWeight: 700, marginBottom: 4, color: PS.warn }}>⚠ Arıza kaydı var: {sorunOzet(so)}{so.kayitlar[0] && so.kayitlar[0].neden ? " · son: " + so.kayitlar[0].neden : ""} — düzeltildi mi? (Konfirmasyonda işaretlenebilir)</div> : null; })()}
                           {s.adaylar.length > 1 && (
                             <select value={s.secimId} onChange={e => guncelle(s.id, { secimId: e.target.value })} style={{ ...kucukIS, marginTop: 5 }}>
                               {s.adaylar.map(x => <option key={x.id} value={x.id}>{x.kod} — {(kollar.find(k => k.id === x.ki) || {}).ad || "?"}{x.ad ? " · " + x.ad : ""}</option>)}
@@ -7133,6 +7134,36 @@ function tamirAciklamaOku(s, kid) {
   if (a !== undefined) return a;
   return Array.isArray((s.kalemTamirNedenler || {})[kid]) ? "" : ((s.kalemTamirNeden || {})[kid] || "");
 }
+// ═══ ARIZALI MODEL TAKİBİ ═══ Siparişte tamir/iade/hurda girilen model "açık sorun" sayılır; "Düzeltildi" o anki toplamı
+// kaydeder (v7sorun, firmaya özel). Sonradan aynı modele yeni kayıt girilirse sorun yeniden açılır. Sipariş verisine dokunmaz.
+function sorunAnahtar(x) { const k = String((x && x.kod) || "").trim().toUpperCase(); return k || String((x && x.id) || ""); }
+function sorunHaritasi(siparisler) {
+  const h = {};
+  (siparisler || []).forEach(s => {
+    if (!s) return;
+    (s.kalemler || []).forEach(k => {
+      const ta = Number((s.kalemTamir || {})[k.id]) || 0, ia = Number((s.kalemIade || {})[k.id]) || 0, hu = Number((s.kalemHurda || {})[k.id]) || 0;
+      if (!ta && !ia && !hu) return;
+      const key = sorunAnahtar(k); if (!key) return;
+      const o = h[key] || (h[key] = { toplam: 0, tamir: 0, iade: 0, hurda: 0, kayitlar: [] });
+      const ort = { sipNo: s.siparisNo || "", mus: s.musKod || s.musteri || "", tarih: s.tarih || 0 };
+      if (ta) { o.tamir += ta; o.kayitlar.push({ ...ort, tur: "Tamir", adet: ta, neden: [...new Set([tamirNedenCoz(s, k.id, true).join(", "), tamirAciklamaOku(s, k.id)].filter(Boolean))].join(" · ") }); }
+      if (ia) { o.iade += ia; o.kayitlar.push({ ...ort, tur: "İade", adet: ia, neden: (s.kalemIadeNeden || {})[k.id] || "" }); }
+      if (hu) { o.hurda += hu; o.kayitlar.push({ ...ort, tur: "Hurda", adet: hu, neden: (s.kalemHurdaNeden || {})[k.id] || "" }); }
+      o.toplam += ta + ia + hu;
+    });
+  });
+  Object.values(h).forEach(o => o.kayitlar.sort((a, b) => (b.tarih || 0) - (a.tarih || 0)));
+  return h;
+}
+function sorunAcik(harita, duz, x) {
+  const key = sorunAnahtar(x); const o = harita && harita[key]; if (!o || !o.toplam) return null;
+  const gec = (duz && Array.isArray(duz[key])) ? duz[key] : []; const son = gec.length ? gec[gec.length - 1] : null;
+  const kapanan = son ? (Number(son.sayac) || 0) : 0;
+  if (o.toplam <= kapanan) return null;
+  return { ...o, anahtar: key, yeni: o.toplam - kapanan, sonDuzeltme: son };
+}
+function sorunOzet(so) { return [so.tamir ? so.tamir + " tamir" : "", so.iade ? so.iade + " iade" : "", so.hurda ? so.hurda + " hurda" : ""].filter(Boolean).join(" · "); }
 const HURDA_NEDEN_LISTE = ["İade", "Çizim Hatası", "Döküm Hatası", "Atölyede Üretim Hatası", "Taş Düşmesi", "Müşteri Değişikliği", "Diğer"];
 function hurdaNedenNormal(m) {
   const t = String(m || "").trim(); if (!t) return "Belirtilmedi";
@@ -9583,10 +9614,31 @@ function buildSetKatalogHTML(baslik, setler, duzen, hedefAyar) {
   h += "<script>(function(){var mob=/iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent);if(mob)return;function go(){var l=[].slice.call(document.images);var n=l.filter(function(x){return !x.complete}).length;if(!n){setTimeout(function(){window.print()},400);return;}l.forEach(function(x){if(!x.complete){x.addEventListener('load',c);x.addEventListener('error',c);}});function c(){if(--n<=0)setTimeout(function(){window.print()},400);}}if(document.readyState==='complete')go();else window.addEventListener('load',go);})();<\/script>";
   return h + "</body></html>";
 }
+// 7 Ara: katalog PDF'inde ölçü / renk grubu tek kutu — listede grubun bir üyesi bile varsa tüm grup (tam katalogdan) tek kutuda; altta ölçü+gram, renk noktaları
+function katalogGrupla(liste, tum) {
+  const altin = x => x.altinRenk || renkKodCoz(x.kod, []).altin;
+  const out = [], gor = new Set();
+  liste.forEach(m => {
+    const ogA = m.olcuGrup ? "o|" + m.olcuGrup + "|" + m.ki : null, rgA = m.renkGrup ? "r|" + m.renkGrup + "|" + m.ki : null;
+    if ((ogA && gor.has(ogA)) || (!ogA && rgA && gor.has(rgA))) return;
+    const ou = ogA ? tum.filter(x => x.olcuGrup === m.olcuGrup && x.ki === m.ki) : [];
+    if (ou.length >= 2) { gor.add(ogA); ou.forEach(x => { if (x.renkGrup) gor.add("r|" + x.renkGrup + "|" + x.ki); });
+      const sirali = [...ou].sort(olcuSirala), etler = [...new Set(sirali.map(x => olcuEtiket(x)))], orta = etler[Math.floor((etler.length - 1) / 2)];
+      const ana = ou.find(x => olcuEtiket(x) === orta && altin(x) === "Y") || ou.find(x => olcuEtiket(x) === orta) || m;
+      const olculer = etler.map(e => { const x = ou.find(y => olcuEtiket(y) === e && altin(y) === altin(ana)) || ou.find(y => olcuEtiket(y) === e); return { et: e, gram: Number(x.gram) || 0, ref: x.refAyar || "14K", tas: Number(x.tasGram) || 0 }; });
+      const renkler = ALTIN_RENKLER.filter(r => ou.some(x => altin(x) === r.k)).map(r => r.c);
+      out.push({ ...ana, kaynakAd: m.kaynakAd, __olculer: olculer, __renkler: renkler.length > 1 ? renkler : null }); return; }
+    const ru = rgA ? tum.filter(x => x.renkGrup === m.renkGrup && x.ki === m.ki) : [];
+    if (ru.length >= 2) { gor.add(rgA); const ana = ru.find(x => altin(x) === "Y") || m; const renkler = ALTIN_RENKLER.filter(r => ru.some(x => altin(x) === r.k)).map(r => r.c);
+      out.push({ ...ana, kaynakAd: m.kaynakAd, __renkler: renkler.length > 1 ? renkler : null }); return; }
+    out.push(m); });
+  return out;
+}
 function buildKatalogHTML(kol, modeller, sutun, hedefAyar, kollar, gruplu, tamKatalog) {
   // tamKatalog: SET modellerinin parçalarını (setParcalari) bulmak için TÜM katalog — "modeller" parametresi
   // sadece PDF'e seçilmiş/gösterilecek alt küme olabileceğinden, parça araması bu tam listede yapılır.
   const aramaKatalog = (tamKatalog && tamKatalog.length) ? tamKatalog : modeller;
+  modeller = katalogGrupla(modeller, aramaKatalog); // ölçü / renk grupları tek kutu
   const cols = sutun || 3;
   const perPage = cols === 4 ? 16 : 12;
 
@@ -9617,6 +9669,8 @@ function buildKatalogHTML(kol, modeller, sutun, hedefAyar, kollar, gruplu, tamKa
     + ".r1{display:flex;justify-content:space-between;align-items:baseline}"
     + ".kod{font-size:13px;color:#1a1a1a;font-weight:700;letter-spacing:.04em}"
     + ".gram{font-size:10px;font-weight:700;color:#333}"
+    + ".olc{font-size:8.5px;color:#555;margin-top:2px;line-height:1.35}.olc b{color:#222}"
+    + ".rn{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:3px;border:1px solid #bbb;vertical-align:-1px}"
     + ".ac{font-size:8px;color:#aaa;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
     + ".set-parcalar{font-size:7.5px;font-weight:700;color:#444;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
     + ".ft{display:flex;justify-content:space-between;align-items:center;padding:5px 3px 0;border-top:1px solid #e0e0e0;flex-shrink:0}"
@@ -9681,6 +9735,10 @@ function buildKatalogHTML(kol, modeller, sutun, hedefAyar, kollar, gruplu, tamKa
     h += "<span class='gram'>" + gosterGram + "gr · " + gosterAyar + "</span>";
     h += "</div>";
     if (m.ac) h += "<div class='ac'>" + m.ac + "</div>";
+    if (m.__olculer || m.__renkler) {
+      h += "<div class='olc'>" + (m.__renkler ? m.__renkler.map(c => "<span class='rn' style='background:" + c + "'></span>").join("") + (m.__olculer ? " " : "") : "")
+        + (m.__olculer ? m.__olculer.map(o => "<b>" + o.et + "</b> " + ((hedefAyar && hedefAyar !== o.ref) ? gramDonustur(o.gram, o.ref, hedefAyar, o.tas) : o.gram).toFixed(2) + "g").join(" · ") : "") + "</div>";
+    }
     if (isSet) {
       h += "<div class='set-parcalar'>" + setParcaGramlari.map(p =>
         p.bulunamadi ? (p.kod + ": —") : (p.kod + " (" + p.kat + "): " + p.gram.toFixed(2) + "gr")
@@ -15284,6 +15342,27 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
   const svMusTel = useCallback(async d => { setMusteriTel(d); await sv("v7mtel", d); }, []);
   useEffect(() => { ld("v7mtel", {}).then(d => { if (d && Object.keys(d).length) setMusteriTel(d); }); }, []);
 
+  // Arızalı model takibi — "Düzeltildi" kayıtları ayrı tutulur (v7sorun); açık sorunlar siparişlerden hesaplanır
+  const [sorunDuz, setSorunDuz] = useState({});
+  const [sorunModal, setSorunModal] = useState(null);       // geçmiş penceresi açık olan model
+  const [konfSorunGec, setKonfSorunGec] = useState({});     // bu konfirmasyonda "bilerek devam" denen modeller
+  const sorunHarita = useMemo(() => sorunHaritasi(siparisler), [siparisler]);
+  const sorunBul = useCallback(x => sorunAcik(sorunHarita, sorunDuz, x), [sorunHarita, sorunDuz]);
+  useEffect(() => { ld("v7sorun", {}).then(d => { if (d && typeof d === "object" && !Array.isArray(d)) setSorunDuz(d); }); }, [sayfa]);
+  const sorunDuzeltildiIsaretle = useCallback(async (x) => {
+    const so = sorunAcik(sorunHarita, sorunDuz, x); if (!so) return false;
+    const not = window.prompt((x.kod || "Model") + " — ne düzeltildi? (örn. kalıp yenilendi, çizim düzeltildi)", "");
+    if (not === null) return false;
+    let kim = (AKTIF_KULLANICI && (AKTIF_KULLANICI.ad || AKTIF_KULLANICI.kullanici_adi)) || "";
+    if (!kim) { const g = window.prompt("Düzelten kişinin adı?", ""); if (g === null) return false; kim = g; }
+    const taze = await ld("v7sorun", {}); const t = (taze && typeof taze === "object" && !Array.isArray(taze)) ? taze : {};
+    const yeni = { ...t, [so.anahtar]: [...(Array.isArray(t[so.anahtar]) ? t[so.anahtar] : []), { tarih: Date.now(), kim: String(kim).trim(), not: String(not).trim(), sayac: so.toplam }] };
+    setSorunDuz(yeni); await sv("v7sorun", yeni);
+    islemKaydet(AKTIF_SIRKET_ONEK, "düzenle", "model", (x.kod || so.anahtar) + " arıza düzeltildi" + (String(not).trim() ? ": " + String(not).trim() : ""));
+    toastGoster("ok", "✓ " + (x.kod || so.anahtar) + " düzeltildi olarak işaretlendi");
+    return true;
+  }, [sorunHarita, sorunDuz, toastGoster]);
+
   // ═══ OTOMATİK GÜNLÜK YEDEKLEME ═══
   // Yedek verisini topla (foto artık Storage'da olduğu için hafif)
   const yedekVerisiTopla = useCallback(async () => {
@@ -16053,6 +16132,8 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
   };
   const konfKaydet = () => {
     if (konfKalemler.length === 0) return;
+    { const acik = konfList.map(m => sorunBul(m)).filter(so => so && !konfSorunGec[so.anahtar]);
+      if (acik.length && !window.confirm("⚠ " + acik.length + " modelde düzeltildiği işaretlenmemiş arıza kaydı var:\n\n" + acik.slice(0, 8).map(so => "• " + so.anahtar + " — " + sorunOzet(so)).join("\n") + (acik.length > 8 ? "\n…" : "") + "\n\nYine de sipariş kaydedilsin mi?")) return; }
     if (konfBekleyen.length > 0) { alert(konfBekleyen.length + " model hâlâ bekleniyor — önce 'Model bul' ile modeli bağlayın ya da kartı silin. Sipariş şimdilik kaydedilmedi."); return; }
     { const ak = psPdfAnahtar(konfSipAciklama);
       const tekrar = psTekrarSiparis(ak.ref, ak.po, siparisler);
@@ -16105,7 +16186,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
       });
       svKasa({ ...kasa, musteriModelFiyat: yeniFiyatHafiza });
     }
-    setKonfList([]); setKonfAyarlar({}); setKonfRenkler({}); setKonfAdet({}); setKonfNot({}); setKonfFiyatlar({}); setKonfBoylar({}); setKonfMus(""); setKonfAltKod(""); setKonfAltHam(""); setKonfTeslim(""); setKonfAyar("14K"); setKonfSipAciklama("");
+    setKonfList([]); setKonfSorunGec({}); setKonfAyarlar({}); setKonfRenkler({}); setKonfAdet({}); setKonfNot({}); setKonfFiyatlar({}); setKonfBoylar({}); setKonfMus(""); setKonfAltKod(""); setKonfAltHam(""); setKonfTeslim(""); setKonfAyar("14K"); setKonfSipAciklama("");
     sv("v7konfdraft", { liste: [] });
     alert("Siparis kaydedildi!");
   };
@@ -17003,6 +17084,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                             {(m.eskiKodlar||[]).length>0 && <span title={"Eski kod: "+m.eskiKodlar.map(e=>e.kod).join(", ")} style={{ fontSize:10, color:T.dim, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis", minWidth:0 }}>eski {m.eskiKodlar[m.eskiKodlar.length-1].kod}</span>}
                             {bilekK && m.ac && <span title={m.ac} style={{ fontSize:11.5, color:"var(--goldtext)", fontWeight:600, minWidth:0, ...sabit }}>· {m.ac}</span>}
                             {versiyon && <span title="Versiyon" style={{ fontSize:8.5, fontWeight:700, color:"#5b9bd5", border:"1px solid rgba(91,155,213,0.45)", borderRadius:4, padding:"0 4px", lineHeight:"13px", flexShrink:0 }}>V</span>}
+                            {(() => { const so = sorunBul(m); return so ? <span onClick={e=>{ e.stopPropagation(); setSorunModal(m); }} title={"Açık arıza kaydı: " + sorunOzet(so) + " — tıkla: geçmiş / düzeltildi"} style={{ fontSize:9, fontWeight:800, color:"#e8833a", border:"1px solid rgba(232,131,58,0.55)", background:"rgba(232,131,58,0.10)", borderRadius:4, padding:"0 4px", lineHeight:"13px", flexShrink:0, cursor:"pointer" }}>⚠ {so.yeni}</span> : null; })()}
                             <span style={{ marginLeft:"auto", display:"flex", alignItems:"center", gap:6, flexShrink:0 }}>
                               {og && og.uyeler.length > 1 && (
                                 <span title="Ölçü versiyonları" style={{ display:"flex", alignItems:"center", gap:2, flexShrink:0 }}>
@@ -17267,7 +17349,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
         {/* KONFİRMASYON */}
         {sayfa==="konfirmasyon" && (
           <div style={{ animation:"fadein .3s" }}>
-            {pdfModal && <PdfSiparisModal modeller={modeller} kollar={kollar} kayitliSiparisler={siparisler} onKapat={()=>setPdfModal(false)} onUygula={pdfSiparisUygula} onModelDuzenle={openEM} T={T}/>}
+            {pdfModal && <PdfSiparisModal modeller={modeller} kollar={kollar} kayitliSiparisler={siparisler} onKapat={()=>setPdfModal(false)} onUygula={pdfSiparisUygula} onModelDuzenle={openEM} sorunBul={sorunBul} T={T}/>}
             {/* Header */}
             <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:12, flexWrap:"wrap", gap:6 }}>
               <h2 style={{ margin:0, fontSize:14, fontWeight:700, color:"var(--goldtext)" }}>Konfirmasyon</h2>
@@ -17459,6 +17541,20 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                     const buyukFoto = m.kategori==="bileklik" || m.kategori==="kolye"; // bileklik/kolye — kare kırpma yerine üstte yanlamasına uzun şerit
                     return (
                       <div key={m.id} style={{ borderBottom: idx < konfList.length-1 ? "1px solid rgba(var(--vurgu-rgb),0.06)" : "none" }}>
+                      {(() => { const so = sorunBul(m); if (!so) return null; const gecti = !!konfSorunGec[so.anahtar]; const son = so.kayitlar[0];
+                        const dg = { borderRadius:6, padding:"3px 9px", fontSize:10, fontWeight:700, cursor:"pointer", whiteSpace:"nowrap" };
+                        return (
+                          <div style={{ margin:"8px 10px 0", padding:"7px 10px", borderRadius:8, background: gecti ? "rgba(232,131,58,0.05)" : "rgba(232,131,58,0.12)", border:"1px solid rgba(232,131,58,"+(gecti?"0.25":"0.55")+")", display:"flex", alignItems:"center", gap:8, flexWrap:"wrap", fontSize:11 }}>
+                            <b style={{ color:"#e8833a" }}>⚠ Bu modelde arıza kaydı var — düzeltildi mi?</b>
+                            <span style={{ color:T.sub }}>{sorunOzet(so)}{son ? " · son: " + son.tur + (son.neden ? " (" + son.neden + ")" : "") + (son.sipNo ? " · " + son.sipNo : "") : ""}</span>
+                            <span style={{ marginLeft:"auto", display:"flex", gap:6, alignItems:"center" }}>
+                              <button onClick={()=>setSorunModal(m)} style={{ ...dg, background:"transparent", border:"1px solid "+T.border, color:T.sub }}>Geçmiş</button>
+                              <button onClick={()=>sorunDuzeltildiIsaretle(m)} style={{ ...dg, background:"rgba(106,191,105,0.12)", border:"1px solid rgba(106,191,105,0.45)", color:"#6abf69" }}>✓ Düzeltildi</button>
+                              {gecti ? <span style={{ color:T.sub, fontSize:10 }}>bilerek devam ediliyor</span>
+                                : <button onClick={()=>setKonfSorunGec(p=>({ ...p, [so.anahtar]: true }))} style={{ ...dg, background:"transparent", border:"1px solid rgba(232,131,58,0.45)", color:"#e8833a" }}>Bilerek devam et</button>}
+                            </span>
+                          </div>
+                        ); })()}
                       {buyukFoto && m.foto && (
                         <div style={{ padding:"8px 10px 0" }}>
                           <div className="model-foto-wrap" style={{ width:"100%", height:100, borderRadius:8, overflow:"hidden", background:"rgba(0,0,0,0.2)" }}>
@@ -22171,6 +22267,37 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
       <div title="Sürüm tarihi" style={{ position:"fixed", top:3, right:8, zIndex:60, fontSize:10, color:T.dim||"#998a6e", opacity:0.7, pointerEvents:"none", userSelect:"none" }}>{SURUM_TARIH}</div>
 
       {/* HURDA MODAL */}
+      {sorunModal && (() => { const x = sorunModal; const key = sorunAnahtar(x); const so = sorunBul(x); const tum = sorunHarita[key]; const gec = Array.isArray(sorunDuz[key]) ? sorunDuz[key] : [];
+        const tf = t => t ? new Date(t).toLocaleDateString("tr-TR") : "—";
+        return (
+          <div onClick={()=>setSorunModal(null)} style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.55)", zIndex:3000, display:"flex", alignItems:"center", justifyContent:"center", padding:16 }}>
+            <div onClick={e=>e.stopPropagation()} style={{ background:T.card, border:"1px solid "+T.border, borderRadius:12, width:"min(560px,100%)", maxHeight:"85vh", overflowY:"auto", padding:16, color:T.text }}>
+              <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:10 }}>
+                <b style={{ fontSize:15 }}>{x.kod || key} — arıza geçmişi</b>
+                <button onClick={()=>setSorunModal(null)} style={{ marginLeft:"auto", background:"none", border:"none", color:T.sub, fontSize:18, cursor:"pointer" }}>×</button>
+              </div>
+              {so ? <div style={{ padding:"8px 10px", borderRadius:8, background:"rgba(232,131,58,0.12)", border:"1px solid rgba(232,131,58,0.5)", color:"#e8833a", fontWeight:700, fontSize:12, marginBottom:10 }}>⚠ Açık sorun: {so.yeni} yeni kayıt{so.sonDuzeltme ? " (son düzeltmeden sonra)" : ""}</div>
+                  : <div style={{ padding:"8px 10px", borderRadius:8, background:"rgba(106,191,105,0.10)", border:"1px solid rgba(106,191,105,0.4)", color:"#6abf69", fontWeight:700, fontSize:12, marginBottom:10 }}>✓ Açık sorun yok</div>}
+              <div style={{ fontSize:11, fontWeight:700, color:T.sub, margin:"4px 0 6px" }}>Kayıtlar {tum ? "(" + sorunOzet(tum) + ")" : ""}</div>
+              {(tum ? tum.kayitlar : []).map((r, i) => (
+                <div key={i} style={{ fontSize:12, padding:"6px 0", borderBottom:"1px solid "+T.border }}>
+                  <b style={{ color: r.tur==="Tamir" ? "#e8b04f" : r.tur==="İade" ? "#a78bfa" : "#e85a4f" }}>{r.tur} ×{r.adet}</b>
+                  <span style={{ color:T.sub }}> · {tf(r.tarih)}{r.sipNo ? " · " + r.sipNo : ""}{r.mus ? " · " + r.mus : ""}</span>
+                  {r.neden && <div style={{ color:T.text, marginTop:2 }}>{r.neden}</div>}
+                </div>
+              ))}
+              {gec.length > 0 && <>
+                <div style={{ fontSize:11, fontWeight:700, color:T.sub, margin:"12px 0 6px" }}>Düzeltmeler</div>
+                {gec.slice().reverse().map((d, i) => (
+                  <div key={i} style={{ fontSize:12, padding:"5px 0", borderBottom:"1px solid "+T.border }}>
+                    <b style={{ color:"#6abf69" }}>✓ {tf(d.tarih)}</b><span style={{ color:T.sub }}>{d.kim ? " · " + d.kim : ""}</span>{d.not && <span> · {d.not}</span>}
+                  </div>
+                ))}
+              </>}
+              {so && <button onClick={async()=>{ if (await sorunDuzeltildiIsaretle(x)) setSorunModal(null); }} style={{ marginTop:14, width:"100%", background:"rgba(106,191,105,0.14)", border:"1px solid rgba(106,191,105,0.5)", borderRadius:8, padding:"9px 12px", color:"#6abf69", fontSize:13, fontWeight:700, cursor:"pointer" }}>✓ Düzeltildi olarak işaretle</button>}
+            </div>
+          </div>
+        ); })()}
       {hurdaModal && (
         <Modal open={!!hurdaModal} onClose={()=>setHurdaModal(null)} title="Hurda Kaydı" T={T}>
           <div style={{ fontSize:11, fontWeight:700, color:"var(--goldtext)", marginBottom:12 }}>
