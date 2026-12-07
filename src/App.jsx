@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "7 Ara 13:50"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "7 Ara 13:55"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -7136,7 +7136,8 @@ function tamirAciklamaOku(s, kid) {
 }
 // ═══ ARIZALI MODEL TAKİBİ ═══ Siparişte tamir/iade/hurda girilen model "açık sorun" sayılır; "Düzeltildi" o anki toplamı
 // kaydeder (v7sorun, firmaya özel). Sonradan aynı modele yeni kayıt girilirse sorun yeniden açılır. Sipariş verisine dokunmaz.
-function sorunAnahtar(x) { const k = String((x && x.kod) || "").trim().toUpperCase(); return k || String((x && x.id) || ""); }
+// Aile anahtarı: kodun baştaki harf+rakam kökü — FER297, FER297R, FER297-Y, FER297M25 → FER297 (tüm versiyonlar tek sorun kaydı)
+function sorunAnahtar(x) { const k = String((x && x.kod) || "").trim().toLocaleUpperCase("tr-TR"); const m = k.match(/^[A-ZÇĞİÖŞÜ]+\d+/); return m ? m[0] : (k || String((x && x.id) || "")); }
 function sorunHaritasi(siparisler) {
   const h = {};
   (siparisler || []).forEach(s => {
@@ -7146,7 +7147,7 @@ function sorunHaritasi(siparisler) {
       if (!ta && !ia && !hu) return;
       const key = sorunAnahtar(k); if (!key) return;
       const o = h[key] || (h[key] = { toplam: 0, tamir: 0, iade: 0, hurda: 0, kayitlar: [] });
-      const ort = { sipNo: s.siparisNo || "", mus: s.musKod || s.musteri || "", tarih: s.tarih || 0 };
+      const ort = { kod: k.kod || "", sipNo: s.siparisNo || "", mus: s.musKod || s.musteri || "", tarih: s.tarih || 0 };
       if (ta) { o.tamir += ta; o.kayitlar.push({ ...ort, tur: "Tamir", adet: ta, neden: [...new Set([tamirNedenCoz(s, k.id, true).join(", "), tamirAciklamaOku(s, k.id)].filter(Boolean))].join(" · ") }); }
       if (ia) { o.iade += ia; o.kayitlar.push({ ...ort, tur: "İade", adet: ia, neden: (s.kalemIadeNeden || {})[k.id] || "" }); }
       if (hu) { o.hurda += hu; o.kayitlar.push({ ...ort, tur: "Hurda", adet: hu, neden: (s.kalemHurdaNeden || {})[k.id] || "" }); }
@@ -15351,15 +15352,15 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
   useEffect(() => { ld("v7sorun", {}).then(d => { if (d && typeof d === "object" && !Array.isArray(d)) setSorunDuz(d); }); }, [sayfa]);
   const sorunDuzeltildiIsaretle = useCallback(async (x) => {
     const so = sorunAcik(sorunHarita, sorunDuz, x); if (!so) return false;
-    const not = window.prompt((x.kod || "Model") + " — ne düzeltildi? (örn. kalıp yenilendi, çizim düzeltildi)", "");
+    const not = window.prompt(so.anahtar + " ve tüm versiyonları — ne düzeltildi? (örn. kalıp yenilendi, çizim düzeltildi)", "");
     if (not === null) return false;
     let kim = (AKTIF_KULLANICI && (AKTIF_KULLANICI.ad || AKTIF_KULLANICI.kullanici_adi)) || "";
     if (!kim) { const g = window.prompt("Düzelten kişinin adı?", ""); if (g === null) return false; kim = g; }
     const taze = await ld("v7sorun", {}); const t = (taze && typeof taze === "object" && !Array.isArray(taze)) ? taze : {};
     const yeni = { ...t, [so.anahtar]: [...(Array.isArray(t[so.anahtar]) ? t[so.anahtar] : []), { tarih: Date.now(), kim: String(kim).trim(), not: String(not).trim(), sayac: so.toplam }] };
     setSorunDuz(yeni); await sv("v7sorun", yeni);
-    islemKaydet(AKTIF_SIRKET_ONEK, "düzenle", "model", (x.kod || so.anahtar) + " arıza düzeltildi" + (String(not).trim() ? ": " + String(not).trim() : ""));
-    toastGoster("ok", "✓ " + (x.kod || so.anahtar) + " düzeltildi olarak işaretlendi");
+    islemKaydet(AKTIF_SIRKET_ONEK, "düzenle", "model", so.anahtar + " ailesi arıza düzeltildi" + (String(not).trim() ? ": " + String(not).trim() : ""));
+    toastGoster("ok", "✓ " + so.anahtar + " ailesi düzeltildi olarak işaretlendi");
     return true;
   }, [sorunHarita, sorunDuz, toastGoster]);
 
@@ -17545,8 +17546,8 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                         const dg = { borderRadius:6, padding:"3px 9px", fontSize:10, fontWeight:700, cursor:"pointer", whiteSpace:"nowrap" };
                         return (
                           <div style={{ margin:"8px 10px 0", padding:"7px 10px", borderRadius:8, background: gecti ? "rgba(232,131,58,0.05)" : "rgba(232,131,58,0.12)", border:"1px solid rgba(232,131,58,"+(gecti?"0.25":"0.55")+")", display:"flex", alignItems:"center", gap:8, flexWrap:"wrap", fontSize:11 }}>
-                            <b style={{ color:"#e8833a" }}>⚠ Bu modelde arıza kaydı var — düzeltildi mi?</b>
-                            <span style={{ color:T.sub }}>{sorunOzet(so)}{son ? " · son: " + son.tur + (son.neden ? " (" + son.neden + ")" : "") + (son.sipNo ? " · " + son.sipNo : "") : ""}</span>
+                            <b style={{ color:"#e8833a" }}>⚠ {so.anahtar} ailesinde arıza kaydı var — düzeltildi mi?</b>
+                            <span style={{ color:T.sub }}>{sorunOzet(so)}{son ? " · son: " + son.tur + (son.kod ? " " + son.kod : "") + (son.neden ? " (" + son.neden + ")" : "") + (son.sipNo ? " · " + son.sipNo : "") : ""}</span>
                             <span style={{ marginLeft:"auto", display:"flex", gap:6, alignItems:"center" }}>
                               <button onClick={()=>setSorunModal(m)} style={{ ...dg, background:"transparent", border:"1px solid "+T.border, color:T.sub }}>Geçmiş</button>
                               <button onClick={()=>sorunDuzeltildiIsaretle(m)} style={{ ...dg, background:"rgba(106,191,105,0.12)", border:"1px solid rgba(106,191,105,0.45)", color:"#6abf69" }}>✓ Düzeltildi</button>
@@ -22273,7 +22274,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
           <div onClick={()=>setSorunModal(null)} style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.55)", zIndex:3000, display:"flex", alignItems:"center", justifyContent:"center", padding:16 }}>
             <div onClick={e=>e.stopPropagation()} style={{ background:T.card, border:"1px solid "+T.border, borderRadius:12, width:"min(560px,100%)", maxHeight:"85vh", overflowY:"auto", padding:16, color:T.text }}>
               <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:10 }}>
-                <b style={{ fontSize:15 }}>{x.kod || key} — arıza geçmişi</b>
+                <b style={{ fontSize:15 }}>{key} ailesi — arıza geçmişi <span style={{ fontSize:11, color:T.sub, fontWeight:400 }}>(tüm versiyonlar)</span></b>
                 <button onClick={()=>setSorunModal(null)} style={{ marginLeft:"auto", background:"none", border:"none", color:T.sub, fontSize:18, cursor:"pointer" }}>×</button>
               </div>
               {so ? <div style={{ padding:"8px 10px", borderRadius:8, background:"rgba(232,131,58,0.12)", border:"1px solid rgba(232,131,58,0.5)", color:"#e8833a", fontWeight:700, fontSize:12, marginBottom:10 }}>⚠ Açık sorun: {so.yeni} yeni kayıt{so.sonDuzeltme ? " (son düzeltmeden sonra)" : ""}</div>
@@ -22281,7 +22282,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
               <div style={{ fontSize:11, fontWeight:700, color:T.sub, margin:"4px 0 6px" }}>Kayıtlar {tum ? "(" + sorunOzet(tum) + ")" : ""}</div>
               {(tum ? tum.kayitlar : []).map((r, i) => (
                 <div key={i} style={{ fontSize:12, padding:"6px 0", borderBottom:"1px solid "+T.border }}>
-                  <b style={{ color: r.tur==="Tamir" ? "#e8b04f" : r.tur==="İade" ? "#a78bfa" : "#e85a4f" }}>{r.tur} ×{r.adet}</b>
+                  <b style={{ color: r.tur==="Tamir" ? "#e8b04f" : r.tur==="İade" ? "#a78bfa" : "#e85a4f" }}>{r.tur} ×{r.adet}</b>{r.kod && <b> · {r.kod}</b>}
                   <span style={{ color:T.sub }}> · {tf(r.tarih)}{r.sipNo ? " · " + r.sipNo : ""}{r.mus ? " · " + r.mus : ""}</span>
                   {r.neden && <div style={{ color:T.text, marginTop:2 }}>{r.neden}</div>}
                 </div>
