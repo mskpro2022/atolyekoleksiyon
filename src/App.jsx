@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "7 Ara 13:55"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "7 Ara 14:20"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -17545,12 +17545,12 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                       {(() => { const so = sorunBul(m); if (!so) return null; const gecti = !!konfSorunGec[so.anahtar]; const son = so.kayitlar[0];
                         const dg = { borderRadius:6, padding:"3px 9px", fontSize:10, fontWeight:700, cursor:"pointer", whiteSpace:"nowrap" };
                         return (
-                          <div style={{ margin:"8px 10px 0", padding:"7px 10px", borderRadius:8, background: gecti ? "rgba(232,131,58,0.05)" : "rgba(232,131,58,0.12)", border:"1px solid rgba(232,131,58,"+(gecti?"0.25":"0.55")+")", display:"flex", alignItems:"center", gap:8, flexWrap:"wrap", fontSize:11 }}>
+                          <div style={{ margin:"8px 10px 0", padding:"7px 10px", borderRadius:8, background: gecti ? "rgba(232,131,58,0.08)" : "rgba(232,131,58,0.22)", border:(gecti?"1px":"2px")+" solid rgba(232,131,58,"+(gecti?"0.35":"0.9")+")", display:"flex", alignItems:"center", gap:8, flexWrap:"wrap", fontSize:11 }}>
                             <b style={{ color:"#e8833a" }}>⚠ {so.anahtar} ailesinde arıza kaydı var — düzeltildi mi?</b>
                             <span style={{ color:T.sub }}>{sorunOzet(so)}{son ? " · son: " + son.tur + (son.kod ? " " + son.kod : "") + (son.neden ? " (" + son.neden + ")" : "") + (son.sipNo ? " · " + son.sipNo : "") : ""}</span>
                             <span style={{ marginLeft:"auto", display:"flex", gap:6, alignItems:"center" }}>
                               <button onClick={()=>setSorunModal(m)} style={{ ...dg, background:"transparent", border:"1px solid "+T.border, color:T.sub }}>Geçmiş</button>
-                              <button onClick={()=>sorunDuzeltildiIsaretle(m)} style={{ ...dg, background:"rgba(106,191,105,0.12)", border:"1px solid rgba(106,191,105,0.45)", color:"#6abf69" }}>✓ Düzeltildi</button>
+                              <button onClick={()=>sorunDuzeltildiIsaretle(m)} style={{ ...dg, background:"#3f9b45", border:"1px solid #3f9b45", color:"#ffffff" }}>✓ Düzeltildi</button>
                               {gecti ? <span style={{ color:T.sub, fontSize:10 }}>bilerek devam ediliyor</span>
                                 : <button onClick={()=>setKonfSorunGec(p=>({ ...p, [so.anahtar]: true }))} style={{ ...dg, background:"transparent", border:"1px solid rgba(232,131,58,0.45)", color:"#e8833a" }}>Bilerek devam et</button>}
                             </span>
@@ -22271,14 +22271,14 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
       {sorunModal && (() => { const x = sorunModal; const key = sorunAnahtar(x); const so = sorunBul(x); const tum = sorunHarita[key]; const gec = Array.isArray(sorunDuz[key]) ? sorunDuz[key] : [];
         const tf = t => t ? new Date(t).toLocaleDateString("tr-TR") : "—";
         return (
-          <div onClick={()=>setSorunModal(null)} style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.55)", zIndex:3000, display:"flex", alignItems:"center", justifyContent:"center", padding:16 }}>
-            <div onClick={e=>e.stopPropagation()} style={{ background:T.card, border:"1px solid "+T.border, borderRadius:12, width:"min(560px,100%)", maxHeight:"85vh", overflowY:"auto", padding:16, color:T.text }}>
+          <div onClick={()=>setSorunModal(null)} style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.72)", zIndex:3000, display:"flex", alignItems:"center", justifyContent:"center", padding:16 }}>
+            <div onClick={e=>e.stopPropagation()} style={{ background: psTemaAcik(T) ? "#ffffff" : "#1d1b17", border:"1px solid "+T.border, borderRadius:12, width:"min(560px,100%)", maxHeight:"85vh", overflowY:"auto", padding:18, color:T.text, boxShadow:"0 12px 40px rgba(0,0,0,0.45)" }}>
               <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:10 }}>
                 <b style={{ fontSize:15 }}>{key} ailesi — arıza geçmişi <span style={{ fontSize:11, color:T.sub, fontWeight:400 }}>(tüm versiyonlar)</span></b>
                 <button onClick={()=>setSorunModal(null)} style={{ marginLeft:"auto", background:"none", border:"none", color:T.sub, fontSize:18, cursor:"pointer" }}>×</button>
               </div>
-              {so ? <div style={{ padding:"8px 10px", borderRadius:8, background:"rgba(232,131,58,0.12)", border:"1px solid rgba(232,131,58,0.5)", color:"#e8833a", fontWeight:700, fontSize:12, marginBottom:10 }}>⚠ Açık sorun: {so.yeni} yeni kayıt{so.sonDuzeltme ? " (son düzeltmeden sonra)" : ""}</div>
-                  : <div style={{ padding:"8px 10px", borderRadius:8, background:"rgba(106,191,105,0.10)", border:"1px solid rgba(106,191,105,0.4)", color:"#6abf69", fontWeight:700, fontSize:12, marginBottom:10 }}>✓ Açık sorun yok</div>}
+              {so ? <div style={{ padding:"9px 12px", borderRadius:8, background:"#e8833a", color:"#ffffff", fontWeight:700, fontSize:13, marginBottom:12 }}>⚠ Açık sorun: {so.yeni} yeni kayıt{so.sonDuzeltme ? " (son düzeltmeden sonra)" : ""}</div>
+                  : <div style={{ padding:"9px 12px", borderRadius:8, background:"#3f9b45", color:"#ffffff", fontWeight:700, fontSize:13, marginBottom:12 }}>✓ Açık sorun yok</div>}
               <div style={{ fontSize:11, fontWeight:700, color:T.sub, margin:"4px 0 6px" }}>Kayıtlar {tum ? "(" + sorunOzet(tum) + ")" : ""}</div>
               {(tum ? tum.kayitlar : []).map((r, i) => (
                 <div key={i} style={{ fontSize:12, padding:"6px 0", borderBottom:"1px solid "+T.border }}>
@@ -22295,7 +22295,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                   </div>
                 ))}
               </>}
-              {so && <button onClick={async()=>{ if (await sorunDuzeltildiIsaretle(x)) setSorunModal(null); }} style={{ marginTop:14, width:"100%", background:"rgba(106,191,105,0.14)", border:"1px solid rgba(106,191,105,0.5)", borderRadius:8, padding:"9px 12px", color:"#6abf69", fontSize:13, fontWeight:700, cursor:"pointer" }}>✓ Düzeltildi olarak işaretle</button>}
+              {so && <button onClick={async()=>{ if (await sorunDuzeltildiIsaretle(x)) setSorunModal(null); }} style={{ marginTop:14, width:"100%", background:"#3f9b45", border:"none", borderRadius:8, padding:"10px 12px", color:"#ffffff", fontSize:14, fontWeight:700, cursor:"pointer" }}>✓ Düzeltildi olarak işaretle</button>}
             </div>
           </div>
         ); })()}
