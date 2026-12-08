@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "9 Ara 01:30"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "9 Ara 01:35"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -9672,8 +9672,9 @@ function buildKatalogHTML(kol, modeller, sutun, hedefAyar, kollar, gruplu, tamKa
     + ".cd-bileklik .ph img{object-fit:cover;transform:translate(-50%,-50%);width:100%;height:100%}" // bileklik kartın tüm genişliğini doldursun (fotonun boş üst/alt kısmı kırpılır, bilezik ortada kalır)
     + ".cd-kolye-3 .ph img,.cd-kolye-4 .ph img{width:105%;height:105%;object-fit:contain}"
     // 9 Ara: yüzük/küpe vb. kartlarda foto ERP kartıyla AYNI çerçevede (5:4 kutu, %83 cover, yumuşak kenar) — kartta yapılan kaydırma/büyütme PDF'de birebir aynı görünür
-    + ".ph-k{background:#f0f0f0;container-type:size}"
-    + ".fk{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:min(100cqw,125cqh);height:min(100cqh,80cqw);overflow:hidden;background:#f0f0f0}"
+    + ".ph,.ph-k,.fk,.ph .ni{-webkit-print-color-adjust:exact;print-color-adjust:exact}" // yazdır/PDF'de foto alanının gri zemini kaybolmasın (yoksa beyaz kart içinde gri kutu "kayık" görünür)
+    + ".ph-k{background:#f0f0f0}"
+    + ".fk{position:absolute;top:50%;left:0;width:100%;aspect-ratio:5/4;max-height:100%;transform:translateY(-50%);overflow:hidden;background:#f0f0f0}"
     + ".fk img{position:absolute;top:8.5%;left:8.5%;width:83%;height:83%;object-fit:cover;object-position:center;transform:none;-webkit-mask-image:linear-gradient(to right,transparent,#000 7%,#000 93%,transparent),linear-gradient(to bottom,transparent,#000 7%,#000 93%,transparent);-webkit-mask-composite:source-in;mask-image:linear-gradient(to right,transparent,#000 7%,#000 93%,transparent),linear-gradient(to bottom,transparent,#000 7%,#000 93%,transparent);mask-composite:intersect}"
     + ".inf{padding:6px 9px 7px 10px;flex-shrink:0;background:#fff;border-top:1px solid #f0f0f0;border-left:3px solid #1a1a1a}"
     + ".r1{display:flex;justify-content:space-between;align-items:baseline}"
