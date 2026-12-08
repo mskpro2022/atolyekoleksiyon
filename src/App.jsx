@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "7 Ara 17:05"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "9 Ara 01:30"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -9671,6 +9671,10 @@ function buildKatalogHTML(kol, modeller, sutun, hedefAyar, kollar, gruplu, tamKa
     + ".dn-ico{display:flex;align-items:center;justify-content:center;font-size:20px;background:#1a1a1a}"
     + ".cd-bileklik .ph img{object-fit:cover;transform:translate(-50%,-50%);width:100%;height:100%}" // bileklik kartın tüm genişliğini doldursun (fotonun boş üst/alt kısmı kırpılır, bilezik ortada kalır)
     + ".cd-kolye-3 .ph img,.cd-kolye-4 .ph img{width:105%;height:105%;object-fit:contain}"
+    // 9 Ara: yüzük/küpe vb. kartlarda foto ERP kartıyla AYNI çerçevede (5:4 kutu, %83 cover, yumuşak kenar) — kartta yapılan kaydırma/büyütme PDF'de birebir aynı görünür
+    + ".ph-k{background:#f0f0f0;container-type:size}"
+    + ".fk{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:min(100cqw,125cqh);height:min(100cqh,80cqw);overflow:hidden;background:#f0f0f0}"
+    + ".fk img{position:absolute;top:8.5%;left:8.5%;width:83%;height:83%;object-fit:cover;object-position:center;transform:none;-webkit-mask-image:linear-gradient(to right,transparent,#000 7%,#000 93%,transparent),linear-gradient(to bottom,transparent,#000 7%,#000 93%,transparent);-webkit-mask-composite:source-in;mask-image:linear-gradient(to right,transparent,#000 7%,#000 93%,transparent),linear-gradient(to bottom,transparent,#000 7%,#000 93%,transparent);mask-composite:intersect}"
     + ".inf{padding:6px 9px 7px 10px;flex-shrink:0;background:#fff;border-top:1px solid #f0f0f0;border-left:3px solid #1a1a1a}"
     + ".r1{display:flex;justify-content:space-between;align-items:baseline}"
     + ".kod{font-size:13px;color:#1a1a1a;font-weight:700;letter-spacing:.04em}"
@@ -9716,8 +9720,10 @@ function buildKatalogHTML(kol, modeller, sutun, hedefAyar, kollar, gruplu, tamKa
     if (isKolye) cls += cols === 4 ? " cd-kolye-4" : " cd-kolye-3";
 
     let h = "<div class='" + cls + "'>";
-    h += "<div class='ph'>";
-    h += m.foto ? "<img src='" + m.foto + "'" + (fotoYCss(m.fotoY, m.fotoS) ? " style='" + fotoYCss(m.fotoY, m.fotoS) + "'" : "") + "/>" : "<div class='ni'>◇</div>";
+    const kartCerceve = !isBileklik && !isKolye && !!m.foto; // ERP kartıyla aynı foto çerçevesi
+    h += "<div class='ph" + (kartCerceve ? " ph-k" : "") + "'>";
+    const fImg = m.foto ? "<img src='" + m.foto + "'" + (fotoYCss(m.fotoY, m.fotoS) ? " style='" + fotoYCss(m.fotoY, m.fotoS) + "'" : "") + "/>" : "";
+    h += m.foto ? (kartCerceve ? "<div class='fk'>" + fImg + "</div>" : fImg) : "<div class='ni'>◇</div>";
     // Detay noktaları — SABİT KÖŞEDE (badge'in kendisi köşede durur, foto ne şekilde kırpılırsa kırpılsın
     // konum bozulmaz), İÇERİK ise artık fotonun kendi piksel koordinatına göre doğru hesaplanıyor
     // (cx,cy editörde letterbox-düzeltmeli yakalanıyor — background-position bu yüzden her kutuda doğru).
