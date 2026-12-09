@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "9 Ara 13:35"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "9 Ara 13:45"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -9617,6 +9617,8 @@ function buildSetKatalogHTML(baslik, setler, duzen, hedefAyar) {
   return h + "</body></html>";
 }
 // 7 Ara: katalog PDF'inde ölçü / renk grubu tek kutu — listede grubun bir üyesi bile varsa tüm grup (tam katalogdan) tek kutuda; altta ölçü+gram, renk noktaları
+// Fare ile büyütme bitince transform-origin merkeze dönsün — yoksa fotoğrafın kendi ölçeği (fotoS) son fare noktasına göre uygulanır ve foto yerine tam oturmaz
+function zoomSifirla(img) { if (!img) return; setTimeout(() => { const kap = img.parentElement; if (kap && kap.matches && kap.matches(":hover")) return; img.style.transformOrigin = ""; }, 380); }
 // Setin altın rengi (parçaların çoğunluğu) — ölçü versiyonlu setler renk renk ayrı kartta toplanır (Y seti, R seti, W seti)
 function setRengi(st) { const say = {}; (st.uyeler || []).forEach(x => { const r = x.altinRenk || renkKodCoz(x.kod, []).altin || ""; if (r) say[r] = (say[r] || 0) + 1; }); const e = Object.entries(say).sort((a, b) => b[1] - a[1])[0]; return e ? e[0] : ""; }
 // Set kartı etiketlerinde genişlik: olcuEt ("2,5") ya da mm alanından "2,5 mm"
@@ -12168,7 +12170,7 @@ function VitrinModu({ kod, onizleme }) {
       return (
         <div key={m.id} className="vm-card" style={{ gridColumn: "span " + (vitrinSutun * 6 / per), ...(per === 1 ? { width:"100%", maxWidth:820, justifySelf:"center" } : {}), background:serit, border:"1px solid " + (sec ? "var(--vurgu)" : kenar), borderRadius:14, overflow:"hidden", boxShadow: sec ? "0 0 0 2px rgba(var(--vurgu-rgb),0.35)" : "none" }}>
           <div onClick={()=>{ setDetayModel(m); if(vitrinMusteri && !onizleme) vitrinAktiviteKaydetGuvenli(vitrinMusteri.kod, vitrinMusteri.onek, "model", kolAdi, m.kod, m.ad); }}
-            onMouseMove={e => { const img = e.currentTarget.querySelector("img.vm-ph-z"); if (!img) return; const r = e.currentTarget.getBoundingClientRect(); img.style.transformOrigin = ((e.clientX - r.left) / r.width * 100).toFixed(1) + "% " + ((e.clientY - r.top) / r.height * 100).toFixed(1) + "%"; }}
+            onMouseLeave={e => zoomSifirla(e.currentTarget.querySelector("img.vm-ph-z"))} onMouseMove={e => { const img = e.currentTarget.querySelector("img.vm-ph-z"); if (!img) return; const r = e.currentTarget.getBoundingClientRect(); img.style.transformOrigin = ((e.clientX - r.left) / r.width * 100).toFixed(1) + "% " + ((e.clientY - r.top) / r.height * 100).toFixed(1) + "%"; }}
             style={{ aspectRatio:"13/4", background:"#f3f3f3", position:"relative", overflow:"hidden" }}>
             {m.foto ? <img className="vm-ph vm-ph-z" src={m.foto} alt="" style={{ width:"100%", height:"100%", objectFit:"cover", objectPosition:"center center", display:"block", ...fotoYStil(m) }}/>
               : <div style={{ width:"100%", height:"100%", display:"flex", alignItems:"center", justifyContent:"center", color:"#d2d2d7", fontSize:26 }}>◇</div>}
@@ -12195,7 +12197,7 @@ function VitrinModu({ kod, onizleme }) {
     return (
     <div key={m.id} className="vm-card" style={{ gridColumn: "span "+(bilek ? (vitrinSutun*6)/bilekSatir : genis ? vitrinSutun*2 : 6), ...(bilek && bilekSatir === 1 ? { width:"100%", maxWidth:820, justifySelf:"center" } : {}) }}>
       <div onClick={()=>{ setDetayModel(m); if(vitrinMusteri && !onizleme) vitrinAktiviteKaydetGuvenli(vitrinMusteri.kod, vitrinMusteri.onek, "model", kolAdi, m.kod, m.ad); }}
-        onMouseMove={(genis || bilekGenis) ? (e => { const img = e.currentTarget.querySelector("img.vm-ph-z"); if (!img) return; const r = bilek ? img.getBoundingClientRect() : e.currentTarget.getBoundingClientRect(); img.style.transformOrigin = ((e.clientX - r.left) / r.width * 100).toFixed(1) + "% " + ((e.clientY - r.top) / r.height * 100).toFixed(1) + "%"; }) : undefined}
+        onMouseLeave={(genis || bilekGenis) ? (e => zoomSifirla(e.currentTarget.querySelector("img.vm-ph-z"))) : undefined} onMouseMove={(genis || bilekGenis) ? (e => { const img = e.currentTarget.querySelector("img.vm-ph-z"); if (!img) return; const r = bilek ? img.getBoundingClientRect() : e.currentTarget.getBoundingClientRect(); img.style.transformOrigin = ((e.clientX - r.left) / r.width * 100).toFixed(1) + "% " + ((e.clientY - r.top) / r.height * 100).toFixed(1) + "%"; }) : undefined}
         style={{ ...(bilek ? { height: "var(--bk-h)" } : { aspectRatio: genis ? String(5*vitrinSutun)+"/12" : "5/4" }), aspectRatio: bilek ? "auto" : genis ? String(5*vitrinSutun)+"/12" : "5/4", background: bilek ? ((bilekMerkez(m.foto) || {}).bg || "#f3f3f3") : genis ? "#f3f3f3" : "#ededed", borderRadius: kucuk?9:12, position:"relative", overflow:"hidden", boxShadow: sec?"0 0 0 1px rgba(0,0,0,0.4), 0 0 0 3px var(--vurgu), 0 0 0 5px rgba(var(--vurgu-rgb),0.35)":"none" }}>
         {m.foto && bilek ? (() => { const c = bilekMerkez(m.foto) || { x: 0.5, y: 0.5 }; return (
             <div style={{ position:"absolute", left:"50%", top:"50%", width: (c.h && c.a) ? "min(100%, calc(var(--bk-h) * " + (0.85 * c.a / c.h).toFixed(2) + "))" : "100%", transform:"translate(" + (-c.x * 100).toFixed(1) + "%," + (-c.y * 100).toFixed(1) + "%)", pointerEvents:"none" }}>
@@ -14594,8 +14596,10 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
       const y = ((e.clientY - r.top) / r.height * 100).toFixed(1);
       img.style.transformOrigin = x + "% " + y + "%";
     };
+    const cikisHandler = function(e) { const el = e.target.closest && e.target.closest(".model-foto-wrap"); if (!el || (e.relatedTarget && el.contains(e.relatedTarget))) return; zoomSifirla(el.querySelector("img")); };
     document.addEventListener("mousemove", hoverHandler);
-    return () => document.removeEventListener("mousemove", hoverHandler);
+    document.addEventListener("mouseout", cikisHandler);
+    return () => { document.removeEventListener("mousemove", hoverHandler); document.removeEventListener("mouseout", cikisHandler); };
   }, []);
 
   // ═══ ÇAKIŞMA KORUMASI — versiyon takibi ═══
@@ -17270,7 +17274,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                   const ab = { width:24, height:22, borderRadius:6, border:"none", background:"rgba(255,255,255,0.92)", color:"#1b1f27", fontSize:12, fontWeight:800, cursor:"pointer", boxShadow:"0 1px 3px rgba(0,0,0,0.15)", lineHeight:"20px", padding:0 };
                   return (
                     <div key={anahtar || etk} className={x ? "st-slot" : ""} onClick={() => x && openEM(x)} title={x ? x.kod + " · " + (x.gram||"—") + " gr" : (etk ? etk + " yok" : "")}
-                      onMouseMove={e => { const img = e.currentTarget.querySelector("img.st-z"); if (!img) return; const r = e.currentTarget.getBoundingClientRect(); img.style.transformOrigin = ((e.clientX - r.left) / r.width * 100).toFixed(1) + "% " + ((e.clientY - r.top) / r.height * 100).toFixed(1) + "%"; }}
+                      onMouseLeave={e => zoomSifirla(e.currentTarget.querySelector("img.st-z"))} onMouseMove={e => { const img = e.currentTarget.querySelector("img.st-z"); if (!img) return; const r = e.currentTarget.getBoundingClientRect(); img.style.transformOrigin = ((e.clientX - r.left) / r.width * 100).toFixed(1) + "% " + ((e.clientY - r.top) / r.height * 100).toFixed(1) + "%"; }}
                       style={{ position:"relative", background:"#f3f3f3", overflow:"hidden", cursor:x?"zoom-in":"default", ...stil }}>
                       {x && x.foto ? <img className="st-z" src={x.foto} alt="" style={{ ...imgStil, ...baz }}/> : null}
                       {x && <div className="st-arac" onClick={e => e.stopPropagation()} style={{ position:"absolute", top:6, right:6, display:"flex", gap:3, zIndex:3 }}>
