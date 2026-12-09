@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "9 Ara 14:45"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "9 Ara 15:30"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -94,6 +94,7 @@ const DURUMLAR = [
   { id: "teslim",     l: "Bitti (kasada)", c: "#2ecc71", s: 9 },   // MSK: üretim bitti, kasada, müşteriye teslim bekliyor (BSP: "Müşteriye teslim edildi" adıyla kullanır)
   { id: "tamam",      l: "Teslim edildi", c: "#6abf69", s: 10 },  // MSK: müşteriye teslim edildi
   { id: "hurda",      l: "Hurda",         c: "#e85a4f", s: -1 },
+  { id: "disarida",   l: "Dışarıda",      c: "#0ea5e9", s: 6.5, disari: true }, // 9 Ara: MSK — kalem dışarıdaki atölyede (kalemDisari[kid] = {a: atölye, n: not, t: veriliş}); "Geldi" → teslim. Dizinin SONUNDA: indeks = s eşlemesi bozulmasın
 ];
 
 // MSK: siparişi KALEM bazında aylara dağıtır. Teslim edilen kalem teslim ayında kalır (gramı yalnız orada sayılır);
@@ -497,7 +498,7 @@ const BSP_DURUM_IDS = ["baslanmadi","dokum","teslim"];
 const BSP_DURUM_AD  = { baslanmadi:"İşleme alındı", cizimde:"Çiziliyor", dokum:"Makineye atıldı", teslim:"Müşteriye teslim edildi" };
 function durumEtiket(d) { return (AKTIF_SIRKET_ONEK === "bsp2_" && BSP_DURUM_AD[d.id]) ? BSP_DURUM_AD[d.id] : d.l; }
 // Gizli (kaldırılmış) aşamaları atlayarak sonraki aşama
-function sonrakiDurumBul(id) { const i = DURUMLAR.findIndex(d => d.id === id); return i < 0 ? undefined : DURUMLAR.slice(i + 1).find(d => !d.gizli && d.id !== "hurda"); }
+function sonrakiDurumBul(id) { if (id === "disarida") return DURUMLAR.find(d => d.id === "teslim"); const i = DURUMLAR.findIndex(d => d.id === id); return i < 0 ? undefined : DURUMLAR.slice(i + 1).find(d => !d.gizli && d.id !== "hurda" && !d.disari); }
 // ═══ ASKIDA SİPARİŞ ═══ Yeni sipariş müşteri onayı beklerken "askıda" (onayDurum: "askida"): aylık siparişlere/aşamalara girmez.
 // Bir kalem 3D Print ya da sonrasına geçince (İşleme Al dahil) askıdan çıkar; geçtiği aya yazılır (planAy).
 function sipAskidaMi(s) { return !!s && s.onayDurum === "askida"; }
@@ -511,7 +512,7 @@ function sipAskidanSonraHareket(s) {
 }
 function sipAskiyaAl(s) { return { ...s, onayDurum: "askida", askidaT: Date.now() }; }
 function sipAskidanCikar(s, t) { const r = { ...s }; if (r.onayDurum === "askida") delete r.onayDurum; r.askidanCikis = t; delete r.askidaT; const d = new Date(t); r.planAy = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); return r; } // askıdan çıktığı ayın siparişi olur
-function durumSecenekleri() { const l = DURUMLAR.filter(d => d.id !== "hurda" && d.id !== "cizimde" && !d.gizli); return AKTIF_SIRKET_ONEK === "bsp2_" ? l.filter(d => BSP_DURUM_IDS.includes(d.id)) : l; }
+function durumSecenekleri() { const l0 = DURUMLAR.filter(d => d.id !== "hurda" && d.id !== "cizimde" && !d.gizli && !d.disari); const ci = l0.findIndex(d => d.id === "cila"); const dd = DURUMLAR.find(d => d.disari); const l = ci >= 0 && dd ? [...l0.slice(0, ci + 1), dd, ...l0.slice(ci + 1)] : l0; return AKTIF_SIRKET_ONEK === "bsp2_" ? l.filter(d => BSP_DURUM_IDS.includes(d.id)) : l; }
 // Bu anahtarlar şirketten bağımsız (önek ALMAZ) — her iki şirkette ortak kalır
 const SIRKET_BAGIMSIZ = ["atolye_sifre"];
 function sirketAnahtar(k) {
@@ -544,6 +545,14 @@ function sipGeriDurum(liste) {
   let en = null, es = 99;
   (liste || []).forEach(d0 => { const d = d0 === "cizimde" ? "baslanmadi" : d0; if (d === "hurda") return; const o = DURUMLAR.find(x => x.id === d); const sv = o ? Math.max(0, o.s) : 0; if (sv < es) { es = sv; en = d; } });
   return en;
+}
+// ═══ DIŞARIDA (MSK) ═══ dışarıdaki atölyeye verilen kalemin bilgisi + kaç gündür dışarıda
+function disariBilgi(sp, kid) {
+  const b = ((sp && sp.kalemDisari) || {})[kid] || {};
+  let t = Number(b.t) || 0;
+  if (!t) { const l = ((sp && sp.kalemAsamaGecmis) || {})[kid] || []; for (let i = l.length - 1; i >= 0; i--) if (l[i] && l[i].d === "disarida") { t = Number(l[i].t) || 0; break; } }
+  const gun = t ? Math.max(0, Math.floor((Date.now() - t) / 86400000)) : null;
+  return { a: b.a || "", n: b.n || "", t, gun, gec: gun != null && gun >= 7 };
 }
 function sipDurumEsitle(sp) {
   if (!sp || ["bekliyor","askida","red","iptal"].includes(sp.onayDurum) || !Array.isArray(sp.kalemler) || !sp.kalemler.length) return sp;
@@ -14278,6 +14287,9 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     setDevirModal(null);
   };
   const [tamirModal, setTamirModal] = useState(null); // {sipId, kalemId, kalemAd, maxAdet, mevcAdet}
+  const [disariSor, setDisariSor] = useState(null); // {sipId, kalemIds, a, n, duzenle} — MSK: kalem(ler)i dışarıdaki atölyeye ver / atölyeyi düzelt
+  const [disariAcik, setDisariAcik] = useState(false); // MSK: "Dışarıda" paneli
+  const [disariAtF, setDisariAtF] = useState(""); // panel atölye süzgeci
   const [adetModal, setAdetModal] = useState(null); // {sipId, kalemId, kalemAd, kalemKod, eski, yeni, alt} — yanlış girilen kalem adedini düzelt
   const HURDA_NEDENLER = ["İade","Çizim Hatası","Döküm Hatası","Atölyede Üretim Hatası","Taş Düşmesi","Müşteri Değişikliği","Diğer"];
 
@@ -17968,8 +17980,18 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     { id:"tamamlanan", l:"Tamamlanan", cnt:siparisler.filter(s=>["tamam","teslim"].includes(SON(s)?.durum)).length },
     ...(AKTIF_SIRKET_ONEK==="" ? [{ id:"hbitecek", l:"Bu hafta bitecek", cnt:siparisler.filter(s=>sipHaftaDurum(s)).length }, { id:"sarkan", l:"Sarkan", cnt:siparisler.filter(s=>{ const h=sipHaftaDurum(s); return h && h.sarkan; }).length }] : []),
   ];
+  const disariVer = (sipId, kalemIds, a, n, duzenle) => { // kalemleri "Dışarıda" yap + atölye bilgisini yaz (duzenle: yalnız bilgi güncelle)
+    const sp = siparisler.find(x => x.id === sipId); if (!sp) return; const T0 = Date.now();
+    const kdN = { ...(sp.kalemDurumlar || {}) }, kxN = { ...(sp.kalemDisari || {}) };
+    kalemIds.forEach(id => { const es = kxN[id] || {}; kxN[id] = { a: (a || "").trim(), n: (n || "").trim(), t: duzenle && es.t ? es.t : T0 }; if (!duzenle) kdN[id] = "disarida"; });
+    svS(siparisler.map(x => x.id === sipId ? { ...x, kalemDurumlar: kdN, kalemDisari: kxN } : x));
+    if (!duzenle && sp.durumGecmisi?.length) sipDurumKaydet(sipId, siparisDurumHesapla({ ...sp, kalemDurumlar: kdN }));
+  };
+  const disariGeldi = (sp, k) => { kalemDurum(sp.id, k.id, "teslim"); toastGoster("ok", (k.kod || k.ad || "Kalem") + " geldi → Bitti (kasada)"); };
+  const disariAtolyeler = () => { const m = {}; siparisler.forEach(sp => Object.values(sp.kalemDisari || {}).forEach(b => { if (b && b.a) m[b.a] = 1; })); return Object.keys(m).sort((x, y) => x.localeCompare(y, "tr")); };
   const topluDurum = (s, id) => svS(siparisler.map(sp=>sp.id===s.id?{...sp,kalemDurumlar:Object.fromEntries((sp.kalemler||[]).map(k=>[k.id,((sp.kalemDurumlar||{})[k.id]==="hurda")?"hurda":id]))}:sp));
   const kalemDurum = (sipId, kalemId, yeni) => {
+    if (yeni === "disarida") { const b = disariBilgi(siparisler.find(x => x.id === sipId), kalemId); setDisariSor({ sipId, kalemIds: [kalemId], a: b.a, n: b.n }); return; } // önce atölye sorulur
     svS(siparisler.map(sp=>sp.id===sipId?{...sp,kalemDurumlar:{...(sp.kalemDurumlar||{}),[kalemId]:yeni}}:sp));
     const sp = siparisler.find(x=>x.id===sipId);
     if (sp && sp.durumGecmisi?.length) sipDurumKaydet(sipId, siparisDurumHesapla({...sp,kalemDurumlar:{...(sp.kalemDurumlar||{}),[kalemId]:yeni}}));
@@ -18091,7 +18113,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                   const h = (s.durumGecmisi||[]).find(x=>x.durum===d.id);
                   const aktif = o.enYaygin===d.id, gecti = i<idx;
                   return (
-                    <button key={d.id} onClick={()=>{ topluDurum(s,d.id); sipDurumKaydet(s.id,d.id); }} style={{ minWidth:0, textAlign:"left", cursor:"pointer", background:aktif?d.c+"2e":"transparent", border:"1px solid "+(aktif?d.c:T.border), borderTop:"4px solid "+(aktif||gecti||n>0?d.c:T.border), borderRadius:8, padding:"5px 7px", opacity:(aktif||gecti||n>0)?1:0.6 }}>
+                    <button key={d.id} onClick={()=>{ if (d.disari) { const ids = (s.kalemler||[]).filter(k => !["tamam","teslim","hurda"].includes(kdd[k.id]||k.durum||"baslanmadi")).map(k=>k.id); if (ids.length) setDisariSor({ sipId:s.id, kalemIds:ids, a:"", n:"" }); return; } topluDurum(s,d.id); sipDurumKaydet(s.id,d.id); }} style={{ minWidth:0, textAlign:"left", cursor:"pointer", background:aktif?d.c+"2e":"transparent", border:"1px solid "+(aktif?d.c:T.border), borderTop:"4px solid "+(aktif||gecti||n>0?d.c:T.border), borderRadius:8, padding:"5px 7px", opacity:(aktif||gecti||n>0)?1:0.6 }}>
                       <div style={{ fontSize:11, fontWeight:600, color:aktif||n>0?d.c:"#998a6e", whiteSpace:"nowrap" }}>{gecti&&!n?"✓ ":""}{durumEtiket(d)}</div>
                       <div style={{ fontSize:15, fontWeight:600, color:T.text, lineHeight:1.2 }}>{n>0?n:"–"}{n>0&&<span style={{ fontSize:10, fontWeight:600, color:"#998a6e" }}> adet</span>}</div>
                       <div style={{ fontSize:10, color:"#998a6e" }}>{h?new Date(h.tarih).toLocaleDateString("tr-TR",{day:"2-digit",month:"short"}):" "}</div>
@@ -18140,6 +18162,11 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                         : <span><b onClick={()=>setKfDuz({ id:s.id+"|"+k.id, sid:s.id, kid:k.id, val:String(kfMevcut(k).dolar ?? "") })} title="Fiyatı değiştir (müşteri bazlı; sonra genel fiyat sorulur)" style={{ color:"var(--goldtext)", cursor:"pointer", textDecoration:"underline dotted", textUnderlineOffset:3 }}>${fN(grUSD,2)}</b>/gr · {ad} × {fN(hc.iscilikUSD,1)} = <b style={{ color:"var(--goldtext)" }}>{kfUSD(hc.iscilikUSD*ad)}</b></span>}
                       {s.altinKgUSD > 0 && <b style={{ color: dus ? "#e85a4f" : "#6abf69" }}>{fN(satisK,3)} mly{dus ? " ⚠" : ""}</b>}
                     </div>; })()}
+                  {mev==="disarida" && (() => { const b = disariBilgi(s, k.id); return (
+                    <div onClick={()=>setDisariSor({ sipId:s.id, kalemIds:[k.id], a:b.a, n:b.n, duzenle:true })} title="Atölye / not düzelt" style={{ marginTop:5, display:"inline-flex", gap:6, alignItems:"center", flexWrap:"wrap", padding:"3px 9px", borderRadius:7, cursor:"pointer", fontSize:11.5, fontWeight:700, color:b.gec?"#e85a4f":"#0ea5e9", background:(b.gec?"#e85a4f":"#0ea5e9")+"14", border:"1px solid "+(b.gec?"#e85a4f":"#0ea5e9")+"55" }}>
+                      🏭 {b.a || "Atölye yazılmamış"}{b.gun!=null && <span>· {b.gun} gün</span>}{b.n && <span style={{ fontWeight:500, color:"#998a6e" }}>· {b.n}</span>}
+                      <span onClick={e=>{ e.stopPropagation(); disariGeldi(s,k); }} style={{ marginLeft:4, padding:"1px 8px", borderRadius:6, background:"#6abf6922", border:"1px solid #6abf6977", color:"#6abf69" }}>✓ Geldi</span>
+                    </div>); })()}
                   {(hA>0||iA>0||tA>0) && <div style={{ display:"flex", gap:5, marginTop:5, flexWrap:"wrap" }}>
                     {hA>0 && rozet("Hurda "+hA,"#e85a4f")}{iA>0 && rozet("İade "+iA,"#a78bfa")}{tA>0 && rozet("Tamir "+tA,"#5b9bd5")}
                   </div>}
@@ -18462,7 +18489,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
         </div>
       </div>
       {siparisler.length>0 && (() => {
-        const asamalar = durumSecenekleri();
+        const asamalar = durumSecenekleri().filter(d => !d.disari); // Dışarıda ayrı kutu (ay süzgecinden bağımsız)
         const acik = o => (o.onayDurum !== "bekliyor" && o.onayDurum !== "askida") && o.onayDurum!=="red" && o.onayDurum!=="iptal";
         const kalemler = [];
         // Aylar görünümünde aşama kutuları SEÇİLİ AY(LAR)ı sayar: kalem, ay dilimine göre (MSK: teslim edilen teslim ayında, devreden sonraki ayda)
@@ -18522,10 +18549,70 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                     if (AKTIF_SIRKET_ONEK==="") { // MSK: ayrı panel yok — aşama süzgeci aşağıdaki ay görünümünü yerinde süzer; eşleşen siparişlerin olduğu aylar otomatik açılır
                       if (!on) { const ks = new Set(); siparisler.forEach(sp => { if ((sp.onayDurum === "bekliyor" || sp.onayDurum === "askida")||sp.onayDurum==="red"||sp.onayDurum==="iptal") return; const kd0 = sp.kalemDurumlar||{}; if ((sp.kalemler||[]).some(k => { const q0 = kd0[k.id]||k.durum||"baslanmadi"; return (q0==="cizimde"?"baslanmadi":q0)===d.id; })) ks.add(sp.planAy || ayAnahtar(sp.tarih)); }); if (ks.size && !(ayFiltre && l.length)) setSipAyAcik([...ks]); }
                     } else if (!on) setTimeout(()=>{ try { const el=document.getElementById("sip-asama-panel"); if (el) el.scrollIntoView({ block:"nearest", behavior:"smooth" }); } catch(e){} }, 60); }, !l.length&&!on); }),
+                  ...(AKTIF_SIRKET_ONEK==="" ? [(() => { let n = 0, gecN = 0; siparisler.filter(acik).forEach(sp0 => { if (sipMusF && !sipAramaUyar(sp0, sipMusF)) return; if (sipMus && musAdiS(sp0)!==sipMus) return; const kd0 = sp0.kalemDurumlar||{}; (sp0.kalemler||[]).forEach(k => { if ((kd0[k.id]||k.durum)!=="disarida") return; n += Number(k.adet)||1; if (disariBilgi(sp0,k.id).gec) gecN++; }); });
+                    return kutu("disarida", "🏭 Dışarıda", "#0ea5e9", n, "adet", gecN ? gecN+" kalem 7+ gün" : "", disariAcik, ()=>setDisariAcik(v=>!v), !n && !disariAcik); })()] : []),
                   ...[["teslimgecti","Teslimi geçen","#d9736b"]].map(([id,l,col])=>{ const f=filtreler.find(x=>x.id===id); const on=!sipAsama && sipFiltre===id; return kutu(id,l,col,f?f.cnt:0,"sipariş","", on, ()=>{ setSipAsama(""); setSipFiltre(on?"tumu":id); }, !(f&&f.cnt)&&!on); })
                 ];
               })()}
             </div>
+            {disariAcik && AKTIF_SIRKET_ONEK==="" && (() => { // MSK: dışarıdaki atölyelerde bekleyen kalemler — tüm aylar
+              const satir = [];
+              siparisler.filter(acik).forEach(sp0 => { if (sipMusF && !sipAramaUyar(sp0, sipMusF)) return; if (sipMus && musAdiS(sp0)!==sipMus) return; const kd0 = sp0.kalemDurumlar||{};
+                (sp0.kalemler||[]).forEach(k => { if ((kd0[k.id]||k.durum)!=="disarida") return; satir.push({ sp:sp0, k, b:disariBilgi(sp0,k.id) }); }); });
+              const atl = [...new Set(satir.map(x=>x.b.a||"—"))].sort((x,y)=>x.localeCompare(y,"tr"));
+              const gor = satir.filter(x => !disariAtF || (x.b.a||"—")===disariAtF).sort((x,y)=>(y.b.gun||0)-(x.b.gun||0));
+              return (
+                <div style={{ marginTop:8, background:T.card, border:"1px solid #0ea5e988", borderRadius:12, padding:12 }}>
+                  <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", gap:8, flexWrap:"wrap", marginBottom:8 }}>
+                    <span style={{ fontSize:14, fontWeight:600, color:"#0ea5e9" }}>🏭 Dışarıda — {gor.length} kalem · {gor.reduce((a,x)=>a+(Number(x.k.adet)||1),0)} adet</span>
+                    <button onClick={()=>setDisariAcik(false)} style={{ ...GH, fontSize:11, padding:"4px 10px" }}>✕ Kapat</button>
+                  </div>
+                  {atl.length>1 && <div style={{ display:"flex", gap:5, flexWrap:"wrap", marginBottom:8 }}>
+                    {["",...atl].map(a=><button key={a||"_"} onClick={()=>setDisariAtF(a)} style={{ ...GH, fontSize:11, padding:"4px 10px", borderColor:disariAtF===a?"#0ea5e9":undefined, color:disariAtF===a?"#0ea5e9":undefined }}>{a||"Tüm atölyeler"}{a ? " ("+satir.filter(x=>(x.b.a||"—")===a).length+")" : ""}</button>)}
+                  </div>}
+                  {!gor.length && <div style={{ fontSize:12, color:"#998a6e" }}>Dışarıda kalem yok. Kalemin aşamasını "Dışarıda" seçince burada görünür.</div>}
+                  <div style={{ display:"flex", flexDirection:"column", gap:5 }}>
+                    {gor.map(({ sp:sp0, k, b }) => (
+                      <div key={sp0.id+"|"+k.id} style={{ display:"flex", alignItems:"center", gap:10, flexWrap:"wrap", padding:"6px 8px", borderRadius:8, border:"1px solid "+(b.gec?"#e85a4f77":T.border), background:b.gec?"rgba(232,90,79,0.07)":"transparent" }}>
+                        {k.foto ? <img loading="lazy" src={k.foto} alt="" style={{ width:38, height:38, objectFit:"cover", borderRadius:6 }}/> : <div style={{ width:38, height:38, borderRadius:6, background:"rgba(255,255,255,0.04)" }}/>}
+                        <div onClick={()=>ac(sp0.id)} style={{ flex:"1 1 160px", minWidth:0, cursor:"pointer" }}>
+                          <div style={{ fontSize:13, fontWeight:600, color:"var(--goldtext)" }}>{k.kod||k.ad} <span style={{ color:T.text, fontWeight:500 }}>× {Number(k.adet)||1}</span></div>
+                          <div style={{ fontSize:11.5, color:"#998a6e" }}>{musAdiS(sp0)}{sp0.siparisNo ? " · "+sp0.siparisNo : ""}{b.n ? " · "+b.n : ""}</div>
+                        </div>
+                        <div onClick={()=>setDisariSor({ sipId:sp0.id, kalemIds:[k.id], a:b.a, n:b.n, duzenle:true })} title="Atölye / not düzelt" style={{ fontSize:12.5, fontWeight:700, color:b.a?"#0ea5e9":"#e0a33a", cursor:"pointer", minWidth:90 }}>🏭 {b.a||"Atölye yaz"}</div>
+                        <div style={{ fontSize:12.5, fontWeight:700, color:b.gec?"#e85a4f":T.text, minWidth:58, textAlign:"right" }}>{b.gun!=null ? b.gun+" gün" : "—"}{b.gec ? " ⚠" : ""}</div>
+                        <button onClick={()=>disariGeldi(sp0,k)} style={{ ...GH, fontSize:11.5, padding:"5px 10px", color:"#6abf69", borderColor:"#6abf6977" }}>✓ Geldi</button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
+            {disariSor && (
+              <Modal open={!!disariSor} onClose={()=>setDisariSor(null)} title={disariSor.duzenle ? "Dışarıdaki kalem — atölye" : "🏭 Dışarıya ver"} T={T}>
+                {(() => { const sp = siparisler.find(x=>x.id===disariSor.sipId); const ks = ((sp&&sp.kalemler)||[]).filter(k=>disariSor.kalemIds.includes(k.id)); return (
+                  <div style={{ fontSize:12, fontWeight:700, marginBottom:10, padding:"6px 10px", background:"rgba(14,165,233,0.08)", borderRadius:6 }}>
+                    {sp ? musAdiS(sp)+" · " : ""}{ks.slice(0,4).map(k=>(k.kod||k.ad)+" ×"+(k.adet||1)).join(", ")}{ks.length>4 ? " +"+(ks.length-4) : ""}
+                  </div>); })()}
+                <Fl label="Atölye" T={T}>
+                  <input list="disari-atolyeler" autoFocus value={disariSor.a} onChange={e=>setDisariSor(p=>({...p, a:e.target.value}))} placeholder="Atölye adı" style={{ ...IS, padding:"9px 10px", fontSize:15, fontWeight:700 }}/>
+                  <datalist id="disari-atolyeler">{disariAtolyeler().map(a=><option key={a} value={a}/>)}</datalist>
+                </Fl>
+                <Fl label="Not (isteğe bağlı)" T={T}>
+                  <input value={disariSor.n} onChange={e=>setDisariSor(p=>({...p, n:e.target.value}))} placeholder="örn. taşları verildi, cuma gelecek" style={{ ...IS, padding:"8px 10px", fontSize:13 }}/>
+                </Fl>
+                <div style={{ fontSize:11, color:"#998a6e", lineHeight:1.5 }}>Kalem "Dışarıda" aşamasına geçer; 7 günü geçince kırmızı yanar. Mal gelince "✓ Geldi" → Bitti (kasada).</div>
+                <div style={{ display:"flex", gap:8, marginTop:12 }}>
+                  <button onClick={()=>setDisariSor(null)} style={{ flex:1, padding:"9px", background:"rgba(255,255,255,0.05)", border:"1px solid rgba(255,255,255,0.1)", borderRadius:8, color:"#998a6e", fontSize:11, fontWeight:700, cursor:"pointer" }}>İptal</button>
+                  <button onClick={()=>{
+                    if (!(disariSor.a||"").trim()) { toastGoster("hata", "Atölye adını yazın"); return; }
+                    disariVer(disariSor.sipId, disariSor.kalemIds, disariSor.a, disariSor.n, !!disariSor.duzenle);
+                    toastGoster("ok", disariSor.duzenle ? "Atölye bilgisi güncellendi" : disariSor.kalemIds.length+" kalem dışarıda: "+disariSor.a.trim());
+                    setDisariSor(null);
+                  }} style={{ flex:1, padding:"9px", background:"rgba(14,165,233,0.2)", border:"1px solid rgba(14,165,233,0.5)", borderRadius:8, color:"#0ea5e9", fontSize:12, fontWeight:800, cursor:"pointer" }}>{disariSor.duzenle ? "Kaydet" : "Dışarıya ver"}</button>
+                </div>
+              </Modal>
+            )}
             {sipAsama && sd && AKTIF_SIRKET_ONEK!=="" && (
               <div id="sip-asama-panel" style={{ marginTop:8, background:T.card, border:"1px solid "+sd.c+"88", borderRadius:12, padding:12 }}>
                 <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:8 }}>
