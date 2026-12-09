@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "9 Ara 13:45"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "9 Ara 14:00"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -9619,6 +9619,13 @@ function buildSetKatalogHTML(baslik, setler, duzen, hedefAyar) {
 // 7 Ara: katalog PDF'inde ölçü / renk grubu tek kutu — listede grubun bir üyesi bile varsa tüm grup (tam katalogdan) tek kutuda; altta ölçü+gram, renk noktaları
 // Fare ile büyütme bitince transform-origin merkeze dönsün — yoksa fotoğrafın kendi ölçeği (fotoS) son fare noktasına göre uygulanır ve foto yerine tam oturmaz
 function zoomSifirla(img) { if (!img) return; setTimeout(() => { const kap = img.parentElement; if (kap && kap.matches && kap.matches(":hover")) return; img.style.transformOrigin = ""; }, 380); }
+// Set kartlarını aile aile diz: aynı ürün ailesinin (ör. taşsız seti) renkleri yan yana Y → R → W; aileler ilk göründükleri sırada
+function setAileSirala(liste, anahtarFn) {
+  const RS = { Y: 0, R: 1, W: 2 }; const ilk = new Map();
+  const aile = st => { const k = anahtarFn(st); return k ? String(k).split("#")[0] : "~" + st.id; };
+  liste.forEach((st, i) => { const a = aile(st); if (!ilk.has(a)) ilk.set(a, i); });
+  return liste.map((st, i) => ({ st, i })).sort((x, y) => (ilk.get(aile(x.st)) - ilk.get(aile(y.st))) || ((RS[setRengi(x.st)] ?? 9) - (RS[setRengi(y.st)] ?? 9)) || (x.i - y.i)).map(o => o.st);
+}
 // Setin altın rengi (parçaların çoğunluğu) — ölçü versiyonlu setler renk renk ayrı kartta toplanır (Y seti, R seti, W seti)
 function setRengi(st) { const say = {}; (st.uyeler || []).forEach(x => { const r = x.altinRenk || renkKodCoz(x.kod, []).altin || ""; if (r) say[r] = (say[r] || 0) + 1; }); const e = Object.entries(say).sort((a, b) => b[1] - a[1])[0]; return e ? e[0] : ""; }
 // Set kartı etiketlerinde genişlik: olcuEt ("2,5") ya da mm alanından "2,5 mm"
@@ -11926,6 +11933,7 @@ function VitrinModu({ kod, onizleme }) {
       const arr = ham.filter(s2 => anah(s2) === k).sort((a, b) => olcuSirala(tmsl(a), tmsl(b)));
       const aktif = arr.find(s2 => s2.id === vSetOlcu[k]) || (aktifKol.setId && arr.find(s2 => s2.id === aktifKol.setId)) || arr[Math.floor((arr.length - 1) / 2)]; // paylaşılan linkteki ölçü seçili gelir
       out.push({ ...aktif, olcu: { setler: arr, anahtar: k, tmsl } }); });
+    out.splice(0, out.length, ...setAileSirala(out, anah)); // aynı ailenin renkleri yan yana
     const q = aktifKol.setId ? "" : String(arama || "").trim().toLowerCase();
     return q ? out.filter(st => st.uyeler.some(x => (String(x.kod || "") + " " + String(x.setAd || "")).toLowerCase().includes(q))) : out;
   })();
@@ -17254,7 +17262,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                   const sa = "sog|" + k; const aktif = arr.find(s2 => s2.id === renkAktif[sa]) || arr[Math.floor((arr.length - 1) / 2)];
                   setlerOlcu.push({ ...aktif, olcu: { setler: arr, anahtar: sa } });
                 });
-                const tumSetler = [...setlerOlcu, ...spSetler];
+                const tumSetler = [...setAileSirala(setlerOlcu, sogAnahtar), ...spSetler];
                 const SLOT_TANIM = { K: { kat:["kolye","pendant"], l:"KOLYE / PENDANT" }, R: { kat:["yuzuk"], l:"YÜZÜK" }, E: { kat:["kupe"], l:"KÜPE" }, B: { kat:["bileklik","bilezik"], l:"BİLEKLİK" } };
                 const kullanilan = ["K","R","E","B"].filter(k => tumSetler.some(st => st.uyeler.some(x => SLOT_TANIM[k].kat.includes(x.kategori))));
                 const duzen = setBolumK.set && Array.isArray(setBolumK.setDuzen) && setBolumK.setDuzen.length ? ["K","R","E","B"].filter(k => setBolumK.setDuzen.includes(k)) : (kullanilan.length >= 2 ? kullanilan : ["K","R","E","B"]);
@@ -23312,7 +23320,9 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
           const tmsl = st => st.uyeler.find(u => u.kategori === "kolye" || u.kategori === "pendant") || st.uyeler.find(u => u.olcuGrup) || st.uyeler[0];
           const al = () => {
             if (!secilen.length) { alert("Hiç set seçilmedi!"); return; }
-            const veri = secilen.map(st => ({ ad: adOf(st), uyeler: st.uyeler, olcu: st.olcu ? st.olcu.setler.map(s2 => ({ et: (() => { const e = olcuEtiket(tmsl(s2)); return /^[\d.,]+$/.test(e) ? e + " mm" : e; })(), uyeler: s2.uyeler, aktif: s2.id === st.id })) : null }));
+            // 9 Ara: ölçü versiyonlu setlerde PDF fotoğrafları EN BÜYÜK ölçüden (ör. 4 mm) — müşteri modeli net görsün; tabloda o satır vurgulu
+            const veri = secilen.map(st => { const g = st.olcu ? st.olcu.setler[st.olcu.setler.length - 1] : st;
+              return { ad: adOf(st.olcu ? { ...st, ad: undefined, uyeler: g.uyeler } : st), uyeler: g.uyeler, olcu: st.olcu ? st.olcu.setler.map(s2 => ({ et: (() => { const e = olcuEtiket(tmsl(s2)); return /^[\d.,]+$/.test(e) ? e + " mm" : e; })(), uyeler: s2.uyeler, aktif: s2.id === g.id })) : null }; });
             downloadPDF(buildSetKatalogHTML(kolAdGoster(kolAd || "Setler"), veri, duzen, setPdf.ayar), (kolAd || "setler") + "-" + setPdf.ayar);
           };
           return (
