@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "9 Ara 16:50"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "9 Ara 16:55"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -9613,7 +9613,7 @@ function buildSetKatalogHTML(baslik, setler, duzen, hedefAyar) {
     if (!x) return "<div class='sl' style='" + stil + "'></div>";
     const tr = fotoYCss((Number(x.fotoY) || 0) + (Number(x.setFotoY) || 0), (Number(x.fotoS) || 1) * (Number(x.setFotoS) || 1) * (kolye || bil ? 1 : 1.25));
     const fit = kolye ? "object-fit:cover;object-position:50% 85%;" : (bil ? "object-fit:cover;" : "object-fit:contain;");
-    return "<div class='sl' style='" + stil + "'>" + (x.foto ? "<img src='" + kac(x.foto) + "' style='" + fit + tr + "'/>" : "") + "<span class='lb'>" + kac(x.kod) + (mmEt(x) ? " · " + kac(mmEt(x)) : "") + "<i>" + f2(gr(x)) + " gr</i></span></div>";
+    return "<div class='sl' style='" + stil + "'>" + (x.foto ? "<img src='" + kac(x.foto) + "' style='" + fit + tr + "'/>" : "") + "<span class='lb'>" + kac(x.kod) + "</span></div>"; // 9 Ara: fotoğraflar en büyük ölçüden — üzerinde yalnız kod; gramlar alttaki ölçü tablosunda
   };
   const setHTML = (st) => {
     const yer = {}; duzen.forEach(k => { yer[k] = slotBul(st.uyeler, k); });
@@ -9623,7 +9623,7 @@ function buildSetKatalogHTML(baslik, setler, duzen, hedefAyar) {
     else ust.forEach((k, i) => { h += slotHTML(yer[k], "aspect-ratio:" + (ust.length === 3 && i === 0 && k === "K" ? "1.5/1" : (ust.length <= 2 ? "1/0.9" : "1/1")), yer[k] && yer[k].kategori === "kolye", false); });
     if (altVar) h += slotHTML(yer.B, "grid-column:1/-1;aspect-ratio:" + (ust.length <= 2 ? "10/2.2" : "10/1.49"), false, true);
     const top = st.uyeler.reduce((a, x) => a + gr(x), 0);
-    h += "</div><div class='ft'><b>" + kac(st.ad) + "</b><span>" + st.uyeler.length + " parça · " + ayar + "</span><span class='tp'>" + f2(top) + " gr</span></div>";
+    h += "</div><div class='ft'><b>" + kac(st.ad) + "</b><span>" + st.uyeler.length + " parça · " + ayar + "</span>" + (st.olcu && st.olcu.length > 1 ? "" : "<span class='tp'>" + f2(top) + " gr</span>") + "</div>"; // ölçü tablosu varsa toplam gram yalnız tabloda
     if (st.olcu && st.olcu.length > 1) {
       const kolonlar = duzen.filter(k => st.olcu.some(o => slotBul(o.uyeler, k)));
       h += "<table><thead><tr><th>Ölçü</th>" + kolonlar.map(k => "<th>" + KAT_AD[k] + "</th>").join("") + "<th class='r'>Toplam</th></tr></thead><tbody>";
