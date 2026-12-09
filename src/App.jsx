@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "9 Ara 01:35"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "9 Ara 13:15"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -9586,7 +9586,7 @@ function buildSetKatalogHTML(baslik, setler, duzen, hedefAyar) {
     if (!x) return "<div class='sl' style='" + stil + "'></div>";
     const tr = fotoYCss((Number(x.fotoY) || 0) + (Number(x.setFotoY) || 0), (Number(x.fotoS) || 1) * (Number(x.setFotoS) || 1) * (kolye || bil ? 1 : 1.25));
     const fit = kolye ? "object-fit:cover;object-position:50% 85%;" : (bil ? "object-fit:cover;" : "object-fit:contain;");
-    return "<div class='sl' style='" + stil + "'>" + (x.foto ? "<img src='" + kac(x.foto) + "' style='" + fit + tr + "'/>" : "") + "<span class='lb'>" + kac(x.kod) + "<i>" + f2(gr(x)) + " gr</i></span></div>";
+    return "<div class='sl' style='" + stil + "'>" + (x.foto ? "<img src='" + kac(x.foto) + "' style='" + fit + tr + "'/>" : "") + "<span class='lb'>" + kac(x.kod) + (mmEt(x) ? " · " + kac(mmEt(x)) : "") + "<i>" + f2(gr(x)) + " gr</i></span></div>";
   };
   const setHTML = (st) => {
     const yer = {}; duzen.forEach(k => { yer[k] = slotBul(st.uyeler, k); });
@@ -9616,6 +9616,8 @@ function buildSetKatalogHTML(baslik, setler, duzen, hedefAyar) {
   return h + "</body></html>";
 }
 // 7 Ara: katalog PDF'inde ölçü / renk grubu tek kutu — listede grubun bir üyesi bile varsa tüm grup (tam katalogdan) tek kutuda; altta ölçü+gram, renk noktaları
+// Set kartı etiketlerinde genişlik: olcuEt ("2,5") ya da mm alanından "2,5 mm"
+function mmEt(x) { if (!x) return ""; const e = x.olcuEt || (x.mm != null && x.mm !== "" ? String(x.mm).replace(/\.0+$/, "").replace(".", ",") : ""); return e ? e + " mm" : ""; }
 // Seçili ölçüde olmayan renge geçerken: o rengin en yakın ölçüsü (eşitlikte büyük olan — 3 → 3,5)
 function enYakinOlcu(aday, et) {
   const sayi = e => parseFloat(String(e || "").replace(",", ".")); const h = sayi(et); if (!aday.length) return null; if (!isFinite(h)) return aday[0];
@@ -9673,8 +9675,8 @@ function buildKatalogHTML(kol, modeller, sutun, hedefAyar, kollar, gruplu, tamKa
     + ".cd-kolye-3 .ph img,.cd-kolye-4 .ph img{width:105%;height:105%;object-fit:contain}"
     // 9 Ara: yüzük/küpe vb. kartlarda foto ERP kartıyla AYNI çerçevede (5:4 kutu, %83 cover, yumuşak kenar) — kartta yapılan kaydırma/büyütme PDF'de birebir aynı görünür
     + ".ph,.ph-k,.fk,.ph .ni{-webkit-print-color-adjust:exact;print-color-adjust:exact}" // yazdır/PDF'de foto alanının gri zemini kaybolmasın (yoksa beyaz kart içinde gri kutu "kayık" görünür)
-    + ".ph-k{background:#f0f0f0}"
-    + ".fk{position:absolute;top:50%;left:0;width:100%;aspect-ratio:5/4;max-height:100%;transform:translateY(-50%);overflow:hidden;background:#f0f0f0}"
+    + ".ph-k{background:#f3f3f3}" // render fotoğraflarının kendi zemini #f3f3f3 — aynı ton, kutu sınırı görünmez
+    + ".fk{position:absolute;top:50%;left:0;width:100%;aspect-ratio:5/4;max-height:100%;transform:translateY(-50%);overflow:hidden;background:#f3f3f3}"
     + ".fk img{position:absolute;top:8.5%;left:8.5%;width:83%;height:83%;object-fit:cover;object-position:center;transform:none;-webkit-mask-image:linear-gradient(to right,transparent,#000 7%,#000 93%,transparent),linear-gradient(to bottom,transparent,#000 7%,#000 93%,transparent);-webkit-mask-composite:source-in;mask-image:linear-gradient(to right,transparent,#000 7%,#000 93%,transparent),linear-gradient(to bottom,transparent,#000 7%,#000 93%,transparent);mask-composite:intersect}"
     + ".inf{padding:6px 9px 7px 10px;flex-shrink:0;background:#fff;border-top:1px solid #f0f0f0;border-left:3px solid #1a1a1a}"
     + ".r1{display:flex;justify-content:space-between;align-items:baseline}"
@@ -12551,7 +12553,7 @@ function VitrinModu({ kod, onizleme }) {
           return (
             <div key={anahtar} onClick={() => x && setDetayModel(x)} style={{ position:"relative", background:"#f3f3f3", overflow:"hidden", cursor: x ? "zoom-in" : "default", ...stil }}>
               {x && x.foto ? <img src={x.foto} alt="" style={{ position:"absolute", inset:0, width:"100%", height:"100%", ...fit, ...baz }}/> : null}
-              {x && <span style={{ position:"absolute", left:7, bottom:6, fontSize:10.5, fontWeight:700, background:"rgba(255,255,255,0.94)", color:"#1d1d1f", borderRadius:8, padding:"2px 8px", whiteSpace:"nowrap" }}>{x.kod}{g ? <span style={{ color:"#6e6e73", fontWeight:600, marginLeft:5 }}>{g} gr</span> : null}</span>}
+              {x && <span style={{ position:"absolute", left:7, bottom:6, fontSize:10.5, fontWeight:700, background:"rgba(255,255,255,0.94)", color:"#1d1d1f", borderRadius:8, padding:"2px 8px", whiteSpace:"nowrap" }}>{x.kod}{mmEt(x) ? <span style={{ fontWeight:700, marginLeft:5 }}>· {mmEt(x)}</span> : null}{g ? <span style={{ color:"#6e6e73", fontWeight:600, marginLeft:5 }}>{g} gr</span> : null}</span>}
             </div>
           );
         };
@@ -17271,7 +17273,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                       {x && <div className="st-arac" onClick={e => e.stopPropagation()} style={{ position:"absolute", top:6, right:6, display:"flex", gap:3, zIndex:3 }}>
                         {[["↑", 0, -3, "Yukarı"], ["↓", 0, 3, "Aşağı"], ["⊕", 0.03, 0, "Büyüt"], ["⊖", -0.03, 0, "Küçült"], ["⊙", 0, 0, "Sıfırla"]].map(([l, dS, dY, t]) => <button key={l} onClick={() => setSlotAyar(x, dS, dY)} title={t + " — sadece set kartında"} style={ab}>{l}</button>)}
                       </div>}
-                      {x ? <span style={{ position:"absolute", left:7, bottom:6, fontSize:10.5, fontWeight:700, background:"rgba(255,255,255,0.92)", color:"#1b1f27", borderRadius:8, padding:"2px 8px", whiteSpace:"nowrap", zIndex:2 }}>{x.kod}<span style={{ color:"#4a5568", fontWeight:600, marginLeft:5 }}>{x.gram ? x.gram + " gr" : ""}</span></span>
+                      {x ? <span style={{ position:"absolute", left:7, bottom:6, fontSize:10.5, fontWeight:700, background:"rgba(255,255,255,0.92)", color:"#1b1f27", borderRadius:8, padding:"2px 8px", whiteSpace:"nowrap", zIndex:2 }}>{x.kod}{mmEt(x) && <span style={{ color:"#1b1f27", fontWeight:700, marginLeft:5 }}>· {mmEt(x)}</span>}<span style={{ color:"#4a5568", fontWeight:600, marginLeft:5 }}>{x.gram ? x.gram + " gr" : ""}</span></span>
                          : <span style={{ position:"absolute", inset:0, display:"flex", alignItems:"center", justifyContent:"center", fontSize:10.5, color:"#b8bcc2", letterSpacing:"0.08em" }}>{etk}</span>}
                     </div>
                   );
@@ -23431,7 +23433,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
             </div>
           );
           const kaydet = () => {
-            const eskiId = ana && ana.setId;
+            const eskiId = (ana && ana.setId) || (uyeler.find(x => x.setId) || {}).setId; // "bu ürün" setten çıkarılmış olabilir — set kimliği korunur
             const secKod = new Set(uyeler.map(x => String(x.kod||x.id).toUpperCase()));
             const yeniId = uyeler.length > 1 ? (eskiId || uyeler.map(x=>x.setId).find(Boolean) || uid()) : null;
             const setAdi = String(setModal.ad !== undefined ? setModal.ad : ((ana && ana.setAd) || "")).trim();
@@ -23462,7 +23464,8 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
               ); })()}
               <div style={{ fontSize:11, fontWeight:700, color:T.sub, letterSpacing:"0.06em", marginBottom:6 }}>SETTEKİ ÜRÜNLER · {uyeler.length}</div>
               <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fill,minmax(230px,1fr))", gap:6, marginBottom:14 }}>
-                {uyeler.map(x => kucuk(x, x.id === setModal.modelId ? <span style={{ fontSize:11, color:T.dim }}>bu ürün</span> : <button onClick={() => setSetModal(p => ({ ...p, uyeIdler: p.uyeIdler.filter(id => id !== x.id) }))} title="Setten çıkar" style={{ background:"transparent", border:"none", color:"#e85a4f", fontSize:15, cursor:"pointer" }}>✕</button>))}
+                {uyeler.map(x => kucuk(x, <span style={{ display:"flex", alignItems:"center", gap:6 }}>{x.id === setModal.modelId && <span style={{ fontSize:11, color:T.dim }}>bu ürün</span>}<button onClick={() => setSetModal(p => ({ ...p, uyeIdler: p.uyeIdler.filter(id => id !== x.id) }))} title="Setten çıkar (yanlış eklendiyse)" style={{ background:"transparent", border:"none", color:"#e85a4f", fontSize:15, cursor:"pointer" }}>✕</button></span>))}
+                {uyeler.length === 0 && <div style={{ fontSize:12, color:T.dim, padding:"6px 2px" }}>Sette ürün kalmadı — aşağıdan ekleyin ya da Kaydet ile seti çözün.</div>}
               </div>
               <input autoFocus value={setModal.ara} onChange={e => setSetModal(p => ({ ...p, ara: e.target.value }))} placeholder="Eklenecek ürünün kodu veya adı (ör. AYK2)" style={{ ...IS, marginBottom:8 }}/>
               {adaylar.length > 0 && <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fill,minmax(230px,1fr))", gap:6, maxHeight:280, overflowY:"auto", marginBottom:12 }}>
