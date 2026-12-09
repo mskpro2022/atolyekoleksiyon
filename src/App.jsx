@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "9 Ara 14:30"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "9 Ara 14:45"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -502,7 +502,15 @@ function sonrakiDurumBul(id) { const i = DURUMLAR.findIndex(d => d.id === id); r
 // Bir kalem 3D Print ya da sonrasına geçince (İşleme Al dahil) askıdan çıkar; geçtiği aya yazılır (planAy).
 function sipAskidaMi(s) { return !!s && s.onayDurum === "askida"; }
 function sipBasladiMi(s) { const kd = (s && s.kalemDurumlar) || {}; return ((s && s.kalemler) || []).some(k => !["baslanmadi", "cizimde", "hurda"].includes(kd[k.id] || k.durum || "baslanmadi")); }
-function sipAskidanCikar(s, t) { const r = { ...s }; if (r.onayDurum === "askida") delete r.onayDurum; r.askidanCikis = t; if (!r.planAy) { const d = new Date(t); r.planAy = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); } return r; }
+// Askıdan otomatik çıkış: askıya alındıktan SONRA bir kalem 3D Print ya da sonraki bir aşamaya geçtiyse (üretimdeyken askıya alınan sipariş kendiliğinden çıkmaz)
+function sipAskidanSonraHareket(s) {
+  if (!s) return false; const t0 = Number(s.askidaT) || 0;
+  if (!t0) return sipBasladiMi(s); // yeni sipariş: herhangi bir kalem başladıysa
+  const ag = s.kalemAsamaGecmis || {};
+  return Object.values(ag).some(l => (l || []).some(e => e && Number(e.t) > t0 && !["baslanmadi", "cizimde", "hurda"].includes(e.d)));
+}
+function sipAskiyaAl(s) { return { ...s, onayDurum: "askida", askidaT: Date.now() }; }
+function sipAskidanCikar(s, t) { const r = { ...s }; if (r.onayDurum === "askida") delete r.onayDurum; r.askidanCikis = t; delete r.askidaT; const d = new Date(t); r.planAy = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); return r; } // askıdan çıktığı ayın siparişi olur
 function durumSecenekleri() { const l = DURUMLAR.filter(d => d.id !== "hurda" && d.id !== "cizimde" && !d.gizli); return AKTIF_SIRKET_ONEK === "bsp2_" ? l.filter(d => BSP_DURUM_IDS.includes(d.id)) : l; }
 // Bu anahtarlar şirketten bağımsız (önek ALMAZ) — her iki şirkette ortak kalır
 const SIRKET_BAGIMSIZ = ["atolye_sifre"];
@@ -15272,7 +15280,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
   // ── BSP: "İşleme Al" → önce teslim tarihi sorulur, müşteri vitrinde "İşleme alındı" + teslim tarihini görür ──
   const [islemAlModal, setIslemAlModal] = useState(null); // { id, tarih, istenen }
   useEffect(() => { // askıdaki siparişin bir kalemi 3D Print ya da sonrasına geçtiyse askıdan çıkar, o aya yaz
-    const cik = (siparisler || []).filter(x => sipAskidaMi(x) && sipBasladiMi(x)); if (!cik.length) return;
+    const cik = (siparisler || []).filter(x => sipAskidaMi(x) && sipAskidanSonraHareket(x)); if (!cik.length) return;
     const ids = new Set(cik.map(x => x.id)); const t = Date.now();
     svS(siparisler.map(x => ids.has(x.id) ? sipAskidanCikar({ ...x, islemTarih: x.islemTarih || t }, t) : x));
   }, [siparisler]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -18032,6 +18040,8 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
             {menu("d"+s.id, [
               { l:"📄 Fiyatlı PDF", f:()=>downloadPDF(buildKonfHTML(s,s.altinKgUSD||altinKgUSD,s.mc||madenCarpan,true,modeller,sipSira),(s.musteri||"siparis")+"-fiyatli") },
               { l:"📄 Fiyatsız PDF", f:()=>downloadPDF(buildKonfHTML(s,s.altinKgUSD||altinKgUSD,s.mc||madenCarpan,false,modeller,sipSira),(s.musteri||"siparis")+"-fiyatsiz") },
+              !sipAskidaMi(s) && s.onayDurum!=="red" && s.onayDurum!=="iptal" && s.onayDurum!=="bekliyor" && !["tamam","teslim"].includes(((s.durumGecmisi||[]).slice(-1)[0]||{}).durum) && { l:"⏸ Askıya al (müşteri onayı bekleniyor)", f:()=>{ if (!window.confirm((s.siparisNo||"Sipariş")+" askıya alınsın mı?\n\nAylık siparişlerden ve aşama sayılarından çıkar; kalemler bulundukları aşamada kalır.\nKalem ilerletildiğinde ya da 'Askıdan çıkar' denince bu aya geri döner.")) return; svS(siparisler.map(sp=>sp.id===s.id?sipAskiyaAl(sp):sp)); toastGoster("ok","Sipariş askıya alındı"); } },
+              sipAskidaMi(s) && { l:"▶ Askıdan çıkar (bu aya al)", f:()=>{ const t=Date.now(); svS(siparisler.map(sp=>sp.id===s.id?sipAskidanCikar(sp,t):sp)); toastGoster("ok","Sipariş askıdan çıktı — bu ayın siparişlerinde"); } },
               AKTIF_SIRKET_ONEK!=="bsp2_" && s.onayDurum!=="red" && s.onayDurum!=="iptal" && { l:"≈ Fiyatları model fiyatına eşitle", f:()=>siparisFiyatEsitle(s) },
               AKTIF_SIRKET_ONEK===""  && s.onayDurum!=="red" && s.onayDurum!=="iptal" && s.onayDurum!=="bekliyor" && sipGecmisAyaMi(s) && !["tamam","teslim"].includes(((s.durumGecmisi||[]).slice(-1)[0]||{}).durum) && { l:"✓ Geçmiş sipariş: tamamlandı yap", f:()=>{ if (!window.confirm((s.musteri||"Sipariş")+" siparişinin tüm kalemleri tamamlandı yapılacak (bitiş tarihi siparişin kendi tarihi olur, hesaplara bugün sayılmaz). Devam?")) return; svS(siparisler.map(sp=>sp.id===s.id?sipGecmisTamamla(sp):sp), { gecmisOto:false }); } },
               AKTIF_SIRKET_ONEK!=="bsp2_" && s.durumGecmisi?.length>0 && { l:"📊 Zaman çizelgesi", f:()=>setCizelgeModal(s.id) },
