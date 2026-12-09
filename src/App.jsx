@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "9 Ara 15:30"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "9 Ara 16:50"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -9596,7 +9596,9 @@ function buildSetKatalogHTML(baslik, setler, duzen, hedefAyar) {
   const ustKolon = ust.length === 3 && ust[0] === "K" ? "1.5fr 1fr 1fr" : "repeat(" + Math.max(1, ust.length) + ",1fr)";
   const css = "*{margin:0;padding:0;box-sizing:border-box}body{font-family:Arial,Helvetica,sans-serif;background:#fff;color:#1a1a1a}"
     + "@media print{.np{display:none!important}@page{size:A4 portrait;margin:8mm}}"
-    + ".pg{height:98vh;display:flex;flex-direction:column;gap:9mm;page-break-after:always;padding:2mm 0}.pg:last-child{page-break-after:auto}"
+    + ".pg{height:98vh;display:flex;flex-direction:column;gap:6mm;page-break-after:always;padding:2mm 0}.pg:last-child{page-break-after:auto}"
+    + ".cv{height:98vh;display:flex;flex-direction:column;align-items:center;justify-content:center;page-break-after:always;background:#f3f3f3;-webkit-print-color-adjust:exact;print-color-adjust:exact}.ln{width:44px;height:1px;background:#1a1a1a;margin:14px 0}.cv h1{font-size:28px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;text-align:center}.cv p{margin-top:6px;font-size:14px;color:#333;letter-spacing:.08em}"
+    + ".hd{display:flex;align-items:baseline;justify-content:space-between;padding:0 1mm 2mm;border-bottom:1.5px solid #ccc}.hd b{font-size:13px;font-weight:800;text-transform:uppercase;letter-spacing:.08em}.hd span{font-size:12px;font-weight:700;letter-spacing:.08em}" // 9 Ara: katalog PDF'i gibi kapak + her sayfada başlık/ayar
     + ".st{flex:0 0 auto;border:1px solid #dcdce0;border-radius:10px;overflow:hidden;display:flex;flex-direction:column;background:#fff}"
     + ".gr{display:grid;gap:1px;background:#e3e3e6}"
     + ".sl{position:relative;background:#f3f3f3;overflow:hidden}.sl img{position:absolute;inset:0;width:100%;height:100%;display:block}"
@@ -9633,8 +9635,9 @@ function buildSetKatalogHTML(baslik, setler, duzen, hedefAyar) {
   };
   let h = "<!DOCTYPE html><html><head><meta charset='utf-8'><title>" + kac(baslik) + "</title><style>" + css + "</style></head><body>";
   const sayfa = Math.ceil(setler.length / 2);
+  h += "<div class='cv'><div class='ln'></div><h1>" + kac(baslik) + "</h1><p>" + kac(ayar) + "</p><p style='font-size:11px;color:#777'>" + setler.length + " set</p><div class='ln'></div></div>";
   for (let p = 0; p < sayfa; p++) {
-    h += "<div class='pg'>" + setler.slice(p * 2, p * 2 + 2).map(setHTML).join("") + "<div class='bs'><span>" + kac(baslik) + "</span><span>" + (p + 1) + " / " + sayfa + "</span></div></div>";
+    h += "<div class='pg'><div class='hd'><b>" + kac(baslik) + "</b><span>" + kac(ayar) + "</span></div>" + setler.slice(p * 2, p * 2 + 2).map(setHTML).join("") + "<div class='bs'><span>" + kac(baslik) + "</span><span>" + (p + 1) + " / " + sayfa + "</span></div></div>";
   }
   h += "<button class='np pb' onclick='window.print()'>Yazdir / PDF</button>";
   h += "<script>(function(){var mob=/iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent);if(mob)return;function go(){var l=[].slice.call(document.images);var n=l.filter(function(x){return !x.complete}).length;if(!n){setTimeout(function(){window.print()},400);return;}l.forEach(function(x){if(!x.complete){x.addEventListener('load',c);x.addEventListener('error',c);}});function c(){if(--n<=0)setTimeout(function(){window.print()},400);}}if(document.readyState==='complete')go();else window.addEventListener('load',go);})();<\/script>";
