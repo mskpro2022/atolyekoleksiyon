@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "9 Ara 13:15"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "9 Ara 13:30"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -9616,6 +9616,8 @@ function buildSetKatalogHTML(baslik, setler, duzen, hedefAyar) {
   return h + "</body></html>";
 }
 // 7 Ara: katalog PDF'inde ölçü / renk grubu tek kutu — listede grubun bir üyesi bile varsa tüm grup (tam katalogdan) tek kutuda; altta ölçü+gram, renk noktaları
+// Setin altın rengi (parçaların çoğunluğu) — ölçü versiyonlu setler renk renk ayrı kartta toplanır (Y seti, R seti, W seti)
+function setRengi(st) { const say = {}; (st.uyeler || []).forEach(x => { const r = x.altinRenk || renkKodCoz(x.kod, []).altin || ""; if (r) say[r] = (say[r] || 0) + 1; }); const e = Object.entries(say).sort((a, b) => b[1] - a[1])[0]; return e ? e[0] : ""; }
 // Set kartı etiketlerinde genişlik: olcuEt ("2,5") ya da mm alanından "2,5 mm"
 function mmEt(x) { if (!x) return ""; const e = x.olcuEt || (x.mm != null && x.mm !== "" ? String(x.mm).replace(/\.0+$/, "").replace(".", ",") : ""); return e ? e + " mm" : ""; }
 // Seçili ölçüde olmayan renge geçerken: o rengin en yakın ölçüsü (eşitlikte büyük olan — 3 → 3,5)
@@ -11907,7 +11909,7 @@ function VitrinModu({ kod, onizleme }) {
   const vSetler = (() => {
     if (!aktifKol || tumGorunum || (!aktifKol.set && !aktifKol.setId)) return [];
     const tmsl = st => st.uyeler.find(u => u.kategori === "kolye" || u.kategori === "pendant") || st.uyeler.find(u => u.olcuGrup) || st.uyeler[0];
-    const anah = st => { const gg = st.uyeler.map(x => x.olcuGrup); return gg.length && gg.every(Boolean) ? [...new Set(gg)].sort().join("|") : null; };
+    const anah = st => { const gg = st.uyeler.map(x => x.olcuGrup); return gg.length && gg.every(Boolean) ? [...new Set(gg)].sort().join("|") + "#" + setRengi(st) : null; };
     let ham;
     if (aktifKol.setId) { // tek set sayfası (Set › ya da paylaşılan set linki): set + varsa ölçü versiyonları (6/8/10) tek kartta
       const g = new Set(), hepsi = [];
@@ -17237,7 +17239,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                 spSetler.forEach(st => st.varyant.forEach(x => setliKod.add(String(x.kod||x.id).toUpperCase())));
                 // Ölçü versiyonlu setler: tüm parçaları aynı ölçü gruplarındaysa (M6 seti, M8 seti, M10 seti) TEK set kartı + ölçü çipleri
                 const setTemsil = st => st.uyeler.find(u => u.kategori === "kolye" || u.kategori === "pendant") || st.uyeler.find(u => u.olcuGrup) || st.uyeler[0];
-                const sogAnahtar = st => { const g = st.uyeler.map(x => x.olcuGrup); return g.length && g.every(Boolean) ? [...new Set(g)].sort().join("|") : null; };
+                const sogAnahtar = st => { const g = st.uyeler.map(x => x.olcuGrup); return g.length && g.every(Boolean) ? [...new Set(g)].sort().join("|") + "#" + setRengi(st) : null; }; // renk de anahtarda: her renk ayrı kart, içinde ölçü çipleri
                 const sogSay = new Map(); setler.forEach(st => { const k = sogAnahtar(st); if (k) sogSay.set(k, (sogSay.get(k) || 0) + 1); });
                 const setlerOlcu = []; const sogYapildi = new Set();
                 setler.forEach(st => {
