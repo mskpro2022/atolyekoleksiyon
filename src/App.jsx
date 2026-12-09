@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "9 Ara 13:30"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "9 Ara 13:35"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -9576,6 +9576,7 @@ function buildSetKatalogHTML(baslik, setler, duzen, hedefAyar) {
     + ".st{flex:0 0 auto;border:1px solid #dcdce0;border-radius:10px;overflow:hidden;display:flex;flex-direction:column;background:#fff}"
     + ".gr{display:grid;gap:1px;background:#e3e3e6}"
     + ".sl{position:relative;background:#f3f3f3;overflow:hidden}.sl img{position:absolute;inset:0;width:100%;height:100%;display:block}"
+    + ".sl,.gr{-webkit-print-color-adjust:exact;print-color-adjust:exact}" // PDF'e çevirirken gri zemin basılsın — yoksa foto kaydırılınca kutuda beyaz şerit kalıyor
     + ".lb{position:absolute;left:6px;bottom:5px;font-size:9.5px;font-weight:700;background:rgba(255,255,255,0.94);border-radius:7px;padding:2px 7px;white-space:nowrap}.lb i{font-style:normal;color:#4a5568;font-weight:600;margin-left:4px}"
     + ".ft{display:flex;align-items:center;gap:8px;padding:6px 10px;border-top:1px solid #dedee2}.ft b{font-size:13px}.ft span{font-size:10px;color:#666}.ft .tp{margin-left:auto;font-size:12.5px;font-weight:700}"
     + "table{width:100%;border-collapse:collapse;font-size:10px}td,th{padding:3px 10px;text-align:left}th{font-weight:600;color:#888;font-size:9px;text-transform:uppercase;letter-spacing:.06em}td.r,th.r{text-align:right}tr.on td{font-weight:700}tbody tr{border-top:1px solid #f0f0f2}"
