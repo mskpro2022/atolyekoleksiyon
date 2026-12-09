@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "9 Ara 14:00"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "9 Ara 14:30"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -89,8 +89,8 @@ const DURUMLAR = [
   { id: "dokum",      l: "Dokumde",       c: "#e8833a", s: 4 },
   { id: "tezgah",     l: "Tezgahta",      c: "#5b9bd5", s: 5 },
   { id: "cila",       l: "Cilada",        c: "#d4a017", s: 6 },
-  { id: "tas_dus",    l: "Tas Dusuk",     c: "#c27ba0", s: 7 },
-  { id: "kalite",     l: "Kalite",        c: "#9b59b6", s: 8 },
+  { id: "tas_dus",    l: "Tas Dusuk",     c: "#c27ba0", s: 7, gizli: true }, // 9 Ara: kaldırıldı — yalnız eski geçmiş kayıtlarının etiketi için duruyor
+  { id: "kalite",     l: "Kalite",        c: "#9b59b6", s: 8, gizli: true },
   { id: "teslim",     l: "Bitti (kasada)", c: "#2ecc71", s: 9 },   // MSK: üretim bitti, kasada, müşteriye teslim bekliyor (BSP: "Müşteriye teslim edildi" adıyla kullanır)
   { id: "tamam",      l: "Teslim edildi", c: "#6abf69", s: 10 },  // MSK: müşteriye teslim edildi
   { id: "hurda",      l: "Hurda",         c: "#e85a4f", s: -1 },
@@ -100,7 +100,7 @@ const DURUMLAR = [
 // devredilmiş siparişin bitmemiş kalemleri "hayalet" (soluk, ay toplamına girmez); Bitti (kasada) kalemler net.
 // Tek parçaysa siparişin kendisini döndürür (hiçbir şey değişmez); bölünürse {..s, kalemler:alt küme, _dilim:{ay,tur,n,top}} dilimleri.
 function sipAyDilimle(s, ayAn, bitisT) {
-  if (!s || s.gecmisYukleme || ["bekliyor","red","iptal"].includes(s.onayDurum) || !(s.kalemler||[]).length) return [s];
+  if (!s || s.gecmisYukleme || ["bekliyor","askida","red","iptal"].includes(s.onayDurum) || !(s.kalemler||[]).length) return [s];
   const P = s.planAy || ayAn(s.tarih);
   const kd = s.kalemDurumlar||{}, td = s.kalemTeslimTarih||{}, tm = s.kalemTamamTarih||{};
   const devir = !!s.ayDevirKaynak && P > s.ayDevirKaynak;
@@ -496,7 +496,14 @@ function setSirketOnek(onek) {
 const BSP_DURUM_IDS = ["baslanmadi","dokum","teslim"];
 const BSP_DURUM_AD  = { baslanmadi:"İşleme alındı", cizimde:"Çiziliyor", dokum:"Makineye atıldı", teslim:"Müşteriye teslim edildi" };
 function durumEtiket(d) { return (AKTIF_SIRKET_ONEK === "bsp2_" && BSP_DURUM_AD[d.id]) ? BSP_DURUM_AD[d.id] : d.l; }
-function durumSecenekleri() { const l = DURUMLAR.filter(d => d.id !== "hurda" && d.id !== "cizimde"); return AKTIF_SIRKET_ONEK === "bsp2_" ? l.filter(d => BSP_DURUM_IDS.includes(d.id)) : l; }
+// Gizli (kaldırılmış) aşamaları atlayarak sonraki aşama
+function sonrakiDurumBul(id) { const i = DURUMLAR.findIndex(d => d.id === id); return i < 0 ? undefined : DURUMLAR.slice(i + 1).find(d => !d.gizli && d.id !== "hurda"); }
+// ═══ ASKIDA SİPARİŞ ═══ Yeni sipariş müşteri onayı beklerken "askıda" (onayDurum: "askida"): aylık siparişlere/aşamalara girmez.
+// Bir kalem 3D Print ya da sonrasına geçince (İşleme Al dahil) askıdan çıkar; geçtiği aya yazılır (planAy).
+function sipAskidaMi(s) { return !!s && s.onayDurum === "askida"; }
+function sipBasladiMi(s) { const kd = (s && s.kalemDurumlar) || {}; return ((s && s.kalemler) || []).some(k => !["baslanmadi", "cizimde", "hurda"].includes(kd[k.id] || k.durum || "baslanmadi")); }
+function sipAskidanCikar(s, t) { const r = { ...s }; if (r.onayDurum === "askida") delete r.onayDurum; r.askidanCikis = t; if (!r.planAy) { const d = new Date(t); r.planAy = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); } return r; }
+function durumSecenekleri() { const l = DURUMLAR.filter(d => d.id !== "hurda" && d.id !== "cizimde" && !d.gizli); return AKTIF_SIRKET_ONEK === "bsp2_" ? l.filter(d => BSP_DURUM_IDS.includes(d.id)) : l; }
 // Bu anahtarlar şirketten bağımsız (önek ALMAZ) — her iki şirkette ortak kalır
 const SIRKET_BAGIMSIZ = ["atolye_sifre"];
 function sirketAnahtar(k) {
@@ -531,7 +538,7 @@ function sipGeriDurum(liste) {
   return en;
 }
 function sipDurumEsitle(sp) {
-  if (!sp || ["bekliyor","red","iptal"].includes(sp.onayDurum) || !Array.isArray(sp.kalemler) || !sp.kalemler.length) return sp;
+  if (!sp || ["bekliyor","askida","red","iptal"].includes(sp.onayDurum) || !Array.isArray(sp.kalemler) || !sp.kalemler.length) return sp;
   const kd = sp.kalemDurumlar || {};
   const geri = sipGeriDurum(sp.kalemler.map(k => kd[k.id] || k.durum || "baslanmadi"));
   if (!geri) return sp;
@@ -546,7 +553,7 @@ function sipDurumEsitle(sp) {
   return { ...sp, ...ek, durumGecmisi: [...g, { durum: geri, tarih: t, manuel: false, oto: true }] };
 }
 function sipBitisUyumla(sp) {
-  if (!sp || sp.onayDurum === "bekliyor" || sp.onayDurum === "red" || sp.onayDurum === "iptal") return sp;
+  if (!sp || (sp.onayDurum === "bekliyor" || sp.onayDurum === "askida") || sp.onayDurum === "red" || sp.onayDurum === "iptal") return sp;
   const kd = sp.kalemDurumlar || {};
   const dl = (sp.kalemler || []).map(k => kd[k.id] || k.durum || "baslanmadi").filter(x => x !== "hurda");
   if (!dl.length || !dl.every(x => x === "tamam" || x === "teslim")) return sp;
@@ -4534,7 +4541,7 @@ function KarlilikRaporuEkrani({ T, GH, siparisler: siparislerHam, tumSip, usdTry
             if (g.para_birimi === "USD") { if (kurR) sg += t*kurR; else sgEksik = true; } else sg += t;
           });
           let plGram = 0;
-          (tumSip || siparisler || []).filter(sp => (sp.planAy || ayAnahR(sp.tarih)) === a && sp.onayDurum!=="red" && sp.onayDurum!=="iptal" && sp.onayDurum!=="bekliyor").forEach(sp => (sp.kalemler||[]).forEach(k => {
+          (tumSip || siparisler || []).filter(sp => (sp.planAy || ayAnahR(sp.tarih)) === a && sp.onayDurum!=="red" && sp.onayDurum!=="iptal" && (sp.onayDurum !== "bekliyor" && sp.onayDurum !== "askida")).forEach(sp => (sp.kalemler||[]).forEach(k => {
             const durum = (sp.kalemDurumlar||{})[k.id] || k.durum || "baslanmadi"; if (durum === "hurda") return;
             const hc = hesapla(k, k.secilenAyar||k.refAyar, sp.altinKgUSD, sp.mc);
             const du=((sp.kalemHurda)||{})[k.id]||0, ia=((sp.kalemIade)||{})[k.id]||0, ta=((sp.kalemTamir)||{})[k.id]||0;
@@ -4606,7 +4613,7 @@ function KarlilikRaporuEkrani({ T, GH, siparisler: siparislerHam, tumSip, usdTry
           const bekleyen = [];
           const sureler = {}, modelGoz = {}; // gecikme tespiti + model zorluk puanı için: aşama başına geçmiş süreler, model başına gözlemler
           siparisler.forEach(sp => {
-            if (sp.onayDurum==="bekliyor" || sp.onayDurum==="red" || sp.onayDurum==="iptal") return;
+            if ((sp.onayDurum === "bekliyor" || sp.onayDurum === "askida") || sp.onayDurum==="red" || sp.onayDurum==="iptal") return;
             const sonG = (sp.durumGecmisi||[]).slice(-1)[0];
             (sp.kalemler||[]).forEach(k => {
               const st = nz((sp.kalemDurumlar||{})[k.id] || k.durum || "baslanmadi");
@@ -4632,7 +4639,7 @@ function KarlilikRaporuEkrani({ T, GH, siparisler: siparislerHam, tumSip, usdTry
           const ortanca = (l) => { const x = [...l].sort((a,b)=>a-b), n = x.length; return n ? (n%2 ? x[(n-1)/2] : (x[n/2-1]+x[n/2])/2) : 0; };
           const norm = {}, normKaynak = {}; asamalar.forEach(d => { const l = sureler[d.id] || []; const olc = l.length >= 5; norm[d.id] = Math.max(0.5, olc ? ortanca(l) : (VARS[d.id] || 3)); normKaynak[d.id] = olc ? l.length : 0; });
           // Model zorluk puanı (1–5): döküm sonrası aşamalarda (tezgah, cila, taş, kalite) sürenin normale oranı; en az 2 gözlem
-          const SONRA = ["tezgah","cila","tas_dus","kalite"];
+          const SONRA = ["tezgah","cila"];
           bekleyen.forEach(b => { if (b.k.kod && SONRA.includes(b.st) && !b.tahmini && b.gun > norm[b.st]) (modelGoz[b.k.kod] || (modelGoz[b.k.kod] = [])).push({ st:b.st, sure:b.gun, suren:true }); });
           const zorluk = {}; Object.keys(modelGoz).forEach(kod => { const g = modelGoz[kod].filter(x => SONRA.includes(x.st)); if (g.length < 2) return;
             const oran = g.reduce((t,x)=>t + x.sure/norm[x.st], 0) / g.length; const stTop = {}; g.forEach(x => { stTop[x.st] = (stTop[x.st]||0) + Math.max(0, x.sure - norm[x.st]); });
@@ -5469,7 +5476,7 @@ function PersonelSayfa({ T, GH: GH0, IS, usdTry, siparisler, hasUsd }) {
             const _ak = yil + "-" + String(ay+1).padStart(2,"0");
             const _tam = (x) => x==="tamam" || x==="teslim";
             const ayAnah = (t) => { const d=new Date(t); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0"); };
-            const sipAy = (siparisler||[]).filter(sp => (sp.planAy || ayAnah(sp.tarih)) === _ak && sp.onayDurum!=="red" && sp.onayDurum!=="iptal" && sp.onayDurum!=="bekliyor");
+            const sipAy = (siparisler||[]).filter(sp => (sp.planAy || ayAnah(sp.tarih)) === _ak && sp.onayDurum!=="red" && sp.onayDurum!=="iptal" && (sp.onayDurum !== "bekliyor" && sp.onayDurum !== "askida"));
             let plAdet=0, plGram=0, bitAdet=0, bitGram=0, icBitAdet=0, icBitGram=0;
             sipAy.forEach(sp => (sp.kalemler||[]).forEach(k => {
               const durum = (sp.kalemDurumlar||{})[k.id] || k.durum || "baslanmadi"; if (durum==="hurda") return;
@@ -6309,7 +6316,7 @@ function OngoruPaneli({ T, GH, siparisler, kasa, altinKgUSD, mc, onAc }) {
     const asama = {}; // aşama → {adet, gram, yasToplam, n}
     const dokulmemis = {}; // ayar → has ihtiyacı
     (siparisler || []).forEach(sp => {
-      if (sp.onayDurum === "bekliyor" || sp.onayDurum === "red" || sp.onayDurum === "iptal") return;
+      if ((sp.onayDurum === "bekliyor" || sp.onayDurum === "askida") || sp.onayDurum === "red" || sp.onayDurum === "iptal") return;
       const kd = sp.kalemDurumlar || {};
       const base = Number(sp.altinKgUSD) || Number(altinKgUSD) || 0, mly = sp.mc || mc;
       const o = { sp, kalanGram: 0, kalanAdet: 0, tamGram: 0, tamKar: 0, tamIsc: 0, tamHas: 0, tamAdet: 0, hurdaHas: 0, iadeHas: 0 };
@@ -6487,7 +6494,7 @@ function OngoruPaneli({ T, GH, siparisler, kasa, altinKgUSD, mc, onAc }) {
         const gruplar = {}; let tarihsiz = 0, gecmis = 0;
         H.acik.forEach(o => { const t = ongTeslimMs(o.sp); if (t == null) { tarihsiz += o.kalanGram; return; } const hb = ongHaftaBas(t); if (hb < hBas) gecmis += o.kalanGram; else gruplar[hb] = (gruplar[hb] || 0) + o.kalanGram; });
         const hafta = Object.keys(gruplar).map(Number).sort((a, b) => a - b).slice(0, 10);
-        const asamaSira = DURUMLAR.filter(d => d.id !== "hurda" && d.id !== "cizimde").map(d => d.id);
+        const asamaSira = DURUMLAR.filter(d => d.id !== "hurda" && d.id !== "cizimde" && !d.gizli).map(d => d.id);
         const wip = asamaSira.map(id => ({ id, ...(H.asama[id] || { adet: 0, gram: 0, yas: 0, n: 0 }) })).filter(x => x.adet > 0);
         const uretimdeMax = wip.filter(x => x.id !== "baslanmadi").sort((a, b) => b.gram - a.gram)[0];
         const satir = (ad, gr, renk) => { const oran = kap > 0 ? gr / kap : 0; return (
@@ -6590,7 +6597,7 @@ function ongTeslimHaritasi(siparisler, altinKgUSD, mc) {
   const bugun = Date.now(); const TAM = ["tamam", "teslim"];
   const acik = [], tamK = [];
   (siparisler || []).forEach(sp => {
-    if (sp.onayDurum === "bekliyor" || sp.onayDurum === "red" || sp.onayDurum === "iptal") return;
+    if ((sp.onayDurum === "bekliyor" || sp.onayDurum === "askida") || sp.onayDurum === "red" || sp.onayDurum === "iptal") return;
     const kd = sp.kalemDurumlar || {}; const base = Number(sp.altinKgUSD) || Number(altinKgUSD) || 0;
     let kalan = 0;
     (sp.kalemler || []).forEach(k => {
@@ -7041,7 +7048,7 @@ function VerimlilikPaneli({ T, depo }) {
 function aydevriHesapla(siparisler, altinKgUSD, madenCarpan, kar) {
   const BIT = ["tamam","teslim"]; const out = [];
   (siparisler||[]).forEach(s => {
-    if (!s || s.onayDurum === "red" || s.onayDurum === "iptal" || s.onayDurum === "bekliyor") return;
+    if (!s || s.onayDurum === "red" || s.onayDurum === "iptal" || (s.onayDurum === "bekliyor" || s.onayDurum === "askida")) return;
     const gelis = Number(s.tarih) || 0; if (!gelis) return;
     const kd = s.kalemDurumlar || {}; const gec = s.durumGecmisi || [];
     let gr = 0, kr = 0, adet = 0, hepsiBitti = true, hepsiHurda = true, kalemSay = 0;
@@ -7177,7 +7184,7 @@ function TamirAnaliz({ T, siparisler }) {
     const bas = don === "ay" ? new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime() : don === "3ay" ? new Date(new Date().getFullYear(), new Date().getMonth() - 2, 1).getTime() : 0;
     const tm = {}, hm = {}, model = {}, mus = {}; let tAdet = 0, hAdet = 0, tKalem = 0;
     (siparisler || []).forEach(sp => {
-      if (sp.onayDurum === "red" || sp.onayDurum === "iptal" || sp.onayDurum === "bekliyor") return;
+      if (sp.onayDurum === "red" || sp.onayDurum === "iptal" || (sp.onayDurum === "bekliyor" || sp.onayDurum === "askida")) return;
       if (bas && (sp.tarih || 0) < bas) return;
       (sp.kalemler || []).forEach(k => {
         const ta = ((sp.kalemTamir) || {})[k.id] || 0, hu = ((sp.kalemHurda) || {})[k.id] || 0;
@@ -7359,7 +7366,7 @@ const haftaEkle = (hb, k) => { const d = new Date(hb); d.setDate(d.getDate() + 7
 async function haftaOku(hb) { try { const r = await dbLoad(sirketAnahtar(haftaAnahtar(hb)), null); return { ok:true, val:(r && r.g) ? r : null }; } catch(e) { return { ok:false, val:null }; } }
 // Siparişler ekranı kategorisi: dökümden gelmiş (tezgah ve sonrası) ve henüz bitmemiş sipariş
 function sipHaftaDurum(s) {
-  if (!s || s.onayDurum === "red" || s.onayDurum === "iptal" || s.onayDurum === "bekliyor") return null;
+  if (!s || s.onayDurum === "red" || s.onayDurum === "iptal" || (s.onayDurum === "bekliyor" || s.onayDurum === "askida")) return null;
   const g = s.durumGecmisi || []; const son = g[g.length-1]; if (!son || ["tamam","teslim","hurda"].includes(son.durum)) return null;
   const dg = g.find(x => { const d = DURUMLAR.find(z => z.id === x.durum); return d && d.s >= 5; });
   if (!dg) return null;
@@ -7372,7 +7379,7 @@ function haftaCanli(tum, hb) {
     biten: post.filter(o => o.bitis && o.bitis >= b && o.bitis < e), hurda: post.filter(o => o.hurdaT && o.hurdaT >= b && o.hurdaT < e), cik: post.filter(o => acik(o, e)) };
 }
 function haftaNormaller(siparisler) {
-  const ST = ["tezgah","cila","tas_dus","kalite"]; const v = { tezgah:[], cila:[], tas_dus:[], kalite:[] }; const ziy = { tezgah:0, cila:0, tas_dus:0, kalite:0 }; let n = 0;
+  const ST = ["tezgah","cila"]; const v = { tezgah:[], cila:[] }; const ziy = { tezgah:0, cila:0 }; let n = 0;
   (siparisler||[]).forEach(s => { const g = s.durumGecmisi || []; if (g.length < 2) return; if (!["tamam","teslim"].includes(g[g.length-1].durum)) return; n++; const gor = {};
     g.forEach((d, i) => { if (!v[d.durum] || !g[i+1]) return; v[d.durum].push(isGunuSure(d.tarih, g[i+1].tarih)); gor[d.durum] = 1; }); Object.keys(gor).forEach(k => ziy[k]++); });
   const DEF = { tezgah:3, cila:2, tas_dus:1, kalite:1 }; const m = {}, p = {}, tah = {};
@@ -7387,7 +7394,7 @@ function haftaIsGunuEkle(t, ms) {
 }
 function haftaTahmin(o, norm, simdi) {
   const g = o.s.durumGecmisi || []; const son = g[g.length-1]; if (!son) return null;
-  const ST = ["tezgah","cila","tas_dus","kalite"]; const i = ST.indexOf(son.durum); if (i < 0) return null;
+  const ST = ["tezgah","cila"]; const i = ST.indexOf(son.durum); if (i < 0) return null;
   let kalan = Math.max(0, norm.m[son.durum] - isGunuSure(son.tarih, simdi));
   for (let j = i+1; j < ST.length; j++) kalan += norm.m[ST[j]] * (norm.p[ST[j]] || 0);
   return { t: haftaIsGunuEkle(simdi, Math.max(kalan, 0.25*86400000)), tahmin: !!norm.tah[son.durum] };
@@ -10873,7 +10880,7 @@ function UstaTakip({ T, siparisler, profil }) {
   const [buyuk, setBuyuk] = useState(null);
   const BITTI = ["tamam", "teslim"];
   const asamalar = durumSecenekleri().filter(d => !BITTI.includes(d.id));
-  const acik = useMemo(() => (siparisler||[]).filter(s => !["red","iptal","bekliyor"].includes(s.onayDurum)).map(s => {
+  const acik = useMemo(() => (siparisler||[]).filter(s => !["red","iptal","bekliyor","askida"].includes(s.onayDurum)).map(s => {
     const kdm = s.kalemDurumlar || {};
     const kl = (s.kalemler||[]).map(k => { let d = kdm[k.id] || k.durum || "baslanmadi"; if (d === "cizimde") d = "baslanmadi"; return { k, d }; }).filter(x => x.d !== "hurda");
     const bekleyen = kl.filter(x => !BITTI.includes(x.d));
@@ -12906,7 +12913,7 @@ function VitrinModu({ kod, onizleme }) {
         const liste0 = Array.isArray(sipListe) ? sipListe : [];
         const sinif = (sp) => {
           if (sp.onayDurum === "iptal" || sp.onayDurum === "red") return "iptal";
-          if (sp.onayDurum === "bekliyor") return "bekliyor";
+          if (sp.onayDurum === "bekliyor" || sp.onayDurum === "askida") return "bekliyor";
           const k = sp.kalemler || [];
           return k.length > 0 && k.every(x => adimNo(x.durum) === SON || adimNo(x.durum) < 0) && k.some(x => adimNo(x.durum) === SON) ? "teslim" : "islemde";
         };
@@ -15264,13 +15271,19 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
 
   // ── BSP: "İşleme Al" → önce teslim tarihi sorulur, müşteri vitrinde "İşleme alındı" + teslim tarihini görür ──
   const [islemAlModal, setIslemAlModal] = useState(null); // { id, tarih, istenen }
+  useEffect(() => { // askıdaki siparişin bir kalemi 3D Print ya da sonrasına geçtiyse askıdan çıkar, o aya yaz
+    const cik = (siparisler || []).filter(x => sipAskidaMi(x) && sipBasladiMi(x)); if (!cik.length) return;
+    const ids = new Set(cik.map(x => x.id)); const t = Date.now();
+    svS(siparisler.map(x => ids.has(x.id) ? sipAskidanCikar({ ...x, islemTarih: x.islemTarih || t }, t) : x));
+  }, [siparisler]); // eslint-disable-line react-hooks/exhaustive-deps
   const islemeAlBaslat = (s) => {
     if (AKTIF_SIRKET_ONEK === "bsp2_") setIslemAlModal({ id: s.id, tarih: s.teslimTarihi || "", istenen: s.istenenTeslim ?? s.teslimTarihi ?? "" });
     else {
       // MSK: işleme alınınca sipariş otomatik "3D Print" aşamasına geçer (henüz başlanmamış kalemler; ilerlemiş/hurda kalemlere dokunulmaz)
       const kdNew = { ...(s.kalemDurumlar || {}) };
       (s.kalemler || []).forEach(k => { const q = kdNew[k.id] || k.durum || "baslanmadi"; if (q === "baslanmadi" || q === "cizimde") kdNew[k.id] = "print3d"; });
-      svS(siparisler.map(sp => sp.id === s.id ? { ...sp, kalemDurumlar: kdNew } : sp));
+      const tAl = Date.now();
+      svS(siparisler.map(sp => sp.id === s.id ? (sipAskidaMi(sp) ? sipAskidanCikar({ ...sp, kalemDurumlar: kdNew, islemTarih: tAl }, tAl) : { ...sp, kalemDurumlar: kdNew }) : sp));
       sipDurumKaydet(s.id, siparisDurumHesapla({ ...s, kalemDurumlar: kdNew }));
     }
   };
@@ -15279,7 +15292,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     const s = siparisler.find(x => x.id === m.id); if (!s) { setIslemAlModal(null); return; }
     const baslangic = siparisDurumHesapla(s);
     svS(siparisler.map(sp => sp.id !== m.id ? sp : {
-      ...sp, teslimTarihi: m.tarih, istenenTeslim: sp.istenenTeslim ?? sp.teslimTarihi ?? "",
+      ...(sipAskidaMi(sp) ? sipAskidanCikar(sp, Date.now()) : sp), teslimTarihi: m.tarih, istenenTeslim: sp.istenenTeslim ?? sp.teslimTarihi ?? "",
       onayDurum: sp.onayDurum === "red" || sp.onayDurum === "iptal" ? sp.onayDurum : "islemde", islemTarih: Date.now(),
       durumGecmisi: [...(sp.durumGecmisi||[]), { durum: baslangic, tarih: Date.now(), manuel: false }],
     }));
@@ -15700,7 +15713,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
         const liste = siparislerRefGuvenli.current || [];
         let n = 0, m = 0;
         const yeni = liste.map(sp => {
-          if (!sp || sp.gecmisYukleme || ["bekliyor", "red", "iptal"].includes(sp.onayDurum)) return sp;
+          if (!sp || sp.gecmisYukleme || ["bekliyor", "askida", "red", "iptal"].includes(sp.onayDurum)) return sp;
           const sonD = (sp.durumGecmisi || []).slice(-1)[0];
           const ay = sp.planAy || ayAn(sp.tarih);
           const kdx0 = sp.kalemDurumlar || {}; const act = (sp.kalemler || []).map(k => kdx0[k.id] || k.durum || "baslanmadi").filter(d => d !== "hurda");
@@ -16196,7 +16209,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
       const yh = { ...altKodHarita, [altNorm(konfAltHam)]: altEt }; setAltKodHarita(yh); sv("v7altkodmap", yh);
     }
     const yeni = { id: uid(), hazirlayan: (AKTIF_KULLANICI && (AKTIF_KULLANICI.ad || AKTIF_KULLANICI.kullanici_adi)) || "", musteri: musAd, musKod, ...(altEt ? { musEtiket: altEt } : {}), ...(konfAltHam ? { musAltHam: konfAltHam } : {}), tarih: Date.now(), teslimTarihi: konfTeslim||"", aciklama: konfSipAciklama.trim(), altinKgUSD, mc: madenCarpan, kalemler: konfKalemler, sira: konfSira, gelir: kTop.gelir, maliyet: kTop.maliyet, kar: kTop.kar,
-      ...(AKTIF_SIRKET_ONEK === "" ? { kalemDurumlar: Object.fromEntries((konfKalemler||[]).map(k => [k.id, "print3d"])), durumGecmisi: [{ durum: "print3d", tarih: Date.now(), manuel: false }], islemTarih: Date.now() } : {}) };
+      onayDurum: "askida" }; // 9 Ara: her yeni sipariş askıda başlar (müşteri onayı) — "Onaylandı / İşleme Al" ya da kalem 3D Print'e geçince başlar
     const silIdSet = new Set(silOrders.map(x => x.id));
     svS([...siparisler.filter(x => !silIdSet.has(x.id)), yeni]);
     silOrders.forEach(x => islemKaydet(AKTIF_SIRKET_ONEK, "sil", "sipariş", (x.musteri || "") + " · " + new Date(x.tarih).toLocaleDateString("tr-TR") + " (yenisiyle değiştirildi)"));
@@ -17817,13 +17830,14 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
   };
   function baslandiMi(s) { return (s.kalemler||[]).some(k => { const d0 = (s.kalemDurumlar||{})[k.id]||k.durum||"baslanmadi"; const dd = DURUMLAR.find(y=>y.id===d0); return !!dd && dd.s>=4; }); } // en az bir kalem Dökümde veya ilerisinde
   const grupNo = s => {
-    if (s.onayDurum==="bekliyor") return 0;
+    if (s.onayDurum==="bekliyor" || s.onayDurum==="askida") return 0;
     if (s.onayDurum==="red"||s.onayDurum==="iptal") return 4;
     const son = SON(s); if (!son) return baslandiMi(s) ? 2 : 1;
     return (AKTIF_SIRKET_ONEK==="" ? son.durum==="tamam" : ["tamam","teslim"].includes(son.durum)) ? 3 : 2; // MSK: "Bitti (kasada)" teslim bekliyor → tamamlanan sayılmaz
   };
   const GRUP_AD = ["Onay bekliyor","Başlanmadı","Üretimde","Tamamlanan","İptal / Red"];
   const chip = s => {
+    if (s.onayDurum==="askida") return { l:"Askıda", c:"#e0a33a" };
     if (s.onayDurum==="bekliyor") return { l:"Onay bekliyor", c:"#f5b942" };
     if (s.onayDurum==="red") return { l:"Reddedildi", c:"#e85a4f" };
     if (s.onayDurum==="iptal") return { l:"İptal", c:"#e85a4f" };
@@ -17900,8 +17914,10 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     if (sipTarih1 && s.tarih < new Date(sipTarih1).getTime()) return false;
     if (sipTarih2 && s.tarih > new Date(sipTarih2).getTime()+86399999) return false;
     if (sipMetal!=="tumu") { const oo=ozet(s); if (sipMetal==="gumus" ? oo.gumus<=0 : oo.altin<=0.0001) return false; }
+    if (sipFiltre==="askida") return sipAskidaMi(s); // Askıda görünümü: yalnız onay bekleyen yeni siparişler
+    if (sipAskidaMi(s) && !sipMusF) return false; // askıdaki sipariş aylık listelerde/aşamalarda görünmez (arama yapılınca bulunur)
     if ((sipAsama==="tamam"||sipAsama==="teslim") && (s.tarih||0) < Date.now()-366*86400000) return false; // Tamamlandı: son 12 ay
-    if (sipAsama) { if (s.onayDurum==="bekliyor"||s.onayDurum==="red"||s.onayDurum==="iptal") return false; const kd0=s.kalemDurumlar||{}; if (!(s.kalemler||[]).some(k=>{ const q0=kd0[k.id]||k.durum||"baslanmadi"; return (q0==="cizimde"?"baslanmadi":q0)===sipAsama; })) return false; }
+    if (sipAsama) { if ((s.onayDurum === "bekliyor" || s.onayDurum === "askida")||s.onayDurum==="red"||s.onayDurum==="iptal") return false; const kd0=s.kalemDurumlar||{}; if (!(s.kalemler||[]).some(k=>{ const q0=kd0[k.id]||k.durum||"baslanmadi"; return (q0==="cizimde"?"baslanmadi":q0)===sipAsama; })) return false; }
     const son = SON(s);
     if (tumuF && !sipAsama && !sipMusF && (AKTIF_SIRKET_ONEK==="" ? son?.durum==="tamam" : ["tamam","teslim"].includes(son?.durum))) return false; // Tümü: tamamlanan siparişler gizli (arama yapılınca bulunur)
     if (sipFiltre==="aktif") { if (!son||BIT.includes(son.durum)) return false; }
@@ -17934,9 +17950,10 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     toastGoster("ok", (s.musKod||s.musteri||"Sipariş")+" → "+ayAdi(key)+" (planlanan ay)");
   };
   const filtreler = [
-    { id:"tumu", l:"Tümü", cnt:siparisler.filter(s=>!["tamam","teslim"].includes(SON(s)?.durum)).length },
+    { id:"askida", l:"Askıda", cnt:siparisler.filter(s=>sipAskidaMi(s)).length },
+    { id:"tumu", l:"Tümü", cnt:siparisler.filter(s=>!sipAskidaMi(s) && !["tamam","teslim"].includes(SON(s)?.durum)).length },
     { id:"aktif", l:"Aktif", cnt:siparisler.filter(s=>{const n=SON(s);return n&&!BIT.includes(n.durum);}).length },
-    { id:"baslanmadi", l:"Başlanmadı", cnt:siparisler.filter(s=>!s.durumGecmisi?.length && !baslandiMi(s)).length },
+    { id:"baslanmadi", l:"Başlanmadı", cnt:siparisler.filter(s=>!sipAskidaMi(s) && !s.durumGecmisi?.length && !baslandiMi(s)).length },
     { id:"dokumde", l:"Dökümde", cnt:siparisler.filter(s=>SON(s)?.durum==="dokum").length },
     { id:"teslimgecti", l:"Teslimi geçen", cnt:siparisler.filter(s=>ozet(s).gecikti).length },
     { id:"geciken", l:"Aşamada 7+ gün", cnt:siparisler.filter(s=>ozet(s).geciken).length },
@@ -18010,7 +18027,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
           <div style={{ display:"flex", gap:8, alignItems:"center", flexWrap:"wrap" }}>
             {s.onayDurum==="bekliyor" && <button onClick={()=>{ const n=window.prompt("Red sebebi (müşteri görecek, boş bırakabilirsin):",""); if(n===null) return; svS(siparisler.map(sp=>sp.id===s.id?{...sp,onayDurum:"red",redNot:n.trim(),onayTarih:Date.now()}:sp)); toastGoster("ok","Sipariş reddedildi"); }} style={{ ...RD, fontSize:12, padding:"8px 14px" }}>✕ Reddet</button>}
             {islemeAlinabilir
-              ? <button onClick={()=>islemeAlBaslat(s)} style={{ background:"#2f9e44", border:"none", borderRadius:9, padding:"9px 18px", color:"#fff", fontSize:13, fontWeight:600, cursor:"pointer" }}>▶ İşleme Al</button>
+              ? <button onClick={()=>islemeAlBaslat(s)} style={{ background:"#2f9e44", border:"none", borderRadius:9, padding:"9px 18px", color:"#fff", fontSize:13, fontWeight:600, cursor:"pointer" }}>{sipAskidaMi(s) ? "✓ Onaylandı — İşleme Al" : "▶ İşleme Al"}</button>
               : (o.sonraki && !BIT.includes(o.enYaygin) && s.durumGecmisi?.length>0 && <button onClick={()=>{ topluDurum(s,o.sonraki.id); sipDurumKaydet(s.id,o.sonraki.id); }} style={{ background:"rgba(var(--vurgu-rgb),0.15)", border:"1px solid rgba(var(--vurgu-rgb),0.4)", borderRadius:9, padding:"9px 18px", color:GOLD, fontSize:13, fontWeight:600, cursor:"pointer" }}>→ {durumEtiket(o.sonraki)}</button>)}
             {menu("d"+s.id, [
               { l:"📄 Fiyatlı PDF", f:()=>downloadPDF(buildKonfHTML(s,s.altinKgUSD||altinKgUSD,s.mc||madenCarpan,true,modeller,sipSira),(s.musteri||"siparis")+"-fiyatli") },
@@ -18436,7 +18453,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
       </div>
       {siparisler.length>0 && (() => {
         const asamalar = durumSecenekleri();
-        const acik = o => o.onayDurum!=="bekliyor" && o.onayDurum!=="red" && o.onayDurum!=="iptal";
+        const acik = o => (o.onayDurum !== "bekliyor" && o.onayDurum !== "askida") && o.onayDurum!=="red" && o.onayDurum!=="iptal";
         const kalemler = [];
         // Aylar görünümünde aşama kutuları SEÇİLİ AY(LAR)ı sayar: kalem, ay dilimine göre (MSK: teslim edilen teslim ayında, devreden sonraki ayda)
         const ayFiltre = aylarModu;
@@ -18484,11 +18501,16 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                     {alt ? <div className="sm-gr" style={{ fontSize:10, color:"#998a6e" }}>{alt}</div> : null}
                   </button>
                 );
+                const askL = siparisler.filter(sp0 => sipAskidaMi(sp0) && (!sipMusF || sipAramaUyar(sp0, sipMusF)) && (!sipMus || musAdiS(sp0)===sipMus));
+                const askAdet = askL.reduce((a,sp0)=>a+(sp0.kalemler||[]).reduce((b,k)=>b+(Number(k.adet)||1),0),0);
+                const askGr = askL.reduce((a,sp0)=>a+(sp0.kalemler||[]).reduce((b,k)=>{ const ay0=k.secilenAyar||k.refAyar||""; return b + hesapla(k,ay0,sp0.altinKgUSD,sp0.mc).mamulGram*(Number(k.adet)||1); },0),0);
+                const askOn = !sipAsama && sipFiltre==="askida";
                 return [
+                  kutu("askida","Askıda","#e0a33a",askL.length,"sipariş",askL.length?askAdet+" adet · "+fN(askGr,0)+" gr":"", askOn, ()=>{ setSipAsama(""); setSipFiltre(askOn?"tumu":"askida"); }, !askL.length&&!askOn),
                   ...[["tumu","Tümü","#998a6e"]].map(([id,l,col])=>{ const f=filtreler.find(x=>x.id===id); return kutu(id,l,col,f?f.cnt:0,"sipariş","", !sipAsama && (id==="tumu"?tumuF:sipFiltre===id), ()=>{ setSipAsama(""); setSipFiltre(id); }, false); }),
                   ...asamalar.map(d => { const l = say(d.id), adet = l.reduce((a,x)=>a+x.net,0), gr = l.reduce((a,x)=>a+x.gram,0), on = sipAsama===d.id; return kutu(d.id, durumEtiket(d), d.c, adet, "adet", l.length?fN(gr,0)+" gr":"", on, ()=>{ setSipFiltre("tumu"); setSipAsama(d.id);
                     if (AKTIF_SIRKET_ONEK==="") { // MSK: ayrı panel yok — aşama süzgeci aşağıdaki ay görünümünü yerinde süzer; eşleşen siparişlerin olduğu aylar otomatik açılır
-                      if (!on) { const ks = new Set(); siparisler.forEach(sp => { if (sp.onayDurum==="bekliyor"||sp.onayDurum==="red"||sp.onayDurum==="iptal") return; const kd0 = sp.kalemDurumlar||{}; if ((sp.kalemler||[]).some(k => { const q0 = kd0[k.id]||k.durum||"baslanmadi"; return (q0==="cizimde"?"baslanmadi":q0)===d.id; })) ks.add(sp.planAy || ayAnahtar(sp.tarih)); }); if (ks.size && !(ayFiltre && l.length)) setSipAyAcik([...ks]); }
+                      if (!on) { const ks = new Set(); siparisler.forEach(sp => { if ((sp.onayDurum === "bekliyor" || sp.onayDurum === "askida")||sp.onayDurum==="red"||sp.onayDurum==="iptal") return; const kd0 = sp.kalemDurumlar||{}; if ((sp.kalemler||[]).some(k => { const q0 = kd0[k.id]||k.durum||"baslanmadi"; return (q0==="cizimde"?"baslanmadi":q0)===d.id; })) ks.add(sp.planAy || ayAnahtar(sp.tarih)); }); if (ks.size && !(ayFiltre && l.length)) setSipAyAcik([...ks]); }
                     } else if (!on) setTimeout(()=>{ try { const el=document.getElementById("sip-asama-panel"); if (el) el.scrollIntoView({ block:"nearest", behavior:"smooth" }); } catch(e){} }, 60); }, !l.length&&!on); }),
                   ...[["teslimgecti","Teslimi geçen","#d9736b"]].map(([id,l,col])=>{ const f=filtreler.find(x=>x.id===id); const on=!sipAsama && sipFiltre===id; return kutu(id,l,col,f?f.cnt:0,"sipariş","", on, ()=>{ setSipAsama(""); setSipFiltre(on?"tumu":id); }, !(f&&f.cnt)&&!on); })
                 ];
@@ -18852,7 +18874,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                               </button>
                               {/* Sonraki aşama butonu (hızlı erişim) */}
                               {!tamamlandi && (() => {
-                                const sonrakiDurum = DURUMLAR[DURUMLAR.findIndex(d=>d.id===sonGec.durum)+1];
+                                const sonrakiDurum = sonrakiDurumBul(sonGec.durum);
                                 if (!sonrakiDurum) return null;
                                 return (
                                   <button onClick={e=>{
@@ -20490,14 +20512,14 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                   sg += gr; sa += net; sk += hc.karHas * net;
                   if (dur === "hurda") return;
                   if (!BITD.includes(dur)) { hepsiBitti = false; acikG += gr; }
-                  if (s.onayDurum !== "bekliyor" && !disarida && asama[dur]) { asama[dur].adet += net; asama[dur].gram += gr; }
+                  if ((s.onayDurum !== "bekliyor" && s.onayDurum !== "askida") && !disarida && asama[dur]) { asama[dur].adet += net; asama[dur].gram += gr; }
                 });
                 const k0 = ayKey(s.tarih || 0);
                 if (aylar[k0]) { aylar[k0].kg += sg/1000; aylar[k0].adet += sa; aylar[k0].sip++; aylar[k0].kar += sk; }
-                if (donemF && s.onayDurum !== "bekliyor") { const tt = s.tarih || 0; if (tt >= dKb && tt <= dKe) donemKg += sg/1000; else if (tt >= oKb && tt <= oKe) oncekiDonemKg += sg/1000; }
+                if (donemF && (s.onayDurum !== "bekliyor" && s.onayDurum !== "askida")) { const tt = s.tarih || 0; if (tt >= dKb && tt <= dKe) donemKg += sg/1000; else if (tt >= oKb && tt <= oKe) oncekiDonemKg += sg/1000; }
                 if (disarida) return;
                 const teslimT = s.teslimTarihi ? new Date(s.teslimTarihi).getTime() : 0;
-                if (s.onayDurum === "bekliyor") return;
+                if ((s.onayDurum === "bekliyor" || s.onayDurum === "askida")) return;
                 if (!hepsiBitti) {
                   aktifN++; if (donemF || k0 === buAy) yeniN++; bekKar += sk;
                   const mk = s.musKod || s.musteri || "?"; musPay[mk] = (musPay[mk]||0) + acikG;
@@ -20535,7 +20557,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
               if (kDrill) {
                 satirlar = [];
                 siparisler.forEach(s => {
-                  if (s.onayDurum === "red" || s.onayDurum === "iptal" || s.onayDurum === "bekliyor") return;
+                  if (s.onayDurum === "red" || s.onayDurum === "iptal" || (s.onayDurum === "bekliyor" || s.onayDurum === "askida")) return;
                   if (!dIc(s.tarih || 0)) return;
                   const kd = s.kalemDurumlar || {};
                   const teslimT = s.teslimTarihi ? new Date(s.teslimTarihi).getTime() : 0;
@@ -20806,7 +20828,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                 return (
                   <div style={{ background:"rgba(var(--vurgu-rgb),0.02)", border:"1px solid rgba(var(--vurgu-rgb),0.08)", borderRadius:12, padding:"12px 16px" }}>
                     <div style={{ fontSize:10, fontWeight:700, color:GOLD, marginBottom:12 }}>Aktif Siparişler — Aşama Dağılımı</div>
-                    {DURUMLAR.filter(d=>d.id!=="hurda").map(d => {
+                    {DURUMLAR.filter(d=>d.id!=="hurda" && !d.gizli).map(d => {
                       const sayi = durumSayilari[d.id] || 0;
                       if (!sayi && !["baslanmadi","cizimde","dokum","tezgah","tamam"].includes(d.id)) return null;
                       return (
@@ -22832,7 +22854,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
         const toplamSure = isGunuSure(gecmis[0].tarih, Date.now());
         const sonGec = gecmis[gecmis.length-1];
         const tamamlandi = ["tamam","teslim"].includes(sonGec.durum);
-        const sonrakiDurum = DURUMLAR[DURUMLAR.findIndex(d=>d.id===sonGec.durum)+1];
+        const sonrakiDurum = sonrakiDurumBul(sonGec.durum);
         return (
           <Modal open={!!cizelgeModal} onClose={()=>setCizelgeModal(null)} title={"⏱ Üretim Takibi — " + (s.musteri||"")} wide T={T}>
             <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:14, padding:"8px 12px", background:"rgba(91,155,213,0.08)", borderRadius:8 }}>
@@ -24201,7 +24223,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
           {fEkParca.length > 0 && <div style={{ fontSize:10, color:T.sub, marginTop:5 }}>Siparişte bu parçaların gramı ve taşları modelin üstüne otomatik eklenir.</div>}
         </Fl>
         {/* Model Adı kaldırıldı — kod artık tek zorunlu/görünen kimlik alanı. Eski modellerdeki isimler korunur (fAd arka planda yükleniyor). */}
-        <Fl label="Uretim Durumu" T={T}><select value={fDurum} onChange={e=>setFDurum(e.target.value)} style={IS}>{DURUMLAR.map(d=><option key={d.id} value={d.id}>{d.l}</option>)}</select></Fl>
+        <Fl label="Uretim Durumu" T={T}><select value={fDurum} onChange={e=>setFDurum(e.target.value)} style={IS}>{DURUMLAR.filter(d=>!d.gizli || d.id===fDurum).map(d=><option key={d.id} value={d.id}>{d.l}</option>)}</select></Fl>
 
         <div style={{ display:"flex", gap:7 }}>
           <div style={{ flex:1 }}><Fl label="Gram (Ref Ayarda)" T={T}><input type="number" value={fGram} onChange={e=>setFGram(e.target.value)} placeholder="0.00" style={IS}/></Fl></div>
