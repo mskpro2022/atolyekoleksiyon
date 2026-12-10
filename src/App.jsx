@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "9 Ara 16:55"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "10 Ara 19:00"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -15774,6 +15774,19 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
   };
 
   const openEK = k => { setFkAd(k.ad); setFkAc(k.ac||""); setFkOn(k.on||""); setFkUst(k.ust||""); setFkSet(!!k.set); setFkSetDuzen(Array.isArray(k.setDuzen) && k.setDuzen.length ? k.setDuzen : ["K","R","E","B"]); setEditK(k); setShowKM(true); };
+  const kartDuzKaydet = () => { // yerinde düzenleme: yalnız tıklanan kart; eski değer kodEski / gramEski'de
+    const d = kartDuz; if (!d) return; setKartDuz(null);
+    const m = modeller.find(x => x.id === d.id); if (!m) return;
+    if (d.alan === "kod") {
+      const yeni = String(d.val || "").trim().toUpperCase(); if (!yeni || yeni === m.kod) return;
+      if (modeller.some(x => x.id !== m.id && String(x.kod || "").toUpperCase() === yeni)) { toastGoster("hata", yeni + " başka bir modelde var — kaydedilmedi"); return; }
+      svMUpsert([{ ...m, kod: yeni, kodEski: m.kod }]); toastGoster("ok", m.kod + " → " + yeni);
+    } else {
+      const n = Math.round(Number(String(d.val || "").replace(",", ".")) * 1000) / 1000; if (!(n >= 0) || String(d.val || "").trim() === "") { toastGoster("hata", "Geçerli bir gram yazın"); return; }
+      if (n === Number(m.gram)) return;
+      svMUpsert([{ ...m, gram: n, gramEski: m.gram }]); toastGoster("ok", (m.kod || "Model") + ": " + (m.gram || 0) + " → " + n + " gr");
+    }
+  };
   const openEM = m => {
     _fotoGecmis = []; _koruMaske = null; setFGeriVar(0); if (m.fotoTemiz && m.foto) _temizFotolar.add(m.foto);
     setFAd(m.ad); setFKod(m.kod||""); setFGram(String(m.gram||"")); setFRefAyar(m.refAyar||"14K");
@@ -15807,6 +15820,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     return null;
   };
   const setKurKol = () => { const alt = altKolF && altKolF !== "ana" ? kollar.find(k => k.id === altKolF) : null; const k = alt || aktifKol; return k && !k.setId ? k : null; };
+  const [kartDuz, setKartDuz] = useState(null); // 10 Ara: model kartında koda / grama tıkla → yerinde düzenle {id, alan:"kod"|"gram", val}
   const [kartMenu, setKartMenu] = useState(null);   // model kartı ⋯ menüsü
   const [kartMenuPos, setKartMenuPos] = useState(null); // ⋯ menüsünün ekrandaki yeri (kart dışına, gövdeye açılır — kart kenarı kesmesin)
   const [kartTablo, setKartTablo] = useState(null); // model kartı: kâr / ayar tablosu katmanı (kart boyutu değişmez)
@@ -17147,7 +17161,9 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                       return (
                         <div style={{ padding: bilekK ? "6px 10px 7px" : "8px 10px 9px", borderTop:"1px solid "+(psTemaAcik(T)?"#dedee2":"rgba(var(--vurgu-rgb),0.1)"), display:"grid", gridTemplateRows: (bilekK ? "20px 16px" : "20px 17px 16px") + (og && og.uyeler.length > 1 ? " 16px" : ""), rowGap: bilekK ? 2 : 3 }}>
                           <div style={{ display:"flex", alignItems:"center", gap:6, minWidth:0 }}>
-                            <span title={m.kod} style={{ fontSize:13.5, fontWeight:700, color:T.text, ...sabit }}>{m.kod || "—"}</span>
+                            {kartDuz && kartDuz.id===m.id && kartDuz.alan==="kod"
+                              ? <input autoFocus value={kartDuz.val} onClick={e=>e.stopPropagation()} onChange={e=>setKartDuz(p=>({ ...p, val:e.target.value }))} onBlur={kartDuzKaydet} onKeyDown={e=>{ if (e.key==="Enter") e.currentTarget.blur(); if (e.key==="Escape") setKartDuz(null); }} style={{ width:110, padding:"1px 5px", fontSize:13, fontWeight:700, border:"1px solid "+T.text, borderRadius:5, background:T.bg2||"#fff", color:T.text, outline:"none" }}/>
+                              : <span title={(m.kod||"")+" — tıkla: kodu düzenle"} onClick={e=>{ e.stopPropagation(); setKartDuz({ id:m.id, alan:"kod", val:m.kod||"" }); }} style={{ fontSize:13.5, fontWeight:700, color:T.text, cursor:"text", ...sabit }}>{m.kod || "—"}</span>}
                             {(m.eskiKodlar||[]).length>0 && <span title={"Eski kod: "+m.eskiKodlar.map(e=>e.kod).join(", ")} style={{ fontSize:10, color:T.dim, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis", minWidth:0 }}>eski {m.eskiKodlar[m.eskiKodlar.length-1].kod}</span>}
                             {bilekK && m.ac && <span title={m.ac} style={{ fontSize:11.5, color:"var(--goldtext)", fontWeight:600, minWidth:0, ...sabit }}>· {m.ac}</span>}
                             {versiyon && <span title="Versiyon" style={{ fontSize:8.5, fontWeight:700, color:"#5b9bd5", border:"1px solid rgba(91,155,213,0.45)", borderRadius:4, padding:"0 4px", lineHeight:"13px", flexShrink:0 }}>V</span>}
@@ -17217,7 +17233,9 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                           </div>
                           {!bilekK && <div title={m.ac||""} style={{ fontSize:11.5, lineHeight:"17px", color:m.ac?"var(--goldtext)":T.dim, fontWeight:m.ac?600:400, ...sabit }}>{m.ac || "—"}</div>}
                           <div title={tasAcik} style={{ display:"flex", alignItems:"center", gap:5, fontSize:11, lineHeight:"16px", color:T.sub, minWidth:0, ...sabit }}>
-                            {urGr>0 ? <b style={{ color:T.text, fontWeight:600 }}>{m.gram} gr</b> : <span style={{ color:T.dim }}>—</span>}
+                            {kartDuz && kartDuz.id===m.id && kartDuz.alan==="gram"
+                              ? <span style={{ display:"inline-flex", alignItems:"center", gap:3 }}><input autoFocus value={kartDuz.val} onClick={e=>e.stopPropagation()} onChange={e=>setKartDuz(p=>({ ...p, val:e.target.value }))} onBlur={kartDuzKaydet} onKeyDown={e=>{ if (e.key==="Enter") e.currentTarget.blur(); if (e.key==="Escape") setKartDuz(null); }} inputMode="decimal" style={{ width:58, padding:"1px 5px", fontSize:11.5, fontWeight:700, border:"1px solid "+T.text, borderRadius:5, background:T.bg2||"#fff", color:T.text, outline:"none" }}/><span>gr</span></span>
+                              : <span title="Tıkla: gramı düzenle" onClick={e=>{ e.stopPropagation(); setKartDuz({ id:m.id, alan:"gram", val:urGr>0 ? String(m.gram) : "" }); }} style={{ cursor:"text" }}>{urGr>0 ? <b style={{ color:T.text, fontWeight:600 }}>{m.gram} gr</b> : <span style={{ color:T.dim }}>— gr</span>}</span>}
                             {tasN>0 && <span style={{ color:"#5b9bd5" }}>· {tasN} taş</span>}
                             {tasGr>0 && <span style={{ color:"#5b9bd5" }}>· {fN(tasGr,3)} gr taş</span>}
                             {tasYuzde>0 && <span style={{ marginLeft:"auto", flexShrink:0, color:T.text, fontWeight:600 }} title="Taş gramı ÷ ürün gramı">%{fN(tasYuzde,1)} taş</span>}
