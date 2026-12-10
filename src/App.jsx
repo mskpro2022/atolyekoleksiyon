@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "10 Ara 19:00"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "10 Ara 19:40"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -1323,7 +1323,7 @@ async function psSayfaOku(pdfjsLib, page) {
   }
   // Çok küçük (QR, barkod, logo parçası) ve sayfayı kaplayan resimleri ele
   const fotolar = imgs.filter(r => ((r.w >= 38 && r.h >= 38) || (r.w >= 120 && r.h >= 10)) && !(r.w > W * 0.95 && r.h > H * 0.9) && !(Math.abs(r.w - r.h) < 6 && r.w < 62));
-  return { W, H, items, imgs: fotolar, cizgiler };
+  return { W, H, items, imgs: fotolar, imgsHam: imgs, cizgiler }; // imgsHam: elenmemiş liste (küçük damga resmi için)
 }
 
 // ═══ FABOR İŞEMRİ ═══
@@ -1360,7 +1360,25 @@ function psFaborBaslik(sayfa) {
       genelNot = satirlar.map(r => r.o.sort((a, b) => a.x - b.x).map(x => x.s).join(" ")).join(" ").replace(/\s+/g, " ").trim();
     }
   }
+  // 10 Ara: "Damga" / "Damgalar" hücresi Fabor PDF'inde RESİM (14K MA-306, 750 + logo) — altındaki resimlerin kutusu kırpılır; yazı varsa o da alınır
+  let damgaKutu = null, damga = "";
+  const dEt = it.find(x => /^Damga(lar)?$/i.test(x.s));
+  if (dEt) {
+    const yakin = (sayfa.imgsHam || sayfa.imgs || []).filter(b => { const cy = (b.y0 + b.y1) / 2, cx = (b.x0 + b.x1) / 2; return cy > dEt.y && cy < dEt.y + 75 && cx > dEt.x - 90 && b.w > 6 && b.h > 6 && b.w < 260; });
+    if (yakin.length) damgaKutu = { sayfaNo: 1, x0: Math.min(...yakin.map(b => b.x0)) - 2, y0: Math.min(...yakin.map(b => b.y0)) - 2, x1: Math.max(...yakin.map(b => b.x1)) + 2, y1: Math.max(...yakin.map(b => b.y1)) + 2 };
+    else { // resim bulunamazsa hücrenin kendisi: önceki başlığın sonuyla "Damga" arasının ortasından, alttaki çizgiye kadar
+      const onceki = it.filter(x => Math.abs(x.y - dEt.y) < 5 && x.x < dEt.x - 2).sort((a, b) => b.x - a.x)[0];
+      const x0 = onceki ? (onceki.x + (onceki.w || 0) + dEt.x) / 2 : dEt.x - 40;
+      const x1 = Math.min((sayfa.W || 1e4) - 12, dEt.x + (dEt.w || 30) + (dEt.x - x0));
+      const alt = (sayfa.cizgiler || []).map(l => l.y).filter(y => y > dEt.y + 12 && y < dEt.y + 90).sort((a, b) => a - b)[0];
+      damgaKutu = { sayfaNo: 1, x0: x0 + 2, y0: dEt.y + 4, x1: x1 - 2, y1: (alt || dEt.y + 45) - 2 };
+    }
+    const yz = it.filter(x => x.y > dEt.y + 4 && x.y < dEt.y + 45 && x.x > dEt.x - 30 && /^(\d{1,2}\s*K|\d{3}|[A-Z]{1,3}-?\d{2,4})/i.test(x.s));
+    damga = yz.sort((a, b) => a.y - b.y || a.x - b.x).map(x => x.s).join(" ").replace(/\s+/g, " ").trim();
+    if (damga.length > 40) damga = "";
+  }
   return {
+    damgaKutu, damga,
     referans: sagindaki(/^Referans/i, 260),
     musKod,
     po: sagindaki(/^PO\(Sip/i, 150),
@@ -1761,6 +1779,23 @@ function pdfjsYukle() {
   return _pdfjsYuklenen;
 }
 
+// 10 Ara: PDF sayfasından tek bir kutuyu kırp (damga resmi) → küçük JPEG data URL
+async function psKutuKirp(pdf, b, maks = 420) {
+  try {
+    const OLCEK = 4; const page = await pdf.getPage(b.sayfaNo || 1); const vp = page.getViewport({ scale: OLCEK });
+    const cv = document.createElement("canvas"); cv.width = Math.ceil(vp.width); cv.height = Math.ceil(vp.height);
+    const ctx = cv.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, cv.width, cv.height);
+    await page.render({ canvasContext: ctx, viewport: vp }).promise;
+    const x = Math.max(0, Math.floor(b.x0 * OLCEK)), y = Math.max(0, Math.floor(b.y0 * OLCEK));
+    const w = Math.min(cv.width - x, Math.ceil((b.x1 - b.x0) * OLCEK)), h = Math.min(cv.height - y, Math.ceil((b.y1 - b.y0) * OLCEK));
+    if (w < 8 || h < 8) return "";
+    const en = Math.min(1, maks / Math.max(w, h)); const kc = document.createElement("canvas");
+    kc.width = Math.max(1, Math.round(w * en)); kc.height = Math.max(1, Math.round(h * en));
+    const kx = kc.getContext("2d"); kx.fillStyle = "#fff"; kx.fillRect(0, 0, kc.width, kc.height); kx.imageSmoothingQuality = "high";
+    kx.drawImage(cv, x, y, w, h, 0, 0, kc.width, kc.height); cv.width = 0; cv.height = 0;
+    return kc.toDataURL("image/jpeg", 0.9);
+  } catch (e) { return ""; }
+}
 // Her sayfayı bir kez çizip, fotoğraf kutularını kırpar → kalem.foto (JPEG data URL), kalem.fotolar
 async function psFotolariKirp(pdf, kalemler, ilerle) {
   const OLCEK = 3;
@@ -2155,6 +2190,7 @@ function PdfSiparisModal({ modeller, kollar, kayitliSiparisler, onKapat, onUygul
       if (!sonuc.kalemler.length) { setHata("Bu PDF'te sipariş kalemi bulunamadı. Desteklenen biçimler: Fabor işemri, Excel'den alınmış tablo PDF'i ve katalog PDF'i."); setAsama("sec"); return; }
       setMesaj("Fotoğraflar hazırlanıyor… (" + sonuc.kalemler.length + " kalem)");
       await psFotolariKirp(sonuc.pdf, sonuc.kalemler, (a, b) => setMesaj("Fotoğraflar hazırlanıyor… sayfa " + a + "/" + b));
+      if (sonuc.baslik && sonuc.baslik.damgaKutu) sonuc.baslik.damgaFoto = await psKutuKirp(sonuc.pdf, sonuc.baslik.damgaKutu);
       const yeniSatirlar = sonuc.kalemler.map(k => {
         let adaylar = [], bulunanKod = "";
         for (const a of k.kodAdaylari) {
@@ -2565,6 +2601,12 @@ function PdfSiparisModal({ modeller, kollar, kayitliSiparisler, onKapat, onUygul
             {baslik.ayar ? <span>Ayar: <b>{baslik.ayar}</b></span> : null}
             {baslik.listeGram ? <span>Liste gramı: <b>{baslik.listeGram}</b></span> : null}
             {baslik.teslimTarihi ? <span>Teslim: <b>{baslik.teslimTarihi}</b></span> : null}
+            {tip === "fabor" && AKTIF_SIRKET_ONEK !== "bsp2_" && (
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>Damga:
+                {baslik.damgaFoto ? <img src={baslik.damgaFoto} alt="damga" style={{ height: 30, maxWidth: 140, objectFit: "contain", background: "#fff", border: "1px solid " + T.border, borderRadius: 4 }}/> : <span style={{ color: PS.warn }}>resim bulunamadı</span>}
+                <input value={baslik.damga || ""} onChange={e => setBaslik({ ...baslik, damga: e.target.value })} placeholder="ör. 14K MA-306" style={{ width: 120, padding: "4px 7px", fontSize: 11, fontWeight: 700, border: "1px solid " + T.border, borderRadius: 6, background: "transparent", color: T.text }}/>
+              </span>
+            )}
             <div style={{ flexBasis: "100%", display: "flex", gap: 8, alignItems: "flex-start" }}>
               <span style={{ color: PS.bad, fontWeight: 700, paddingTop: 5, whiteSpace: "nowrap" }}>⚠ Önemli not</span>
               <textarea value={baslik.genelNot || ""} onChange={e => setBaslik({ ...baslik, genelNot: e.target.value })} rows={2} placeholder="Sipariş açıklaması (isteğe bağlı) — düzenleyebilirsin" style={{ flex: 1, minWidth: 0, resize: "vertical", font: "inherit", fontSize: 12.5, color: PS.bad, fontWeight: 600, background: "transparent", border: "1px solid " + PS.bad + "66", borderRadius: 7, padding: "5px 8px", outline: "none" }} />
@@ -14427,6 +14469,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
   useEffect(() => { ld("v7ekparca", []).then(l => setEkParcalar(Array.isArray(l) ? l : [])); }, []);
   useEffect(() => { if (ekModal) ld("v7ekparca", []).then(l => { if (Array.isArray(l)) setEkParcalar(l); }); }, [ekModal]);
   const ekListeKaydet = (l) => { setEkParcalar(l); sv("v7ekparca", l); };
+  const [konfDamga, setKonfDamga] = useState({}); // 10 Ara (MSK): {yazi, foto} — Fabor PDF'indeki damga
   const [konfSipAciklama, setKonfSipAciklama] = useState(""); // sipariş geneli açıklama
   const [konfTeslim,     setKonfTeslim]     = useState("");
   const [acikSiparisler, setAcikSiparisler] = useState({});
@@ -14497,6 +14540,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
         setKonfAltKod(d.altkod || ""); setKonfAltHam(d.altham || "");
         setKonfTeslim(d.teslim || "");
         setKonfSipAciklama(d.aciklama || "");
+        setKonfDamga(d.damga || {});
         setKonfAyar(d.ayar || "14K");
         setKonfAyarlar(d.ayarlar || {});
         setKonfRenkler(d.renkler || {});
@@ -14520,12 +14564,12 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
         sv("v7konfdraft", {
           liste: konfList, mus: konfMus, altkod: konfAltKod, altham: konfAltHam, teslim: konfTeslim, aciklama: konfSipAciklama,
           ayar: konfAyar, ayarlar: konfAyarlar, renkler: konfRenkler, adet: konfAdet,
-          not: konfNot, boylar: konfBoylar, fiyatlar: konfFiyatlar, sira: konfSira, bekleyen: konfBekleyen,
+          not: konfNot, boylar: konfBoylar, fiyatlar: konfFiyatlar, sira: konfSira, bekleyen: konfBekleyen, damga: konfDamga,
         });
       }
     }, 800);
     return () => clearTimeout(zamanlayici);
-  }, [konfTaslikYuklendi, konfList, konfMus, konfAltKod, konfAltHam, konfTeslim, konfSipAciklama, konfAyar, konfAyarlar, konfRenkler, konfAdet, konfNot, konfBoylar, konfFiyatlar, konfSira, konfBekleyen]);
+  }, [konfTaslikYuklendi, konfList, konfMus, konfAltKod, konfAltHam, konfTeslim, konfSipAciklama, konfAyar, konfAyarlar, konfRenkler, konfAdet, konfNot, konfBoylar, konfFiyatlar, konfSira, konfBekleyen, konfDamga]);
 
   // Kol form
   const [fkAd, setFkAd] = useState("");
@@ -16028,7 +16072,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     if (konfList.length > 0 && !window.confirm("Konfirmasyonda yarım kalmış bir liste var; kopya onun yerine geçecek. Devam edilsin mi?")) return;
     const bm = [], gor = new Set();
     (s.kalemler||[]).forEach(k => { if (!gor.has(k.id)) { gor.add(k.id); bm.push((modeller||[]).find(x => x.id === k.id) || k); } });
-    setKonfList(siraliKonfListe(bm)); setKonfMus(s.musteri||""); setKonfTeslim(s.teslimTarihi||""); setKonfSipAciklama(s.aciklama||"");
+    setKonfList(siraliKonfListe(bm)); setKonfMus(s.musteri||""); setKonfTeslim(s.teslimTarihi||""); setKonfSipAciklama(s.aciklama||""); setKonfDamga(s.damga||{});
     setKonfAyar(s.kalemler?.[0]?.secilenAyar||"14K");
     const yA={}, yN={}, yR={}, yB={};
     (s.kalemler||[]).forEach(k=>{
@@ -16108,6 +16152,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
       setKonfBekleyen(p => [...p, ...bk]);
     }
     if (baslik && baslik.ayar && AYARLAR.some(x=>x.id===baslik.ayar)) setKonfAyar(baslik.ayar);
+    if (AKTIF_SIRKET_ONEK !== "bsp2_" && baslik && (baslik.damgaFoto || (baslik.damga||"").trim())) setKonfDamga({ yazi: (baslik.damga||"").trim().toUpperCase(), foto: baslik.damgaFoto || "" });
     if (AKTIF_SIRKET_ONEK !== "bsp2_" && baslik && baslik.musKod && String(baslik.musKod).trim()) { // sadece MSK: firmanın müşteri kodu → alt kod
       const ham = String(baslik.musKod).trim().replace(/\s+/g, " ");
       setKonfAltHam(ham); setKonfAltKod(altKodHarita[altNorm(ham)] || ham);
@@ -16246,7 +16291,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
       const yh = { ...altKodHarita, [altNorm(konfAltHam)]: altEt }; setAltKodHarita(yh); sv("v7altkodmap", yh);
     }
     const yeni = { id: uid(), hazirlayan: (AKTIF_KULLANICI && (AKTIF_KULLANICI.ad || AKTIF_KULLANICI.kullanici_adi)) || "", musteri: musAd, musKod, ...(altEt ? { musEtiket: altEt } : {}), ...(konfAltHam ? { musAltHam: konfAltHam } : {}), tarih: Date.now(), teslimTarihi: konfTeslim||"", aciklama: konfSipAciklama.trim(), altinKgUSD, mc: madenCarpan, kalemler: konfKalemler, sira: konfSira, gelir: kTop.gelir, maliyet: kTop.maliyet, kar: kTop.kar,
-      onayDurum: "askida" }; // 9 Ara: her yeni sipariş askıda başlar (müşteri onayı) — "Onaylandı / İşleme Al" ya da kalem 3D Print'e geçince başlar
+      onayDurum: "askida", ...(AKTIF_SIRKET_ONEK !== "bsp2_" && ((konfDamga.yazi||"").trim() || konfDamga.foto) ? { damga: { yazi: (konfDamga.yazi||"").trim().toUpperCase(), foto: konfDamga.foto || "" } } : {}) }; // 9 Ara: her yeni sipariş askıda başlar (müşteri onayı) — "Onaylandı / İşleme Al" ya da kalem 3D Print'e geçince başlar
     const silIdSet = new Set(silOrders.map(x => x.id));
     svS([...siparisler.filter(x => !silIdSet.has(x.id)), yeni]);
     silOrders.forEach(x => islemKaydet(AKTIF_SIRKET_ONEK, "sil", "sipariş", (x.musteri || "") + " · " + new Date(x.tarih).toLocaleDateString("tr-TR") + " (yenisiyle değiştirildi)"));
@@ -16267,7 +16312,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
       });
       svKasa({ ...kasa, musteriModelFiyat: yeniFiyatHafiza });
     }
-    setKonfList([]); setKonfSorunGec({}); setKonfAyarlar({}); setKonfRenkler({}); setKonfAdet({}); setKonfNot({}); setKonfFiyatlar({}); setKonfBoylar({}); setKonfMus(""); setKonfAltKod(""); setKonfAltHam(""); setKonfTeslim(""); setKonfAyar("14K"); setKonfSipAciklama("");
+    setKonfList([]); setKonfSorunGec({}); setKonfAyarlar({}); setKonfRenkler({}); setKonfAdet({}); setKonfNot({}); setKonfFiyatlar({}); setKonfBoylar({}); setKonfMus(""); setKonfAltKod(""); setKonfAltHam(""); setKonfTeslim(""); setKonfAyar("14K"); setKonfSipAciklama(""); setKonfDamga({});
     sv("v7konfdraft", { liste: [] });
     alert("Siparis kaydedildi!");
   };
@@ -17469,6 +17514,10 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                 </datalist>
                 <input type="date" value={konfTeslim} onChange={e=>setKonfTeslim(e.target.value)} style={{ ...IS, width:130, padding:"5px 8px", fontSize:11 }} />
                 <input value={konfSipAciklama} onChange={e=>setKonfSipAciklama(e.target.value)} placeholder="Sipariş açıklaması..." style={{ ...IS, width:180, padding:"5px 8px", fontSize:11 }} />
+                {AKTIF_SIRKET_ONEK !== "bsp2_" && <span style={{ display:"inline-flex", alignItems:"center", gap:4 }} title="Damga (Fabor PDF'inden gelir; elle de yazılabilir)">
+                  {konfDamga.foto && <img src={konfDamga.foto} alt="damga" onClick={()=>{ if (window.confirm("Damga resmi kaldırılsın mı?")) setKonfDamga(p=>({ ...p, foto:"" })); }} style={{ height:26, maxWidth:110, objectFit:"contain", background:"#fff", borderRadius:4, cursor:"pointer" }}/>}
+                  <input value={konfDamga.yazi||""} onChange={e=>setKonfDamga(p=>({ ...p, yazi:e.target.value.toUpperCase() }))} placeholder="Damga (14K MA-306)" style={{ ...IS, width:130, padding:"5px 8px", fontSize:11, fontWeight:700 }} />
+                </span>}
                 <select value={konfSira} onChange={e=>konfSiraDegistir(e.target.value)} title="Listeyi sırala" style={{ ...IS, width:"auto", padding:"5px 8px", fontSize:10 }}>
                   {KONF_SIRA_SECENEKLERI.map(o => <option key={o.id} value={o.id}>↕ {o.l}</option>)}
                 </select>
@@ -18021,7 +18070,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     if (!window.confirm("Sipariş silinip konfirmasyona geri alınacak. Emin misiniz?")) return;
     const bm = [], gor = new Set();
     (s.kalemler||[]).forEach(k => { if (!gor.has(k.id)) { gor.add(k.id); bm.push(k); } });
-    setKonfList(siraliKonfListe(bm)); setKonfMus(s.musteri||""); setKonfTeslim(s.teslimTarihi||""); setKonfSipAciklama(s.aciklama||"");
+    setKonfList(siraliKonfListe(bm)); setKonfMus(s.musteri||""); setKonfTeslim(s.teslimTarihi||""); setKonfSipAciklama(s.aciklama||""); setKonfDamga(s.damga||{});
     setKonfAyar(s.kalemler?.[0]?.secilenAyar||"14K");
     const yA={}, yN={}, yR={};
     (s.kalemler||[]).forEach(k=>{ yA[k.id]=k.adet||1; yN[k.id]=k.sipNot||""; yR[k.id]=k.renk||"Sari"; });
@@ -18097,6 +18146,14 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
         </div>
         <div className="sp-tabbar">{[["kal","Kalemler "+(s.kalemler||[]).length],["asm","Aşamalar"],["ozt","Özet"]].map(([id,l]) => (<button key={id} onClick={()=>setSipTab(id)} className={sipTab===id?"on":""}>{l}</button>))}</div>
         {s.onayDurum==="red" && s.redNot && <div className="sp-s-ozt" style={{ marginBottom:10, fontSize:12, color:"#e85a4f" }}>Red notu: {s.redNot}</div>}
+        {AKTIF_SIRKET_ONEK !== "bsp2_" && (() => { const dg = s.damga || {}; const yaz = v => svS(siparisler.map(sp => sp.id===s.id ? { ...sp, damga: { ...(sp.damga||{}), ...v } } : sp)); return (
+          <div className="sp-s-ozt" style={{ marginBottom:10, display:"flex", alignItems:"center", gap:8, flexWrap:"wrap", padding:"6px 10px", borderRadius:9, border:"1px solid "+((dg.yazi||dg.foto)?"rgba(var(--vurgu-rgb),0.35)":T.border), background:(dg.yazi||dg.foto)?"rgba(var(--vurgu-rgb),0.06)":"transparent" }}>
+            <span style={{ fontSize:11, fontWeight:700, color:"#998a6e", letterSpacing:.6 }}>DAMGA</span>
+            {dg.foto && <img src={dg.foto} alt="damga" onClick={()=>setSipBuyuk({ src:dg.foto, ad:"Damga "+(dg.yazi||"") })} title="Büyüt" style={{ height:34, maxWidth:160, objectFit:"contain", background:"#fff", borderRadius:5, cursor:"zoom-in" }}/>}
+            <input key={s.id+"|"+(dg.yazi||"")} defaultValue={dg.yazi||""} onBlur={e=>{ const v = e.target.value.trim().toUpperCase(); if (v !== (dg.yazi||"")) yaz({ yazi:v }); }} onKeyDown={e=>{ if (e.key==="Enter") e.currentTarget.blur(); }} placeholder="Damga yaz (ör. 14K MA-306)" style={{ ...IS, width:170, padding:"5px 8px", fontSize:13, fontWeight:800 }}/>
+            <label title="Damga resmi yükle" style={{ ...GH, fontSize:11, padding:"4px 9px", cursor:"pointer" }}>📷{dg.foto ? " Değiştir" : " Resim"}<input type="file" accept="image/*" style={{ display:"none" }} onChange={async e => { const f = e.target.files && e.target.files[0]; e.target.value=""; if (!f) return; const url = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(f); }); yaz({ foto: await psKucukFoto(url, 420) }); }}/></label>
+            {dg.foto && <button onClick={()=>{ if (window.confirm("Damga resmi kaldırılsın mı?")) yaz({ foto:"" }); }} style={{ ...GH, fontSize:11, padding:"4px 9px", color:"#e85a4f" }}>✕</button>}
+          </div>); })()}
         {s.aciklama && <div className="sp-s-ozt" style={{ marginBottom:10, fontSize:12.5, color:"#ff453a", fontWeight:600 }}>{s.aciklama}</div>}
         <div className="sp-s-ozt" style={{ display:"flex", gap:8, flexWrap:"wrap", marginBottom:12 }}>
           {stat("Kalem", o.aktif+" · "+o.adet+" adet")}
@@ -18453,6 +18510,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                           </select>
                         </span>
                       </div>
+                      {AKTIF_SIRKET_ONEK !== "bsp2_" && s.damga && (s.damga.yazi || s.damga.foto) && <div title="Damga" style={{ marginTop:6, display:"inline-flex", alignItems:"center", gap:5, padding:"2px 8px", borderRadius:6, border:"1px solid rgba(var(--vurgu-rgb),0.35)", fontSize:11.5, fontWeight:800, color:"var(--goldtext)" }}>🔖 {s.damga.yazi || "Damga"}{s.damga.foto && !s.damga.yazi && <img src={s.damga.foto} alt="" style={{ height:16, maxWidth:60, objectFit:"contain", background:"#fff", borderRadius:3 }}/>}</div>}
                       {s.aciklama && <div title={s.aciklama} style={{ marginTop:7, fontSize:12.1, lineHeight:"16px", color:"#ff453a", fontWeight:600, display:"-webkit-box", WebkitLineClamp:2, WebkitBoxOrient:"vertical", overflow:"hidden" }}>{s.aciklama}</div>}
                       {(() => { const t = !bitti(s) && teslimMetin(s); return t ? <div style={{ marginTop:6, fontSize:12.1, color:t.c, fontWeight:600 }}>{t.m}</div> : null; })()}
                       </div>
