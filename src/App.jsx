@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "10 Ara 19:40"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "10 Ara 23:40"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -17949,14 +17949,14 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     if (!kfDuz || !kfDuz.sid || kfDuz.sid !== sp.id) return sp;
     const raw = String(kfDuz.val).trim(); const v = Number(raw.replace(",", "."));
     if (raw === "" || raw === "-" || !isFinite(v)) return sp; // negatif değer geçerli (milyem altı satış)
-    return { ...sp, kalemler:(sp.kalemler||[]).map(k => { if (k.id !== kfDuz.kid) return k; const ay = k.secilenAyar||k.refAyar; const birim = kfMevcut(k).birim; return { ...k, iscilikDolar:v, iscilikBirim:birim, iscilikAyarlar:{ ...(k.iscilikAyarlar||{}), [ay]:{ dolar:v, birim } } }; }) };
+    return { ...sp, kalemler:(sp.kalemler||[]).map(k => { if (k.id !== kfDuz.kid) return k; const ay = k.secilenAyar||k.refAyar; const birim = kfDuz.birim || kfMevcut(k).birim; return { ...k, iscilikDolar:v, iscilikBirim:birim, iscilikAyarlar:{ ...(k.iscilikAyarlar||{}), [ay]:{ dolar:v, birim } } }; }) };
   };
   const kfMevcut = k => { const ay = k.secilenAyar||k.refAyar; const a = (k.iscilikAyarlar||{})[ay]; return (a && a.dolar !== "" && a.dolar != null) ? { dolar:a.dolar, birim:a.birim||"dolar" } : { dolar:k.iscilikDolar, birim:k.iscilikBirim||"dolar" }; };
   // Fiyatı siparişte hemen güncelle + müşteri hafızasına yaz; sonra genel (model) fiyatı da değiştirip değiştirmeyeceğini sor
   const kfFiyatKaydet = (s, k) => {
     const v = Number(String((kfDuz||{}).val).replace(",", "."));
     if (!isFinite(v) || String((kfDuz||{}).val).trim() === "" || String((kfDuz||{}).val).trim() === "-") { toastGoster("hata","Geçerli bir fiyat girin"); return; }
-    const ay = k.secilenAyar||k.refAyar, birim = kfMevcut(k).birim;
+    const ay = k.secilenAyar||k.refAyar, birim = (kfDuz && kfDuz.birim) || kfMevcut(k).birim; // 10 Ara: düzenlerken $ / mly seçilebilir
     svS(siparisler.map(sp => sp.id !== s.id ? sp : { ...sp, kalemler:(sp.kalemler||[]).map(k2 => k2.id !== k.id ? k2 : { ...k2, iscilikDolar:v, iscilikBirim:birim, iscilikAyarlar:{ ...(k2.iscilikAyarlar||{}), [ay]:{ dolar:v, birim } } }) }));
     const mus = String(s.musteri||"").trim();
     if (mus) {
@@ -18233,11 +18233,12 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                       {kfDuz && kfDuz.id === s.id+"|"+k.id
                         ? <span style={{ display:"flex", alignItems:"center", gap:6, flexWrap:"wrap" }}>
                             <input type="number" step="any" autoFocus value={kfDuz.val} onChange={e=>setKfDuz({ ...kfDuz, val:e.target.value })} onKeyDown={e=>{ if (e.key==="Enter") kfFiyatKaydet(s,k); if (e.key==="Escape") setKfDuz(null); }} style={{ ...IS, width:84, padding:"3px 6px", fontSize:12, fontWeight:700 }}/>
-                            <span>{kfMevcut(k).birim==="milyem" ? "mly/gr" : "$/gr"}</span>
+                            {(() => { const bm = kfDuz.birim || kfMevcut(k).birim; const dg = (b, l) => <button key={b} onClick={()=>setKfDuz({ ...kfDuz, birim:b })} title={b==="milyem" ? "Milyem / gram (has)" : "Dolar / gram"} style={{ padding:"2px 8px", fontSize:11.5, fontWeight:800, cursor:"pointer", border:"1px solid "+(bm===b?"var(--goldtext)":"rgba(var(--vurgu-rgb),0.25)"), background:bm===b?"rgba(var(--vurgu-rgb),0.18)":"transparent", color:bm===b?"var(--goldtext)":"#998a6e", borderRadius:b==="dolar"?"6px 0 0 6px":"0 6px 6px 0", marginLeft:b==="milyem"?-1:0 }}>{l}</button>;
+                              return <span style={{ display:"inline-flex" }}>{dg("dolar","$/gr")}{dg("milyem","mly/gr")}</span>; })()}
                             <button onClick={()=>kfFiyatKaydet(s,k)} style={{ background:"transparent", border:"none", color:"#6abf69", fontWeight:700, fontSize:12, cursor:"pointer", padding:0 }}>Kaydet</button>
                             <button onClick={()=>setKfDuz(null)} style={{ background:"transparent", border:"none", color:"#998a6e", fontSize:12, cursor:"pointer", padding:0 }}>Vazgeç</button>
                           </span>
-                        : <span><b onClick={()=>setKfDuz({ id:s.id+"|"+k.id, sid:s.id, kid:k.id, val:String(kfMevcut(k).dolar ?? "") })} title="Fiyatı değiştir (müşteri bazlı; sonra genel fiyat sorulur)" style={{ color:"var(--goldtext)", cursor:"pointer", textDecoration:"underline dotted", textUnderlineOffset:3 }}>${fN(grUSD,2)}</b>/gr · {ad} × {fN(hc.iscilikUSD,1)} = <b style={{ color:"var(--goldtext)" }}>{kfUSD(hc.iscilikUSD*ad)}</b></span>}
+                        : <span><b onClick={()=>setKfDuz({ id:s.id+"|"+k.id, sid:s.id, kid:k.id, val:String(kfMevcut(k).dolar ?? "") })} title="Fiyatı değiştir (müşteri bazlı; sonra genel fiyat sorulur)" style={{ color:"var(--goldtext)", cursor:"pointer", textDecoration:"underline dotted", textUnderlineOffset:3 }}>{kfMevcut(k).birim==="milyem" ? fN(Number(kfMevcut(k).dolar)||0,3)+" mly/gr" : "$"+fN(grUSD,2)+"/gr"}</b>{kfMevcut(k).birim==="milyem" && <span> (${fN(grUSD,2)}/gr)</span>} · {ad} × {fN(hc.iscilikUSD,1)} = <b style={{ color:"var(--goldtext)" }}>{kfUSD(hc.iscilikUSD*ad)}</b></span>}
                       {s.altinKgUSD > 0 && <b style={{ color: dus ? "#e85a4f" : "#6abf69" }}>{fN(satisK,3)} mly{dus ? " ⚠" : ""}</b>}
                     </div>; })()}
                   {mev==="disarida" && (() => { const b = disariBilgi(s, k.id); return (
