@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "10 Ara 23:40"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "14 Ara 17:40"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -1704,6 +1704,69 @@ function psTabloSatirlar(sayfa, sayfaNo, basDis) {
   });
 }
 
+// ═══ PROFORMA (F&B, İngilizce başlıklı tablo) — 14 Ara ═══
+// Sütunlar: Model ID | Item Code | Carat | Type | Quantity | Item Weight | Total Weight | Prod. Note
+// Item Code müşterinin genel kodu (999Q0WCB-00001) → bizim model; Type + nottaki mm / renk / taşlı-taşsız'dan kurulur.
+// SETS satırı 4 kaleme açılır (yüzük, bileklik, kolye, küpe). YEŞİL ALTIN = sarı (Y).
+const PS_PROFORMA_TIP = { BRACELET: ["FB194"], NECKLACE: ["NCK13"], EARRING: ["KP054"], EARRINGS: ["KP054"], RING: ["ALT233"], SET: ["ALT233", "FB194", "NCK13", "KP054"], SETS: ["ALT233", "FB194", "NCK13", "KP054"] };
+const PS_PROFORMA_TASLI = { FB194: "FB195", NCK13: "NCK14", KP054: "KP055", ALT233: "ALT234" };
+const PS_PROFORMA_PARCA = { ALT233: "Yüzük", ALT234: "Yüzük", FB194: "Bileklik", FB195: "Bileklik", NCK13: "Kolye", NCK14: "Kolye", KP054: "Küpe", KP055: "Küpe" };
+function psProformaBaslikBul(sayfa) {
+  const it = sayfa.items;
+  const mid = it.find(x => /^Model\s*ID$/i.test(x.s)); if (!mid) return null;
+  const ayni = it.filter(x => Math.abs(x.y - mid.y) < 12);
+  const bul = re => ayni.find(x => re.test(x.s));
+  const code = bul(/^Item\s*Code$/i), qty = bul(/^Quantity$/i); if (!code || !qty) return null;
+  const item = bul(/^Item$/i), total = bul(/^Total$/i), note = bul(/^Prod\.?\s*Note$/i), carat = bul(/^Carat$/i), type = bul(/^Type$/i);
+  const cols = [["mid", mid], ["code", code], ["carat", carat], ["type", type], ["qty", qty], ["w", item], ["top", total], ["note", note]].filter(c => c[1]).map(([k, e]) => ({ k, x: e.x + (k === "note" ? -40 : 0) })).sort((a, b) => a.x - b.x);
+  cols.forEach((c, i) => { c.x0 = i === 0 ? -1e9 : (cols[i - 1].x + c.x) / 2; c.x1 = i === cols.length - 1 ? 1e9 : (c.x + cols[i + 1].x) / 2; });
+  return { y: Math.max(...ayni.map(x => x.y)), cols };
+}
+function psProformaBaslikBilgi(sayfa) {
+  const it = sayfa.items;
+  const sag = re => { const e = it.find(x => re.test(x.s)); if (!e) return ""; const v = it.filter(x => Math.abs(x.y - e.y) < 5 && x.x > e.x + 20 && x.x < e.x + 160).sort((a, b) => a.x - b.x)[0]; return v ? v.s : ""; };
+  const ayarE = it.find(x => /^\d{1,2}\s*K$/i.test(x.s) && x.y < 120);
+  return { referans: sag(/^Order\s*No$/i), musKod: sag(/^Customer$/i), ayar: ayarE ? ayarE.s.replace(/\s+/g, "").toUpperCase() : "", teslimTarihi: sag(/^Delivery\s*Date$/i), genelNot: "" };
+}
+function psProformaSatirlar(sayfa, sayfaNo, basDis) {
+  const { items, imgs } = sayfa;
+  let bs = psProformaBaslikBul(sayfa);
+  if (!bs && basDis) bs = { ...basDis, y: 0 };
+  if (!bs) return [];
+  const col = x => bs.cols.find(c => x >= c.x0 && x < c.x1);
+  const ank = items.filter(x => x.y > bs.y + 4 && /^\d{5,7}$/.test(x.s) && col(x.x) && col(x.x).k === "mid").sort((a, b) => a.y - b.y);
+  const out = [];
+  ank.forEach((a, ai) => {
+    const ust = ai === 0 ? bs.y + 2 : ank[ai - 1].y + 6, alt = a.y + 6;
+    const satir = items.filter(x => Math.abs(x.y - a.y) < 5);
+    const deger = k => satir.filter(x => col(x.x) && col(x.x).k === k).map(x => x.s).join(" ").trim();
+    const kod = deger("code"), tip = deger("type").toUpperCase().replace(/\s+/g, ""), adet = parseInt(deger("qty"), 10) || 0, gram = psSayi(deger("w"));
+    const ayar = deger("carat").replace(/\s+/g, "").toUpperCase();
+    const notlar = items.filter(x => x.y > ust && x.y < alt && col(x.x) && col(x.x).k === "note").sort((p, q) => p.y - q.y || p.x - q.x).map(x => x.s);
+    const not = notlar.join(" · ");
+    const t = psTrBuyuk(notlar.join(" "));
+    const renk = /YESIL|SARI|YELLOW/.test(t) ? "Y" : /BEYAZ|WHITE/.test(t) ? "W" : /ROSE|PEMBE|KIRMIZI/.test(t) ? "R" : "";
+    const mmM = t.match(/(\d(?:[.,]\d)?)\s*MM/); const mmKod = mmM ? mmM[1].replace(/[.,]/, "") : "";
+    const tasli = (() => { const t2 = t.replace(/KILIT\s*TAS\w*/g, ""); return /TASLI/.test(t2) && !/TASSIZ/.test(t2); })();
+    const boyM = t.match(/YUZUK\s*(\d{1,2})\s*BOY/);
+    const foto = imgs.filter(r => { const cy = (r.y0 + r.y1) / 2, cx = (r.x0 + r.x1) / 2; return cy > ust - 4 && cy < alt && !(col(cx) && col(cx).k === "note"); }).map(q => ({ sayfaNo, x0: q.x0, y0: q.y0, x1: q.x1, y1: q.y1 }));
+    const tabanlar = PS_PROFORMA_TIP[tip];
+    if (!tabanlar || !mmKod || !renk) { // eşleme kurulamadı → müşteri koduyla tek satır (ekranda elle eşleştirilir)
+      out.push({ tip: "excel", proforma: true, sayfaNo, disKod: kod || tip, kodAdaylari: kod ? [{ kod, kaynak: "kod" }] : [], adet: adet || 1, adetBulundu: !!adet, gramBirim: gram, ayarKat: ayar, aciklama: [tip, not].filter(Boolean).join(" · "), not, fotoKutular: foto });
+      return;
+    }
+    const set = tabanlar.length > 1;
+    tabanlar.forEach(b0 => {
+      const b = tasli ? (PS_PROFORMA_TASLI[b0] || b0) : b0; const bizKod = b + "M" + mmKod + renk; const parca = PS_PROFORMA_PARCA[b] || "";
+      const ek = parca === "Yüzük" && boyM ? "Boy: " + boyM[1] : "";
+      out.push({ tip: "excel", proforma: true, sayfaNo, disKod: (kod || tip) + (set ? " · " + parca : ""), kodAdaylari: [{ kod: bizKod, kaynak: "proforma" }],
+        adet: adet || 1, adetBulundu: !!adet, gramBirim: set ? 0 : gram, ayarKat: ayar,
+        aciklama: [set ? "SET " + (mmM ? mmM[1] : "") + " mm (" + gram + " gr set, " + ayar + ")" : "", not, ek].filter(Boolean).join(" · "), not: [not, ek].filter(Boolean).join(" · "), fotoKutular: foto });
+    });
+  });
+  return out;
+}
+
 // ═══ KATALOG PDF (uygulamanın kendi kataloğu): kart başına "KOD  3.7gr · 14K" — adet/müşteri yok, kodlar bizim kodumuz ═══
 const PS_KAT_GRAM = /^([\d]+(?:[.,]\d+)?)\s*gr\s*[·•\-]\s*(\d{1,2}K|925)$/i;
 const PS_KAT_KOD = /^[A-ZÇĞİÖŞÜ]{2,6}\d{1,5}(?:-[A-Z0-9]{1,3})?$/;
@@ -1745,6 +1808,10 @@ async function psPdfAyristir(pdfjsLib, data) {
     tip = "fabor";
     baslik = psFaborBaslik(sayfalar[0]);
     sayfalar.forEach((s, i) => { kalemler.push(...psFaborKartlar(s, i + 1)); });
+  } else if (sayfalar.some(sf => psProformaBaslikBul(sf))) {
+    const basIlk = sayfalar.map(psProformaBaslikBul).find(Boolean);
+    sayfalar.forEach((sf, i) => { kalemler.push(...psProformaSatirlar(sf, i + 1, basIlk)); });
+    if (kalemler.length) { tip = "excel"; baslik = psProformaBaslikBilgi(sayfalar[0]); }
   } else {
     const belge = {};
     // Sütun konumlarını bulmak için önce tüm sayfaları tara
@@ -2187,7 +2254,7 @@ function PdfSiparisModal({ modeller, kollar, kayitliSiparisler, onKapat, onUygul
       const pdfjsLib = await pdfjsYukle();
       const buf = new Uint8Array(await f.arrayBuffer());
       const sonuc = await psPdfAyristir(pdfjsLib, buf);
-      if (!sonuc.kalemler.length) { setHata("Bu PDF'te sipariş kalemi bulunamadı. Desteklenen biçimler: Fabor işemri, Excel'den alınmış tablo PDF'i ve katalog PDF'i."); setAsama("sec"); return; }
+      if (!sonuc.kalemler.length) { setHata("Bu PDF'te sipariş kalemi bulunamadı. Desteklenen biçimler: Fabor işemri, F&B proforması, Excel'den alınmış tablo PDF'i ve katalog PDF'i."); setAsama("sec"); return; }
       setMesaj("Fotoğraflar hazırlanıyor… (" + sonuc.kalemler.length + " kalem)");
       await psFotolariKirp(sonuc.pdf, sonuc.kalemler, (a, b) => setMesaj("Fotoğraflar hazırlanıyor… sayfa " + a + "/" + b));
       if (sonuc.baslik && sonuc.baslik.damgaKutu) sonuc.baslik.damgaFoto = await psKutuKirp(sonuc.pdf, sonuc.baslik.damgaKutu);
