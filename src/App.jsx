@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "14 Ara 19:30"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "14 Ara 19:55"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -18321,7 +18321,11 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
             if (!z.rows.length) return stat("Rhino satış", <><div style={{ fontSize:13, fontWeight:600 }}>satışta görünmüyor</div><div style={{ fontSize:10, fontWeight:500, color:"#7a6f5a", marginTop:2 }}>{z.tamAdet} adet tamamlandı · beklenen {fN(z.beklenen,2)} has{z.anahtarVar ? "" : " · sipariş no yok"}</div></>, "#e8833a");
             const fark = z.rhino - z.beklenen, oran = z.beklenen > 0 ? Math.abs(fark) / z.beklenen : 1, uyuyor = z.beklenen > 0 && oran <= 0.05;
             return stat("Rhino satış", <><div style={{ fontSize:13, fontWeight:600 }}>{uyuyor ? "✓ eşleşti" : "⚠ fark"} · {fN(z.rhino,2)} has</div><div style={{ fontSize:10, fontWeight:500, color:"#7a6f5a", marginTop:2 }}>beklenen {fN(z.beklenen,2)} has{z.beklenen > 0 ? " · fark "+(fark>=0?"+":"")+fN(fark,2) : " (tamamlanan kalem yok)"}</div><div style={{ fontSize:10, fontWeight:500, color:"#7a6f5a" }}>evrak {z.evrak.join(", ")} · {z.bulunan.join(" + ")}</div></>, uyuyor ? "#6abf69" : "#e85a4f"); })()}
-          {kfAdm && s.altinKgUSD > 0 && (() => { const z = kfOz(s, o); return stat("Kâr", <>{fN(o.kar,3)} has<div style={{ fontSize:11, fontWeight:600 }}>{fN(z.net,3)} mly{z.dusuk ? " ⚠ min "+fN(z.min,3) : ""}</div><div style={{ fontSize:10, fontWeight:500, color:"#7a6f5a", marginTop:2 }}>{fN(Number(s.mc||madenCarpan)||0.03,3)} maliyet düşülmüş</div></>, z.dusuk ? "#e85a4f" : "#6abf69"); })()}
+          {kfAdm && s.altinKgUSD > 0 && (() => { const z = kfOz(s, o);
+            const tasK = (s.kalemler||[]).reduce((a, k) => { const h = hesapla(k, k.secilenAyar||k.refAyar, s.altinKgUSD, s.mc); return a + (Number(h.tasHas)||0) * (Number(k.adet)||1); }, 0); // 14 Ara: taştan gelen kâr (taş gramı × ayar oranı) — yönetici görür
+            return stat("Kâr", <>{fN(o.kar,3)} has<div style={{ fontSize:11, fontWeight:600 }}>{fN(z.net,3)} mly{z.dusuk ? " ⚠ min "+fN(z.min,3) : ""}</div>
+            <div style={{ fontSize:11, fontWeight:600, color:tasK > 0 ? "#d4a017" : "#7a6f5a", marginTop:3 }}>💎 taştan {fN(tasK,3)} has{o.kar > 0 && tasK > 0 ? " (%" + Math.round(tasK / o.kar * 100) + ")" : ""}</div>
+            <div style={{ fontSize:10.5, fontWeight:500, color:"#7a6f5a" }}>işçilik + diğer {fN(o.kar - tasK,3)} has</div><div style={{ fontSize:10, fontWeight:500, color:"#7a6f5a", marginTop:2 }}>{fN(Number(s.mc||madenCarpan)||0.03,3)} maliyet düşülmüş</div></>, z.dusuk ? "#e85a4f" : "#6abf69"); })()}
         </div>
         <div className="sp-s-ozt" style={{ display:"flex", gap:6, flexWrap:"wrap", alignItems:"center", marginBottom:12 }}><span style={{ fontSize:11, color:"#7a6f5a", fontWeight:600 }}>AYAR:</span>{Object.entries(o.ayarlar).sort((a,b)=>b[1]-a[1]).map(([a,g])=><span key={a} style={{ fontSize:13, fontWeight:600, color:GOLD, background:"rgba(var(--vurgu-rgb),0.14)", borderRadius:8, padding:"3px 10px" }}>{a} · {fN(g,2)} gr</span>)}</div>
         {s.durumGecmisi?.length>0 && (() => {
@@ -18384,6 +18388,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                   {kfAdm && (() => { const hc = hesapla(k, k.secilenAyar||k.refAyar, s.altinKgUSD, s.mc); const ad = k.adet||1;
                     if (!(hc.mamulGram > 0)) return null;
                     const grUSD = hc.iscilikUSD / hc.mamulGram, satisK = hc.karMly, dus = hc.karUyari; // net kâr milyemi (maliyet düşülmüş)
+                    const tasH = Number(hc.tasHas) || 0; // 14 Ara: kalemde taştan gelen kâr
                     return <div style={{ fontSize:11.5, marginTop:5, paddingTop:4, borderTop:"1px dashed rgba(var(--vurgu-rgb),0.18)", display:"flex", justifyContent:"space-between", gap:8, color:"#998a6e" }}>
                       {kfDuz && kfDuz.id === s.id+"|"+k.id
                         ? <span style={{ display:"flex", alignItems:"center", gap:6, flexWrap:"wrap" }}>
@@ -18394,7 +18399,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                             <button onClick={()=>setKfDuz(null)} style={{ background:"transparent", border:"none", color:"#998a6e", fontSize:12, cursor:"pointer", padding:0 }}>Vazgeç</button>
                           </span>
                         : <span><b onClick={()=>setKfDuz({ id:s.id+"|"+k.id, sid:s.id, kid:k.id, val:String(kfMevcut(k).dolar ?? "") })} title="Fiyatı değiştir (müşteri bazlı; sonra genel fiyat sorulur)" style={{ color:"var(--goldtext)", cursor:"pointer", textDecoration:"underline dotted", textUnderlineOffset:3 }}>{kfMevcut(k).birim==="milyem" ? fN(Number(kfMevcut(k).dolar)||0,3)+" mly/gr" : "$"+fN(grUSD,2)+"/gr"}</b>{kfMevcut(k).birim==="milyem" && <span> (${fN(grUSD,2)}/gr)</span>} · {ad} × {fN(hc.iscilikUSD,1)} = <b style={{ color:"var(--goldtext)" }}>{kfUSD(hc.iscilikUSD*ad)}</b></span>}
-                      {s.altinKgUSD > 0 && <b style={{ color: dus ? "#e85a4f" : "#6abf69" }}>{fN(satisK,3)} mly{dus ? " ⚠" : ""}</b>}
+                      {s.altinKgUSD > 0 && <span style={{ textAlign:"right" }}><b style={{ color: dus ? "#e85a4f" : "#6abf69" }}>{fN(satisK,3)} mly{dus ? " ⚠" : ""}</b>{tasH > 0 && <div title="Taştan gelen kâr (taş gramı × ayar)" style={{ fontSize:10.5, fontWeight:700, color:"#d4a017" }}>💎 taş {fN(tasH * ad,3)} has</div>}</span>}
                     </div>; })()}
                   {mev==="disarida" && (() => { const b = disariBilgi(s, k.id); return (
                     <div onClick={()=>setDisariSor({ sipId:s.id, kalemIds:[k.id], a:b.a, n:b.n, duzenle:true })} title="Atölye / not düzelt" style={{ marginTop:5, display:"inline-flex", gap:6, alignItems:"center", flexWrap:"wrap", padding:"3px 9px", borderRadius:7, cursor:"pointer", fontSize:11.5, fontWeight:700, color:b.gec?"#e85a4f":"#0ea5e9", background:(b.gec?"#e85a4f":"#0ea5e9")+"14", border:"1px solid "+(b.gec?"#e85a4f":"#0ea5e9")+"55" }}>
