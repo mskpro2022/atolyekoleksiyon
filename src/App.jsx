@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "14 Ara 19:55"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "15 Ara 18:30"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -1758,13 +1758,16 @@ function psProformaSatirlar(sayfa, sayfaNo, basDis) {
     const set = tabanlar.length > 1;
     const uzun = { Bileklik: (t.match(/BILEKLIK\s*(\d{2})\s*CM/) || [])[1], Kolye: (t.match(/KOLYE\s*(\d{2})\s*CM/) || [])[1] };
     const setAnahtar = "pf" + sayfaNo + "-" + ai + "-" + (kod || tip);
+    const bizKodu = b0 => { const b = tasli ? (PS_PROFORMA_TASLI[b0] || b0) : b0; return { b, kod: b + "M" + mmKod + renk, parca: PS_PROFORMA_PARCA[b] || "" }; };
+    const parcaNot = parca => parca === "Yüzük" && boyM ? "Boy " + boyM[1] : (uzun[parca] ? uzun[parca] + "cm" : "");
+    const setParcalar = set ? tabanlar.map(b0 => { const x = bizKodu(b0); return { kod: x.kod, parca: x.parca, not: parcaNot(x.parca) }; }) : null; // 15 Ara: setin TÜM parçaları — satırlar birleşse de set eksiksiz kurulur
     tabanlar.forEach(b0 => {
       const b = tasli ? (PS_PROFORMA_TASLI[b0] || b0) : b0; const bizKod = b + "M" + mmKod + renk; const parca = PS_PROFORMA_PARCA[b] || "";
       const ek = parca === "Yüzük" && boyM ? "Boy: " + boyM[1] : "";
       out.push({ tip: "excel", proforma: true, sayfaNo, disKod: (kod || tip) + (set ? " · " + parca : ""), kodAdaylari: [{ kod: bizKod, kaynak: "proforma" }],
         adet: adet || 1, adetBulundu: !!adet, gramBirim: set ? 0 : gram, ayarKat: ayar,
-        aciklama: [set ? "SET " + (mmM ? mmM[1] : "") + " mm (" + gram + " gr set, " + ayar + ")" : "", not, ek].filter(Boolean).join(" · "), not: [not, ek].filter(Boolean).join(" · "), fotoKutular: foto,
-        ...(set ? { setBilgi: { anahtar: setAnahtar, ad: "SET " + (mmM ? mmM[1] : "") + " mm · " + ({ Y: "Sarı", W: "Beyaz", R: "Rose" }[renk] || renk), adet: adet || 1, parca, not: parca === "Yüzük" && boyM ? "Boy " + boyM[1] : (uzun[parca] ? uzun[parca] + "cm" : "") } } : {}) });
+        aciklama: set ? parcaNot(parca) : [not, ek].filter(Boolean).join(" · "), not: set ? parcaNot(parca) : [not, ek].filter(Boolean).join(" · "), fotoKutular: foto, // set parçasında yalnız parçaya özel not (set notu SETLER kartında)
+        ...(set ? { setBilgi: { anahtar: setAnahtar, ad: "SET " + (mmM ? mmM[1] : "") + " mm · " + ({ Y: "Sarı", W: "Beyaz", R: "Rose" }[renk] || renk), adet: adet || 1, parca, not: parcaNot(parca), setNot: not, parcalar: setParcalar } } : {}) });
     });
   });
   return out;
@@ -10032,7 +10035,7 @@ function sipSetlerHTML(setler, modeller, ayar) {
     return h;
   };
   const top = setler.reduce((a, st) => a + (Number(st.adet) || 0), 0);
-  return "<div style='margin:10px 0 14px'><div style='font-size:11px;font-weight:800;letter-spacing:.1em;margin-bottom:6px'>SETLER · " + setler.length + " set · " + top + " takım <span style='font-weight:600;color:#666;letter-spacing:0'>(parçalar aşağıdaki kalemlerin içinde)</span></div>"
+  return "<div style='margin:10px 0 14px'><div style='font-size:11px;font-weight:800;letter-spacing:.1em;margin-bottom:6px'>SETLER · " + setler.length + " set · " + top + " takım</div>"
     + "<div style='display:grid;grid-template-columns:1fr 1fr;gap:8px'>" + setler.map(kart).join("") + "</div></div>";
 }
 function SipSetKartlari({ setler, modeller, ayar, T, onAdet, onSil }) {
@@ -10209,8 +10212,11 @@ function buildKonfHTML(siparis, altinKgUSD, mc, fiyatli, modeller, siraModu) {
   };
 
   const kat = (r) => String(r.kategori || "").trim().toLowerCase();
-  const kisa = rows.filter(r => kat(r) !== "bileklik" && kat(r) !== "kolye");
-  const uzun = rows.filter(r => kat(r) === "bileklik" || kat(r) === "kolye");
+  // 15 Ara: setler yukarıda ayrı — aşağıdaki tek tek ürün listesinden set adetleri düşülür (toplamlar değişmez)
+  const _setler = Array.isArray(siparis.setler) ? siparis.setler : [];
+  const _tekRows = !_setler.length ? rows : rows.map(r => { const d = _setler.reduce((a, st) => a + ((st.parcalar || []).some(pp => pp.modelId === r.id || (pp.kod && pp.kod === r.kod)) ? (Number(st.adet) || 0) : 0), 0); if (!d) return r; const kalan = r.adet - d; if (kalan <= 0) return null; const o = kalan / r.adet; return { ...r, adet: kalan, iscilikTop: r.iscilikTop * o, iscilikTopHas: r.iscilikTopHas * o }; }).filter(Boolean);
+  const kisa = _tekRows.filter(r => kat(r) !== "bileklik" && kat(r) !== "kolye");
+  const uzun = _tekRows.filter(r => kat(r) === "bileklik" || kat(r) === "kolye");
   const kompakt = kisa.length >= 5;
   let no = 0;
 
@@ -10220,6 +10226,7 @@ function buildKonfHTML(siparis, altinKgUSD, mc, fiyatli, modeller, siraModu) {
   h += "<div class='meta'><div><span>Müşteri</span><b>" + esc(siparis.musKod || siparis.musteri || "—") + "</b></div><div><span>Ayar</span><b>" + esc(ayarLabel) + "</b></div><div><span>Kalem / Adet</span><b>" + rows.length + " / " + tAdet + "</b></div><div><span>Teslim</span><b style='font-size:12px;margin-top:4px'>" + (siparis.teslimTarihi ? tarihUz(siparis.teslimTarihi) : "—") + "</b></div></div>";
   if (Array.isArray(siparis.setler) && siparis.setler.length) h += sipSetlerHTML(siparis.setler, modeller, ((siparis.kalemler || [])[0] || {}).secilenAyar || "14K"); // 14 Ara: setler — fotoğraflı set kartları
 
+  if (_setler.length && (kisa.length || uzun.length)) h += "<div class='sec'>Tek ürünler (setler hariç)</div>";
   if (kisa.length && uzun.length) h += "<div class='sec'>" + (kompakt ? "Yüzük · Küpe · Pendant ve diğer" : "Modeller") + "</div>";
   if (kompakt) {
     h += "<div class='g'>";
@@ -16249,7 +16256,10 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     const kalemler = []; // {model, adet, not}
     const refler = {}; // çizimde modellerin müşteri referans resimleri (vitrine gitmesin diye modelin içine değil kasaya yazılır)
     const setTop = new Map(); // 14 Ara: proformadaki SETS satırları → sipariş setleri (parçalar birleşik kalem olarak kalır)
-    const setEkle = (s, mid, kod) => { const b = s.kalem && s.kalem.setBilgi; if (!b || !mid) return; if (!setTop.has(b.anahtar)) setTop.set(b.anahtar, { id: "st" + uid(), ad: b.ad, adet: b.adet, parcalar: [] }); setTop.get(b.anahtar).parcalar.push({ modelId: mid, kod: kod || "", parca: b.parca || "", not: b.not || "" }); };
+    const kodId = {}; // bu aktarımda kod → model id (yeni açılanlar dahil)
+    const setEkle = (s, mid, kod) => { if (kod && mid) kodId[kod] = mid; const b = s.kalem && s.kalem.setBilgi; if (!b) return;
+      if (!setTop.has(b.anahtar)) setTop.set(b.anahtar, { id: "st" + uid(), ad: b.ad, adet: b.adet, not: b.setNot || "", parcalarHam: Array.isArray(b.parcalar) ? b.parcalar : [], parcalar: [] });
+      if (!Array.isArray(b.parcalar) && mid) setTop.get(b.anahtar).parcalar.push({ modelId: mid, kod: kod || "", parca: b.parca || "", not: b.not || "" }); };
     for (const s of satirlar) {
       if (s.yeni) {
         const hamId = uid();
@@ -16292,7 +16302,9 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     setKonfList(p => { const var_ = new Set(p.map(x => x.id)); return siraliKonfListe([...p, ...eklenecek.filter(e => !var_.has(e.model.id)).map(e => e.model)]); });
     setKonfAdet(p => { const n = { ...p }; eklenecek.forEach(e => { n[e.model.id] = mevcut.has(e.model.id) ? (Number(p[e.model.id]) || 1) + e.adet : e.adet; }); return n; });
     setKonfNot(p => { const n = { ...p }; eklenecek.forEach(e => { if (e.not) n[e.model.id] = n[e.model.id] ? n[e.model.id] + ", " + e.not : e.not; }); return n; });
-    if (setTop.size) setKonfSetler(p => [...p, ...[...setTop.values()].filter(st => st.parcalar.length)]);
+    if (setTop.size) setKonfSetler(p => [...p, ...[...setTop.values()].map(st => { const { parcalarHam, ...r } = st; // 15 Ara: parçalar setin kendi listesinden (satırlar birleşmiş olsa da eksik kalmaz)
+      const pl = parcalarHam.length ? parcalarHam.map(pp => { const mid = kodId[pp.kod] || (modeller.find(m => m.kod === pp.kod) || {}).id; return mid ? { modelId: mid, kod: pp.kod, parca: pp.parca, not: pp.not } : null; }).filter(Boolean) : st.parcalar;
+      return { ...r, parcalar: pl }; }).filter(st => st.parcalar.length)]);
     if (bekleyen && bekleyen.length) {
       const bk = await Promise.all(bekleyen.map(async b => ({ ...b, foto: b.foto ? await psKucukFoto(b.foto) : "" })));
       setKonfBekleyen(p => [...p, ...bk]);
