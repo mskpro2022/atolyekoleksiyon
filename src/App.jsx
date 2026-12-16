@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "16 Ara 18:20"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "16 Ara 19:10"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -10008,6 +10008,17 @@ function buildKatalogHTML(kol, modeller, sutun, hedefAyar, kollar, gruplu, tamKa
 }
 
 
+// ═══ AÇILIŞ ÖNBELLEĞİ — IndexedDB (16 Ara) ═══ localStorage ~5 MB sınırına sığmıyordu (MSK ~7,5 MB) ve okuma/yazma sayfayı kilitliyordu
+const OB_DB = "atolye_onbellek", OB_ST = "kv"; let OB_BAG = null;
+function obAc() { if (OB_BAG) return OB_BAG; OB_BAG = new Promise((res, rej) => { try { const r = indexedDB.open(OB_DB, 1); r.onupgradeneeded = () => { try { r.result.createObjectStore(OB_ST); } catch {} }; r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); } catch (e) { rej(e); } }); OB_BAG.catch(() => { OB_BAG = null; }); return OB_BAG; }
+async function obOku(k) { try { const db = await obAc(); return await new Promise(res => { try { const q = db.transaction(OB_ST, "readonly").objectStore(OB_ST).get(k); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); } catch { res(null); } }); } catch { return null; } }
+async function obYaz(k, v) { try { const db = await obAc(); await new Promise(res => { try { const tx = db.transaction(OB_ST, "readwrite"); tx.objectStore(OB_ST).put(v, k); tx.oncomplete = () => res(); tx.onerror = () => res(); tx.onabort = () => res(); } catch { res(); } }); } catch {} }
+const OB_BEKLEYEN = {}, OB_ZAMAN = {};
+function obGuncelle(k, parca) { // önbellekte yalnız verilen alanları değiştir (ör. {m}) — art arda kayıtlarda 1,5 sn sonra tek yazma
+  OB_BEKLEYEN[k] = { ...(OB_BEKLEYEN[k] || {}), ...parca }; clearTimeout(OB_ZAMAN[k]);
+  OB_ZAMAN[k] = setTimeout(async () => { const p = OB_BEKLEYEN[k]; delete OB_BEKLEYEN[k]; const eski = (await obOku(k)) || {}; await obYaz(k, { ...eski, ...p, ts: Date.now() }); }, 1500);
+}
+const obAnahtar = () => "full_" + AKTIF_SIRKET_ONEK;
 // ═══ PERFORMANS KAYDI (16 Ara) — donmaları ölçmek için; veriye/kayda dokunmaz. Ayarlar → "Performans kaydı" ═══
 const PERF_KEY = "atolye_perf_kayit";
 let PERF_ASAMA = "başlangıç", PERF_SAYFA = "", PERF_BELLEK = [];
@@ -14879,9 +14890,12 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     // 1. Önce TÜM veriyi localStorage'dan göster (anında — sıfır network)
     perfAsama("açılış: hafıza okunuyor"); const _pT0 = performance.now();
     try {
-      const fc = perfOlc("hafıza okuma", () => localStorage.getItem("atolye_full_cache_" + AKTIF_SIRKET_ONEK));
-      if (fc) {
-        const d = perfOlc("hafıza çözme (" + (fc.length / 1e6).toFixed(1) + " MB)", () => JSON.parse(fc));
+      let d = await obOku(obAnahtar()); perfYaz("açılış", "önbellek okundu" + (d ? "" : " (boş)"), performance.now() - _pT0);
+      try { // eski localStorage önbelleği: bir kez taşı, sonra sil (yer aç)
+        const fc = localStorage.getItem("atolye_full_cache_" + AKTIF_SIRKET_ONEK);
+        if (fc) { if (!d) { d = perfOlc("eski önbellek çözme", () => JSON.parse(fc)); obYaz(obAnahtar(), d); } localStorage.removeItem("atolye_full_cache_" + AKTIF_SIRKET_ONEK); }
+      } catch {}
+      if (d) {
         if (d?.m?.length > 0 || d?.k?.length > 0) {
           perfAsama("açılış: hafızadaki veri ekrana çiziliyor"); setTimeout(() => perfAsama("açılış: sunucu bekleniyor"), 0);
           applyData(d.k, d.m, d.s, d.u, d.c, d.ay, d.ks);
@@ -14895,8 +14909,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
           ]).then(([k,m,s,u,c,ay,ks]) => {
             if (m?.length > 0) {
               perfYaz("açılış", "sunucu verisi geldi (" + m.length + " model, " + ((s||[]).length) + " sipariş)", performance.now() - _pT0);
-              perfAsama("açılış: hafızaya yazılıyor");
-              perfOlc("hafızaya yazma", () => { try { localStorage.setItem("atolye_full_cache_" + AKTIF_SIRKET_ONEK, JSON.stringify({k,m,s,u,c,ay,ks,ts:Date.now()})); } catch { perfYaz("uyarı", "hafıza dolu — önbellek yazılamadı", 0); } });
+              obYaz(obAnahtar(), {k,m,s,u,c,ay,ks,ts:Date.now()}); // IndexedDB — sayfayı kilitlemez
               perfAsama("açılış: sunucu verisi ekrana çiziliyor"); setTimeout(() => { perfAsama("çalışıyor"); perfYaz("açılış", "hazır", performance.now() - _pT0); }, 0);
               applyData(k,m,s,u,c,ay,ks);
               // Okuma doğrulaması — sunucuyla karşılaştır
@@ -14925,7 +14938,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
       ld("v7c",{}), ld("v7ay",{}), akilliKasaOku(AKTIF_SIRKET_ONEK)
     ]);
     perfYaz("açılış", "sunucu verisi geldi (önbelleksiz, " + ((m||[]).length) + " model)", performance.now() - _pT0);
-    perfOlc("hafızaya yazma", () => { try { localStorage.setItem("atolye_full_cache_" + AKTIF_SIRKET_ONEK, JSON.stringify({k,m,s,u,c,ay,ks,ts:Date.now()})); } catch { perfYaz("uyarı", "hafıza dolu — önbellek yazılamadı", 0); } });
+    obYaz(obAnahtar(), {k,m,s,u,c,ay,ks,ts:Date.now()}); // IndexedDB — sayfayı kilitlemez
     perfAsama("açılış: ekrana çiziliyor"); setTimeout(() => { perfAsama("çalışıyor"); perfYaz("açılış", "hazır", performance.now() - _pT0); }, 0);
     applyData(k,m,s,u,c,ay,ks);
     setLoaded(true);
@@ -14984,11 +14997,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
           if (Array.isArray(yeni) && yeni.length > 0) {
             setModeller(yeni);
             versiyonRef.current.v7m = vm;
-            try {
-              const fc = localStorage.getItem("atolye_full_cache_" + AKTIF_SIRKET_ONEK);
-              const d = fc ? JSON.parse(fc) : {};
-              localStorage.setItem("atolye_full_cache_" + AKTIF_SIRKET_ONEK, JSON.stringify({...d, m:yeni, ts:Date.now()}));
-            } catch {}
+            obGuncelle(obAnahtar(), { m: yeni }); // 16 Ara: önbellek IndexedDB'de
           }
         }
         if (vs && vs !== guncel.v7s && Date.now() - sonKendiYazma.current > 12000) { // kendi kaydımız sürerken eski tabloyu ekrana getirme
@@ -15018,27 +15027,53 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
   // ═══ REALTIME SENKRON (Aşama 3) — polling'in yanında, anlık güncelleme ═══
   const sonKendiYazma = useRef(0); // kendi yazdığımız değişikliği tekrar çekmemek için
   const realtimeZamanlayici = useRef(null);
+  const rtBekleyen = useRef({ tablolar: new Set(), model: [] }); // 16 Ara: 2 sn içinde gelen bildirimler
   useEffect(() => {
     if (!loaded) return;
     const durdur = realtimeBaslat(AKTIF_SIRKET_ONEK, (tablo, payload) => {
       // Kendi yazdığımız değişiklikse (son 12 sn içinde) yok say — kendi ekranımız zaten güncel
       if (Date.now() - sonKendiYazma.current < 12000) return;
+      // 16 Ara: bildirimler biriktirilir (eskiden 2 sn içinde gelen farklı tablo bildirimi öncekini eziyordu)
+      rtBekleyen.current.tablolar.add(tablo);
+      if (tablo === "modeller") rtBekleyen.current.model.push(payload);
       // DEBOUNCE — art arda gelen bildirimleri birleştir, 2 sn bekle, tek tazeleme yap
       if (realtimeZamanlayici.current) clearTimeout(realtimeZamanlayici.current);
       realtimeZamanlayici.current = setTimeout(async () => {
+        const b = rtBekleyen.current; rtBekleyen.current = { tablolar: new Set(), model: [] };
         // Bu sırada kendi yazma olduysa yine iptal et
         if (Date.now() - sonKendiYazma.current < 12000) return;
         try {
-          if (tablo === "modeller") {
-            const m = await akilliModelOku(AKTIF_SIRKET_ONEK);
-            if (Array.isArray(m) && m.length > 0) {
-              setModeller(m);
-              toastGoster("ok", "↻ Modeller güncellendi (başka cihaz)");
+          if (b.tablolar.has("modeller")) {
+            // 16 Ara: sadece DEĞİŞEN modeller güncellenir (eskiden her değişiklikte ~5.000 model / 5 MB baştan iniyordu → donma)
+            const q = b.model;
+            const parcaOk = q.length > 0 && q.length <= 300 && q.every(p => p && ((p.eventType === "DELETE" && p.old && p.old.id) || (p.eventType !== "DELETE" && p.new && p.new.veri && p.new.veri.id)));
+            if (parcaOk) {
+              perfAsama("başka cihaz: " + q.length + " model güncelleniyor"); setTimeout(() => perfAsama("çalışıyor"), 0);
+              setModeller(prev => {
+                const arr = prev.slice(); const yer = new Map(); arr.forEach((m, i) => { if (m && m.id) yer.set(m.id, i); });
+                const silinen = new Set();
+                q.forEach(p => {
+                  if (p.eventType === "DELETE") { silinen.add(p.old.id); return; }
+                  const v = p.new.veri; if (silinen.has(v.id)) silinen.delete(v.id);
+                  if (yer.has(v.id)) arr[yer.get(v.id)] = v; else { yer.set(v.id, arr.length); arr.push(v); }
+                });
+                return silinen.size ? arr.filter(m => !(m && silinen.has(m.id))) : arr;
+              });
+              toastGoster("ok", "↻ " + q.length + " model güncellendi (başka cihaz)");
+            } else {
+              perfAsama("başka cihaz: tüm modeller yeniden okunuyor"); 
+              const m = await akilliModelOku(AKTIF_SIRKET_ONEK);
+              if (Array.isArray(m) && m.length > 0) {
+                setModeller(m); setTimeout(() => perfAsama("çalışıyor"), 0);
+                toastGoster("ok", "↻ Modeller güncellendi (başka cihaz)");
+              }
             }
-          } else if (tablo === "siparisler") {
+          }
+          if (b.tablolar.has("siparisler")) {
             const s = await siparisOkuSuzulmus(AKTIF_SIRKET_ONEK);
             setSiparisler(s);
-          } else if (tablo === "musteriler") {
+          }
+          if (b.tablolar.has("musteriler")) {
             const u = await akilliMusteriOku(AKTIF_SIRKET_ONEK);
             setMusteriler(u);
           }
@@ -15200,11 +15235,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
       console.log("🧹 " + (d.length - temiz.length) + " duplicate temizlendi");
     }
     setModeller(temiz);
-    try {
-      const fc = localStorage.getItem("atolye_full_cache_" + AKTIF_SIRKET_ONEK);
-      const d = fc ? JSON.parse(fc) : {};
-      localStorage.setItem("atolye_full_cache_" + AKTIF_SIRKET_ONEK, JSON.stringify({...d, m:temiz, ts:Date.now()}));
-    } catch {}
+    obGuncelle(obAnahtar(), { m: temiz }); // 16 Ara: önbellek IndexedDB'de (eskiden her model kaydında 7 MB localStorage okunup yazılıyordu)
     // ═══ CHUNK VERİ YAZIMI KALDIRILDI — MODELLER ARTIK SADECE TABLODA ═══
     // Eskiden guvenliKaydet("v7m") her kayıtta 391 ağır chunk yazıyordu (ölü yük, tablo zaten tutuyor).
     // Kaldırdık. Ama iki şeyi TABLO BAZLI koruyoruz:
@@ -15263,11 +15294,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
       const idMap = new Map(kalanlar.map(m => [m.id, m]));
       d.forEach(m => { if (m && m.id) idMap.set(m.id, m); });
       const yeni = [...idMap.values()];
-      try {
-        const fc = localStorage.getItem("atolye_full_cache_" + AKTIF_SIRKET_ONEK);
-        const fcd = fc ? JSON.parse(fc) : {};
-        localStorage.setItem("atolye_full_cache_" + AKTIF_SIRKET_ONEK, JSON.stringify({ ...fcd, m: yeni, ts: Date.now() }));
-      } catch {}
+      obGuncelle(obAnahtar(), { m: yeni }); // 16 Ara: önbellek IndexedDB'de
       return yeni;
     });
     sonKendiYazma.current = Date.now();
