@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "16 Ara 14:45"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "16 Ara 18:20"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -10008,6 +10008,20 @@ function buildKatalogHTML(kol, modeller, sutun, hedefAyar, kollar, gruplu, tamKa
 }
 
 
+// ═══ PERFORMANS KAYDI (16 Ara) — donmaları ölçmek için; veriye/kayda dokunmaz. Ayarlar → "Performans kaydı" ═══
+const PERF_KEY = "atolye_perf_kayit";
+let PERF_ASAMA = "başlangıç", PERF_SAYFA = "", PERF_BELLEK = [];
+function perfOku() { try { const l = JSON.parse(localStorage.getItem(PERF_KEY) || "null"); if (Array.isArray(l)) return l; } catch {} try { const l = JSON.parse(sessionStorage.getItem(PERF_KEY) || "null"); if (Array.isArray(l)) return l; } catch {} return PERF_BELLEK; }
+function perfYaz(tur, ad, ms) {
+  const l = perfOku().concat([{ t: Date.now(), f: (typeof AKTIF_SIRKET_ONEK !== "undefined" && AKTIF_SIRKET_ONEK === "bsp2_") ? "BSP" : "MSK", tur, ad: String(ad || ""), s: PERF_SAYFA, ms: Math.round(ms || 0) }]).slice(-80);
+  PERF_BELLEK = l; const j = JSON.stringify(l);
+  try { localStorage.setItem(PERF_KEY, j); } catch { try { sessionStorage.setItem(PERF_KEY, j); } catch {} }
+}
+function perfAsama(a) { PERF_ASAMA = a; }
+function perfOlc(ad, fn) { const t0 = performance.now(); try { return fn(); } finally { const d = performance.now() - t0; if (d > 120) perfYaz("işlem", ad, d); } }
+if (typeof window !== "undefined" && "PerformanceObserver" in window) {
+  try { new PerformanceObserver(l => l.getEntries().forEach(e => { if (e.duration >= 400) perfYaz("donma", PERF_ASAMA, e.duration); })).observe({ type: "longtask", buffered: true }); } catch {}
+}
 // ═══ SİPARİŞ SETLERİ (14 Ara) — siparişte kalemler birleşik kalır; s.setler = [{id, ad, adet, parcalar:[{modelId, kod, parca, not}]}] ═══
 const SIP_SET_SLOT = { "Yüzük": "R", "Bileklik": "B", "Kolye": "K", "Küpe": "E" };
 function sipSetModel(p, modeller) { const l = modeller || []; return l.find(m => m.id === p.modelId) || l.find(m => p.kod && m.kod === p.kod) || null; }
@@ -14342,6 +14356,8 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
   const [mc,      setMc]         = useState("0.030");
 
   const [sayfa,     setSayfa]     = useState(()=>ilkIzinliSayfa());
+  useEffect(() => { PERF_SAYFA = sayfa || ""; }, [sayfa]); // performans kaydı: hangi ekrandayken
+  const [, setPerfYenile] = useState(0); // performans kaydı listesini yeniden çiz
   useEffect(() => { if (!izinSayfa(sayfa)) setSayfa(ilkIzinliSayfa()); }, [sayfa, AKTIF_KULLANICI && AKTIF_KULLANICI.user_id]);
   // Kasa ve Muhasebe tek sekmede birleşti: eski "muhasebe" sayfasına gelen her yönlendirme Kasa & Muhasebe › Muhasebe bölümüne gider
   useEffect(() => { if (sayfa === "muhasebe") { setSayfa("kasa"); setKasaSayfa("g_muh"); } }, [sayfa]);
@@ -14861,11 +14877,13 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     };
 
     // 1. Önce TÜM veriyi localStorage'dan göster (anında — sıfır network)
+    perfAsama("açılış: hafıza okunuyor"); const _pT0 = performance.now();
     try {
-      const fc = localStorage.getItem("atolye_full_cache_" + AKTIF_SIRKET_ONEK);
+      const fc = perfOlc("hafıza okuma", () => localStorage.getItem("atolye_full_cache_" + AKTIF_SIRKET_ONEK));
       if (fc) {
-        const d = JSON.parse(fc);
+        const d = perfOlc("hafıza çözme (" + (fc.length / 1e6).toFixed(1) + " MB)", () => JSON.parse(fc));
         if (d?.m?.length > 0 || d?.k?.length > 0) {
+          perfAsama("açılış: hafızadaki veri ekrana çiziliyor"); setTimeout(() => perfAsama("açılış: sunucu bekleniyor"), 0);
           applyData(d.k, d.m, d.s, d.u, d.c, d.ay, d.ks);
           // Arka planda Supabase'den güncelle — TABLODAN (akıllı okuma, Aşama 2)
           Promise.all([
@@ -14876,7 +14894,10 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
             ld("v7c",{}), ld("v7ay",{}), akilliKasaOku(AKTIF_SIRKET_ONEK)
           ]).then(([k,m,s,u,c,ay,ks]) => {
             if (m?.length > 0) {
-              try { localStorage.setItem("atolye_full_cache_" + AKTIF_SIRKET_ONEK, JSON.stringify({k,m,s,u,c,ay,ks,ts:Date.now()})); } catch {}
+              perfYaz("açılış", "sunucu verisi geldi (" + m.length + " model, " + ((s||[]).length) + " sipariş)", performance.now() - _pT0);
+              perfAsama("açılış: hafızaya yazılıyor");
+              perfOlc("hafızaya yazma", () => { try { localStorage.setItem("atolye_full_cache_" + AKTIF_SIRKET_ONEK, JSON.stringify({k,m,s,u,c,ay,ks,ts:Date.now()})); } catch { perfYaz("uyarı", "hafıza dolu — önbellek yazılamadı", 0); } });
+              perfAsama("açılış: sunucu verisi ekrana çiziliyor"); setTimeout(() => { perfAsama("çalışıyor"); perfYaz("açılış", "hazır", performance.now() - _pT0); }, 0);
               applyData(k,m,s,u,c,ay,ks);
               // Okuma doğrulaması — sunucuyla karşılaştır
               ekranSunucuFarki(AKTIF_SIRKET_ONEK, m.length).then(fark => {
@@ -14895,6 +14916,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
 
     // 2. Cache yok — Supabase'den çek
     // AŞAMA 2 ADIM 3: modeller/siparişler/müşteriler TABLODAN (boş/hata olursa chunk'a düşer)
+    perfAsama("açılış: sunucu bekleniyor (önbellek yok)");
     const [k,m,s,u,c,ay,ks] = await Promise.all([
       akilliKoleksiyonOku(AKTIF_SIRKET_ONEK),
       akilliModelOku(AKTIF_SIRKET_ONEK),
@@ -14902,7 +14924,9 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
       akilliMusteriOku(AKTIF_SIRKET_ONEK),
       ld("v7c",{}), ld("v7ay",{}), akilliKasaOku(AKTIF_SIRKET_ONEK)
     ]);
-    try { localStorage.setItem("atolye_full_cache_" + AKTIF_SIRKET_ONEK, JSON.stringify({k,m,s,u,c,ay,ks,ts:Date.now()})); } catch {}
+    perfYaz("açılış", "sunucu verisi geldi (önbelleksiz, " + ((m||[]).length) + " model)", performance.now() - _pT0);
+    perfOlc("hafızaya yazma", () => { try { localStorage.setItem("atolye_full_cache_" + AKTIF_SIRKET_ONEK, JSON.stringify({k,m,s,u,c,ay,ks,ts:Date.now()})); } catch { perfYaz("uyarı", "hafıza dolu — önbellek yazılamadı", 0); } });
+    perfAsama("açılış: ekrana çiziliyor"); setTimeout(() => { perfAsama("çalışıyor"); perfYaz("açılış", "hazır", performance.now() - _pT0); }, 0);
     applyData(k,m,s,u,c,ay,ks);
     setLoaded(true);
     versiyonlariYukle();
@@ -22162,6 +22186,31 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                 })}
               </div>}
             </div>
+            </Akordiyon>
+
+            {/* PERFORMANS KAYDI (16 Ara) */}
+            <Akordiyon baslik="⏱ Performans kaydı" T={T}>
+            {(() => { const l = perfOku().slice().reverse(); const sn = ms => (ms / 1000).toFixed(1).replace(".", ",") + " sn";
+              const renk = x => x.tur === "donma" ? (x.ms >= 3000 ? "#e85a4f" : "#e0a33a") : x.tur === "uyarı" ? "#e85a4f" : T.sub;
+              return (
+              <div style={{ background:T.card, border:"1px solid "+T.border, borderRadius:14, padding:"15px 16px" }}>
+                <div style={{ fontSize:11, color:T.sub, marginBottom:10, lineHeight:1.5 }}>Sayfa açılışını ve takılmaları (0,4 sn üstü) kaydeder. Donma olunca bu listenin ekran görüntüsünü Claude'a gönderin. Veriye ve kayda dokunmaz.</div>
+                <div style={{ display:"flex", gap:8, marginBottom:10 }}>
+                  <button onClick={() => { const t = l.map(x => new Date(x.t).toLocaleString("tr-TR") + " | " + x.f + " | " + x.tur + " | " + x.ad + (x.s ? " | ekran:" + x.s : "") + " | " + sn(x.ms)).join("\n"); try { navigator.clipboard.writeText(t); toastGoster("ok", "Kayıt kopyalandı"); } catch { toastGoster("hata", "Kopyalanamadı"); } }} style={{ ...GH, fontSize:11, padding:"6px 12px" }}>📋 Kopyala</button>
+                  <button onClick={() => { if (!window.confirm("Performans kaydı temizlensin mi?")) return; PERF_BELLEK = []; try { localStorage.removeItem(PERF_KEY); sessionStorage.removeItem(PERF_KEY); } catch {} toastGoster("ok", "Temizlendi"); setPerfYenile(x => x + 1); }} style={{ ...GH, fontSize:11, padding:"6px 12px" }}>Temizle</button>
+                </div>
+                {!l.length && <div style={{ fontSize:11, color:T.dim }}>Henüz kayıt yok. Sayfayı yenileyince ilk ölçüm düşer.</div>}
+                <div style={{ display:"flex", flexDirection:"column", gap:3, maxHeight:340, overflowY:"auto" }}>
+                  {l.slice(0, 60).map((x, i) => (
+                    <div key={i} style={{ display:"grid", gridTemplateColumns:"112px 38px 58px 1fr 64px", gap:6, fontSize:11, padding:"3px 6px", borderRadius:5, background:i % 2 ? "transparent" : "rgba(255,255,255,0.03)" }}>
+                      <span style={{ color:T.dim }}>{new Date(x.t).toLocaleString("tr-TR", { day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit", second:"2-digit" })}</span>
+                      <span style={{ color:T.sub }}>{x.f}</span>
+                      <b style={{ color:renk(x) }}>{x.tur}</b>
+                      <span style={{ color:T.text }}>{x.ad}{x.s ? <span style={{ color:T.dim }}> · {x.s}</span> : null}</span>
+                      <b style={{ color:renk(x), textAlign:"right" }}>{sn(x.ms)}</b>
+                    </div>))}
+                </div>
+              </div>); })()}
             </Akordiyon>
 
             {/* OTOMATİK YEDEKLER */}
