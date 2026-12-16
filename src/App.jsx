@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "16 Ara 19:10"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "17 Ara 00:40"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -10008,6 +10008,24 @@ function buildKatalogHTML(kol, modeller, sutun, hedefAyar, kollar, gruplu, tamKa
 }
 
 
+// ═══ HIZLI TARİH/SAYI BİÇİMİ (17 Ara) ═══ toLocaleDateString her çağrıda yeni biçimleyici kurar (yavaş). Aynı sonucu önbellekli biçimleyiciyle verir.
+const _TR_DTF = new Map();
+function trTarih(d, o) {
+  const k = o ? JSON.stringify(o) : ""; let f = _TR_DTF.get(k);
+  if (!f) { f = new Intl.DateTimeFormat("tr-TR", o); _TR_DTF.set(k, f); }
+  const x = d instanceof Date ? d : new Date(d);
+  return isNaN(x.getTime()) ? "Invalid Date" : f.format(x);
+}
+const _TR_NF = new Intl.NumberFormat("tr-TR");
+const trSayi = n => _TR_NF.format(n);
+// Arama kutusu: yazarken sadece kutu yenilenir; liste 250 ms duraksayınca süzülür (her harfte koca ekran yeniden çizilmez)
+function GecikmeliArama({ value, onChange, gecikme = 250, ...rest }) {
+  const [v, setV] = useState(value || "");
+  const zam = useRef(null); const son = useRef(value || "");
+  useEffect(() => { if ((value || "") !== son.current) { son.current = value || ""; setV(value || ""); } }, [value]);
+  useEffect(() => () => clearTimeout(zam.current), []);
+  return <input {...rest} value={v} onChange={e => { const y = e.target.value; setV(y); clearTimeout(zam.current); zam.current = setTimeout(() => { son.current = y; onChange(y); }, y ? gecikme : 0); }} />;
+}
 // ═══ AÇILIŞ ÖNBELLEĞİ — IndexedDB (16 Ara) ═══ localStorage ~5 MB sınırına sığmıyordu (MSK ~7,5 MB) ve okuma/yazma sayfayı kilitliyordu
 const OB_DB = "atolye_onbellek", OB_ST = "kv"; let OB_BAG = null;
 function obAc() { if (OB_BAG) return OB_BAG; OB_BAG = new Promise((res, rej) => { try { const r = indexedDB.open(OB_DB, 1); r.onupgradeneeded = () => { try { r.result.createObjectStore(OB_ST); } catch {} }; r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); } catch (e) { rej(e); } }); OB_BAG.catch(() => { OB_BAG = null; }); return OB_BAG; }
@@ -15565,7 +15583,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
       durumGecmisi: [...(sp.durumGecmisi||[]), { durum: baslangic, tarih: Date.now(), manuel: false }],
     }));
     setIslemAlModal(null);
-    toastGoster("ok", "İşleme alındı — teslim " + new Date(m.tarih).toLocaleDateString("tr-TR"));
+    toastGoster("ok", "İşleme alındı — teslim " + trTarih(new Date(m.tarih)));
   };
   // Sipariş durum geçmişini güncelle (opsiyonel manuel tarih)
   const sipDurumKaydet = useCallback((sipId, yeniDurum, manuelTarih, dokumBilgi) => {
@@ -16015,7 +16033,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     }
     svS(siparisler.filter(s => s.id !== id));
     setDelOnay(null);
-    if (sip) islemKaydet(AKTIF_SIRKET_ONEK, "sil", "sipariş", (sip.musteri || "") + " · " + new Date(sip.tarih).toLocaleDateString("tr-TR"));
+    if (sip) islemKaydet(AKTIF_SIRKET_ONEK, "sil", "sipariş", (sip.musteri || "") + " · " + trTarih(new Date(sip.tarih)));
   };
 
   const openEK = k => { setFkAd(k.ad); setFkAc(k.ac||""); setFkOn(k.on||""); setFkUst(k.ust||""); setFkSet(!!k.set); setFkSetDuzen(Array.isArray(k.setDuzen) && k.setDuzen.length ? k.setDuzen : ["K","R","E","B"]); setEditK(k); setShowKM(true); };
@@ -16490,7 +16508,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
         return ids.filter(i => yeniIds.has(i)).length / ids.length >= 0.8;
       });
       if (benzer.length) {
-        const metin = benzer.map(x => (x.siparisNo || "sipariş") + " (" + (x.kalemler || []).length + " kalem · " + new Date(x.tarih).toLocaleDateString("tr-TR") + ")").join(", ");
+        const metin = benzer.map(x => (x.siparisNo || "sipariş") + " (" + (x.kalemler || []).length + " kalem · " + trTarih(new Date(x.tarih)) + ")").join(", ");
         if (window.confirm("⚠ Bu liste, bu müşterinin açık siparişi " + metin + " ile büyük ölçüde AYNI (çift sipariş olabilir).\n\nTamam = eski siparişi SİL, yenisini kaydet\nİptal = eskisi kalsın, yenisi de ayrıca kaydedilsin")) silOrders = benzer;
       } }
     let yeniMusteriler = { ...musteriler };
@@ -16508,7 +16526,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
       onayDurum: "askida", ...(konfSetler.length ? { setler: konfSetler.map(st => ({ ...st, parcalar: st.parcalar.filter(pp => konfList.some(m => m.id === pp.modelId)) })).filter(st => st.parcalar.length) } : {}), ...(AKTIF_SIRKET_ONEK !== "bsp2_" && ((konfDamga.yazi||"").trim() || konfDamga.foto) ? { damga: { yazi: (konfDamga.yazi||"").trim().toUpperCase(), foto: konfDamga.foto || "" } } : {}) }; // 9 Ara: her yeni sipariş askıda başlar (müşteri onayı) — "Onaylandı / İşleme Al" ya da kalem 3D Print'e geçince başlar
     const silIdSet = new Set(silOrders.map(x => x.id));
     svS([...siparisler.filter(x => !silIdSet.has(x.id)), yeni]);
-    silOrders.forEach(x => islemKaydet(AKTIF_SIRKET_ONEK, "sil", "sipariş", (x.musteri || "") + " · " + new Date(x.tarih).toLocaleDateString("tr-TR") + " (yenisiyle değiştirildi)"));
+    silOrders.forEach(x => islemKaydet(AKTIF_SIRKET_ONEK, "sil", "sipariş", (x.musteri || "") + " · " + trTarih(new Date(x.tarih)) + " (yenisiyle değiştirildi)"));
     islemKaydet(AKTIF_SIRKET_ONEK, "ekle", "sipariş", (musAd || "") + " · " + (konfKalemler?.length || 0) + " kalem");
     { const dlt = {}; (konfKalemler || []).forEach(k => { dlt[k.id] = (dlt[k.id] || 0) + 1; }); silOrders.forEach(o => (o.kalemler || []).forEach(k => { dlt[k.id] = (dlt[k.id] || 0) - (k.adet || 1); }));
       svMUpsert(modeller.filter(m => m.id in dlt).map(m => ({ ...m, satisSayisi: Math.max(0, (m.satisSayisi||0) + dlt[m.id]) }))); }
@@ -16610,7 +16628,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     // Aylık dağılım
     const aylikKar = {};
     filtreli.forEach(s => {
-      const ay = new Date(s.tarih).toLocaleDateString("tr-TR", { year:"numeric", month:"short" });
+      const ay = trTarih(new Date(s.tarih), { year:"numeric", month:"short" });
       if (!aylikKar[ay]) aylikKar[ay] = { kar:0, gelir:0, siparis:0, gram:0 };
       aylikKar[ay].siparis++;
       (s.kalemler||[]).forEach(k => {
@@ -17132,7 +17150,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                 </div>
               );
             })()}
-            <input value={arama} onChange={e=>setArama(e.target.value)} placeholder="Ad, kod veya etiket ara..." style={{ ...IS, marginBottom:8, padding:"6px 10px", fontSize:11 }} />
+            <GecikmeliArama value={arama} onChange={setArama} placeholder="Ad, kod veya etiket ara..." style={{ ...IS, marginBottom:8, padding:"6px 10px", fontSize:11 }} />
 
             {/* Kategori filtresi */}
             <div style={{ display:"flex", gap:3, marginBottom:6, overflowX:"auto", paddingBottom:2, alignItems:"center" }}>
@@ -18162,7 +18180,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
   const isik = () => ({});
   // Admin: liste/detayda işçilik $ ve kâr görünür (sadece MSK; BSP'de kâr gösterilmez)
   const kfAdm = yoneticiMi && AKTIF_SIRKET_ONEK !== "bsp2_";
-  const kfUSD = v => "$" + Math.round(Number(v)||0).toLocaleString("tr-TR");
+  const kfUSD = v => "$" + trSayi(Math.round(Number(v)||0));
   // Canlı önizleme: fiyat kutusuna yazılan değer, kaydedilmeden önce de sipariş özetine / listeye / ürün satırına yansır
   const kfUygula = sp => {
     if (!kfDuz || !kfDuz.sid || kfDuz.sid !== sp.id) return sp;
@@ -18244,9 +18262,9 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
   const aylarModu = sipGorunum==="aylar" || (sipGorunum==="oncelik" && AKTIF_SIRKET_ONEK!=="");
   const sec = (aylarModu||oncelikModu||sipRapor) ? (sipDrawer ? siparisler.find(x=>x.id===sipDrawer)||null : null) : (siparisler.find(x=>x.id===sipSecId && sirali.some(y=>y.id===x.id)) || sirali[0] || null);
   const ayAnahtar = t => { const d=new Date(t); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0"); };
-  const ayAdi = key => { const [y,m]=key.split("-").map(Number); const a=new Date(y,m-1,1).toLocaleDateString("tr-TR",{month:"long",year:"numeric"}); return a.charAt(0).toLocaleUpperCase("tr-TR")+a.slice(1); };
-  const gTarihU = t => new Date(t).toLocaleDateString("tr-TR",{day:"2-digit",month:"long"});
-  const gTarih = t => new Date(t).toLocaleDateString("tr-TR",{day:"2-digit",month:"short"});
+  const ayAdi = key => { const [y,m]=key.split("-").map(Number); const a=trTarih(new Date(y,m-1,1), {month:"long",year:"numeric"}); return a.charAt(0).toLocaleUpperCase("tr-TR")+a.slice(1); };
+  const gTarihU = t => trTarih(new Date(t), {day:"2-digit",month:"long"});
+  const gTarih = t => trTarih(new Date(t), {day:"2-digit",month:"short"});
   const aya_tasi = (s, key) => {
     const g = grupNo(s);
     if (g===3 || g===4) { toastGoster("hata","Tamamlanan / iptal edilen sipariş taşınamaz"); return; }
@@ -18339,7 +18357,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
               {rozet(c.l, c.c)}
               {s.kaynak==="vitrin" && rozet("🛍️ Vitrinden","#a78bfa")}
               {o.gecikti && rozet("Teslimi geçti","#e85a4f")}
-              <span style={{ fontSize:12, color:"#7a6f5a" }}>{new Date(s.tarih).toLocaleDateString("tr-TR")}</span>
+              <span style={{ fontSize:12, color:"#7a6f5a" }}>{trTarih(new Date(s.tarih))}</span>
               {o.son && !BIT.includes(o.son.durum) && <span style={{ fontSize:12, color:"#665d4a" }}>· {sureFmt(isGunuSure(o.son.tarih,Date.now()))} aşamada</span>}
             </div>
           </div>
@@ -18380,8 +18398,8 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
           {stat("Kalem", o.aktif+" · "+o.adet+" adet")}
           {stat("Liste gramı", fN(o.gram,2)+" gr")}
           {Object.keys(o.ayarlar).length>0 && stat("Ayar", <div style={{ display:"flex", gap:6, flexWrap:"wrap" }}>{Object.keys(o.ayarlar).map(a=><span key={a} style={{ fontSize:13, fontWeight:700, color:ayarRenk(a) }}>{a} · {fN(o.ayarlar[a],1)} gr</span>)}</div>)}
-          {stat("Sipariş tarihi", new Date(s.tarih).toLocaleDateString("tr-TR"))}
-          {stat("Teslim", s.teslimTarihi?new Date(s.teslimTarihi).toLocaleDateString("tr-TR"):"—","#e8833a")}
+          {stat("Sipariş tarihi", trTarih(new Date(s.tarih)))}
+          {stat("Teslim", s.teslimTarihi?trTarih(new Date(s.teslimTarihi)):"—","#e8833a")}
           {stat("İlerleme", "%"+o.pct+" ("+o.tam+"/"+o.aktif+")", o.pct===100?"#6abf69":GOLD)}
           {(() => { const t = teslimMetin(s); return t ? stat("Tahmini bitiş", <div style={{ fontSize:13, fontWeight:600 }}>{t.m}</div>, t.c) : null; })()}
           {kfAdm && stat("İşçilik toplam", kfUSD(o.isc))}
@@ -18419,7 +18437,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                     <button key={d.id} onClick={()=>{ if (d.disari) { const ids = (s.kalemler||[]).filter(k => !["tamam","teslim","hurda"].includes(kdd[k.id]||k.durum||"baslanmadi")).map(k=>k.id); if (ids.length) setDisariSor({ sipId:s.id, kalemIds:ids, a:"", n:"" }); return; } topluDurum(s,d.id); sipDurumKaydet(s.id,d.id); }} style={{ minWidth:0, textAlign:"left", cursor:"pointer", background:aktif?d.c+"2e":"transparent", border:"1px solid "+(aktif?d.c:T.border), borderTop:"4px solid "+(aktif||gecti||n>0?d.c:T.border), borderRadius:8, padding:"5px 7px", opacity:(aktif||gecti||n>0)?1:0.6 }}>
                       <div style={{ fontSize:11, fontWeight:600, color:aktif||n>0?d.c:"#998a6e", whiteSpace:"nowrap" }}>{gecti&&!n?"✓ ":""}{durumEtiket(d)}</div>
                       <div style={{ fontSize:15, fontWeight:600, color:T.text, lineHeight:1.2 }}>{n>0?n:"–"}{n>0&&<span style={{ fontSize:10, fontWeight:600, color:"#998a6e" }}> adet</span>}</div>
-                      <div style={{ fontSize:10, color:"#998a6e" }}>{h?new Date(h.tarih).toLocaleDateString("tr-TR",{day:"2-digit",month:"short"}):" "}</div>
+                      <div style={{ fontSize:10, color:"#998a6e" }}>{h?trTarih(new Date(h.tarih), {day:"2-digit",month:"short"}):" "}</div>
                     </button>
                   );
                 })}
@@ -18502,7 +18520,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
             {(s.iptalKalemler||[]).map((ik,i) => (
               <div key={(ik.id||"")+"|"+i} style={{ display:"flex", alignItems:"center", gap:8, fontSize:12, color:"#998a6e", padding:"2px 0" }}>
                 <span style={{ textDecoration:"line-through" }}>{ik.kod||""} {ik.ad} · {ik.adet||1} adet</span>
-                <span style={{ fontSize:10 }}>{ik.iptalTarih ? new Date(ik.iptalTarih).toLocaleDateString("tr-TR",{day:"2-digit",month:"short"}) : ""}{ik.iptalEden ? " · "+ik.iptalEden : ""}</span>
+                <span style={{ fontSize:10 }}>{ik.iptalTarih ? trTarih(new Date(ik.iptalTarih), {day:"2-digit",month:"short"}) : ""}{ik.iptalEden ? " · "+ik.iptalEden : ""}</span>
                 {yoneticiMi && <button onClick={()=>kalemIptalGeri(s,ik)} style={{ background:"transparent", border:"none", color:"#6abf69", fontWeight:700, fontSize:11, cursor:"pointer", padding:0 }}>Geri al</button>}
               </div>
             ))}
@@ -18765,7 +18783,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
         <h2 style={{ margin:0, fontSize:18, fontWeight:600, color:"var(--goldtext)" }}>Siparişler <span style={{ fontSize:13, color:"#7a6f5a", fontWeight:600 }}>({liste.length}/{siparisler.length})</span></h2>
         <button className="sm-fbtn" onClick={()=>setSipFiltAcik(true)} style={{ ...GH, fontSize:12, padding:"8px 12px", borderColor:(sipMus||sipTarih1||sipTarih2||sipMetal!=="altin")?"rgba(var(--vurgu-rgb),0.7)":undefined }}>⚙ Filtre{(sipMus||sipTarih1||sipTarih2||sipMetal!=="altin")?" •":""}</button>
         <div className="sm-ctl" style={{ display:"flex", gap:6, alignItems:"center", flexWrap:"wrap" }}>
-          <input className="sm-search" value={sipMusF} onChange={e=>setSipMusF(e.target.value)} placeholder="🔍 Sipariş no, PO, müşteri, model ara…" style={{ ...IS, width:250, padding:"7px 10px", fontSize:12 }}/>
+          <GecikmeliArama className="sm-search" value={sipMusF} onChange={setSipMusF} placeholder="🔍 Sipariş no, PO, müşteri, model ara…" style={{ ...IS, width:250, padding:"7px 10px", fontSize:12 }}/>
           <button onClick={()=>setAltKodModal(true)} style={{ ...GH, fontSize:12, padding:"8px 12px" }}>Alt kodlar</button>
           {sipFiltAcik && <div className="sm-back" onClick={()=>setSipFiltAcik(false)}/>}
           <div className={"sm-filt"+(sipFiltAcik?" ac":"")}>
@@ -18938,7 +18956,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                       <div key={sp.id} onClick={()=>ac(sp.id)} style={{ cursor:"pointer", border:"1px solid "+T.border, borderLeft:"4px solid "+sd.c, borderRadius:10, padding:"9px 11px", background:T.bg2||T.card, ...isik(sd.c) }}>
                         <div style={{ display:"flex", alignItems:"center", gap:6, flexWrap:"wrap" }}>
                           <span style={{ fontSize:15, fontWeight:600, color:GOLD }}>{sp.musKod||sp.musteri||"İsimsiz"}</span>{kodlar(sp)}
-                          {sp.teslimTarihi && <span style={{ fontSize:11, color:od.gecikti?"#e85a4f":"#e8833a", fontWeight:600, marginLeft:"auto" }}>🚚 {new Date(sp.teslimTarihi).toLocaleDateString("tr-TR",{day:"2-digit",month:"short"})}{od.gecikti?" ⚠":""}</span>}
+                          {sp.teslimTarihi && <span style={{ fontSize:11, color:od.gecikti?"#e85a4f":"#e8833a", fontWeight:600, marginLeft:"auto" }}>🚚 {trTarih(new Date(sp.teslimTarihi), {day:"2-digit",month:"short"})}{od.gecikti?" ⚠":""}</span>}
                         </div>
                         <div style={{ display:"flex", alignItems:"baseline", gap:10, marginTop:5, flexWrap:"wrap" }}>
                           <span style={{ fontSize:15, fontWeight:600, color:T.text }}>{fN(topGr,1)} gr</span>
@@ -18997,14 +19015,14 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                   <div onClick={()=>setSipSecId(s.id)} style={{ cursor:"pointer", padding:"10px 12px", borderRadius:12, background:aktifSec?"rgba(var(--vurgu-rgb),0.12)":"rgba(var(--vurgu-rgb),0.025)", ...isik(c.c), border:"1px solid "+(aktifSec?"rgba(var(--vurgu-rgb),0.5)":"rgba(var(--vurgu-rgb),0.1)"), borderLeft:"4px solid "+c.c }}>
                     <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", gap:8 }}>
                       <span style={{ display:"flex", alignItems:"center", gap:5, flexWrap:"wrap", minWidth:0 }}><span style={{ fontSize:14, fontWeight:600, color:GOLD }}>{s.musKod||s.musteri||"İsimsiz"}</span>{kodlar(s)}</span>
-                      <span style={{ fontSize:11, color:"#7a6f5a", flexShrink:0 }}>{new Date(s.tarih).toLocaleDateString("tr-TR")}</span>
+                      <span style={{ fontSize:11, color:"#7a6f5a", flexShrink:0 }}>{trTarih(new Date(s.tarih))}</span>
                     </div>
                     <div style={{ display:"flex", alignItems:"center", gap:6, marginTop:5, flexWrap:"wrap" }}>
                       {rozet(c.l, c.c)}
                       {o.gecikti && rozet("Teslimi geçti","#e85a4f")}
                       {(o.altin>0.0001||o.gumus<=0) && <span style={{ fontSize:12, color:T.text, fontWeight:600 }}>{fN(o.altin,1)} gr</span>}{o.gumus>0 && <span style={{ fontSize:12, color:"#9aa4b2", fontWeight:600 }}>🥈 {fN(o.gumus,1)} gr</span>}<span style={{ fontSize:11, color:"#998a6e" }}>{o.adet} adet</span>
                     </div>
-                    <div style={{ display:"flex", gap:4, flexWrap:"wrap", alignItems:"center", marginTop:5 }}>{Object.entries(o.ayarlar).sort((a,b)=>b[1]-a[1]).map(([a,g])=><span key={a} style={{ fontSize:11, fontWeight:600, color:GOLD, background:"rgba(var(--vurgu-rgb),0.14)", borderRadius:6, padding:"1px 7px" }}>{a} · {fN(g,1)}</span>)}{s.teslimTarihi && <span style={{ fontSize:11, color:"#e8833a", fontWeight:600, marginLeft:"auto" }}>🚚 {new Date(s.teslimTarihi).toLocaleDateString("tr-TR",{day:"2-digit",month:"short"})}</span>}</div>
+                    <div style={{ display:"flex", gap:4, flexWrap:"wrap", alignItems:"center", marginTop:5 }}>{Object.entries(o.ayarlar).sort((a,b)=>b[1]-a[1]).map(([a,g])=><span key={a} style={{ fontSize:11, fontWeight:600, color:GOLD, background:"rgba(var(--vurgu-rgb),0.14)", borderRadius:6, padding:"1px 7px" }}>{a} · {fN(g,1)}</span>)}{s.teslimTarihi && <span style={{ fontSize:11, color:"#e8833a", fontWeight:600, marginLeft:"auto" }}>🚚 {trTarih(new Date(s.teslimTarihi), {day:"2-digit",month:"short"})}</span>}</div>
                     {s.durumGecmisi?.length>0 && <div style={{ height:4, background:"rgba(var(--vurgu-rgb),0.1)", borderRadius:2, overflow:"hidden", marginTop:7 }}><div style={{ height:"100%", width:o.pct+"%", background:o.pct===100?"#6abf69":"var(--vurgu)" }}/></div>}
                     {fotolar.length>0 && <div style={{ display:"flex", gap:4, marginTop:7 }}>{fotolar.map(k=><img loading="lazy" decoding="async" key={k.id} src={k.foto} alt="" style={{ width:34, height:34, objectFit:"cover", borderRadius:6 }}/>)}{(s.kalemler||[]).filter(k=>k.foto).length>4 && <span style={{ fontSize:11, color:"#7a6f5a", alignSelf:"center" }}>+{(s.kalemler||[]).filter(k=>k.foto).length-4}</span>}</div>}
                   </div>
@@ -19029,7 +19047,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
             <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:8, flexWrap:"wrap", gap:6 }}>
               <h2 style={{ margin:0, fontSize:14, fontWeight:700, color:"var(--goldtext)" }}>Siparis Gecmisi ({siparisler.length}){<button onClick={()=>{setSipYeni(true);try{localStorage.setItem("sipYeni","1");}catch(e){}}} style={{ ...GH, fontSize:10, padding:"3px 9px", marginLeft:10 }}>Yeni görünüm</button>}</h2>
               <div style={{ display:"flex", gap:6, alignItems:"center", flexWrap:"wrap" }}>
-                <input value={sipMusF} onChange={e=>setSipMusF(e.target.value)} placeholder="Sipariş no, PO, müşteri, model ara…" style={{ ...IS, width:200, padding:"5px 8px", fontSize:11 }}/>
+                <GecikmeliArama value={sipMusF} onChange={setSipMusF} placeholder="Sipariş no, PO, müşteri, model ara…" style={{ ...IS, width:200, padding:"5px 8px", fontSize:11 }}/>
                 <select value={sipSira} onChange={e=>setSipSira(e.target.value)} title="Kalem sıralaması (görünüm + PDF)" style={{ ...IS, width:"auto", padding:"5px 8px", fontSize:10 }}>
                   {KONF_SIRA_SECENEKLERI.map(o => <option key={o.id} value={o.id}>↕ {o.l}</option>)}
                 </select>
@@ -19130,14 +19148,14 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                               <span style={{ fontSize:9, fontWeight:800, color:"#1d1d1f", background:"#f5b942", padding:"2px 8px", borderRadius:980 }}>⏳ Onay bekliyor</span>
                               <button onClick={e=>{ e.stopPropagation(); const n = window.prompt("Red sebebi (müşteri görecek, boş bırakabilirsin):", ""); if (n === null) return; svS(siparisler.map(sp=>sp.id===s.id?{...sp,onayDurum:"red",redNot:n.trim(),onayTarih:Date.now()}:sp)); toastGoster("ok","Sipariş reddedildi"); }} style={{ background:"rgba(232,90,79,0.12)", border:"1px solid rgba(232,90,79,0.35)", borderRadius:6, padding:"2px 9px", color:"#e85a4f", fontSize:9, fontWeight:800, cursor:"pointer" }}>✕ Reddet</button>
                             </>)}
-                            {(s.onayDurum === "onaylandi" || s.onayDurum === "islemde") && <span style={{ fontSize:9, fontWeight:800, color:"#6abf69" }}>✓ İşleme alındı{s.teslimTarihi ? " · teslim " + new Date(s.teslimTarihi).toLocaleDateString("tr-TR") : ""}</span>}
+                            {(s.onayDurum === "onaylandi" || s.onayDurum === "islemde") && <span style={{ fontSize:9, fontWeight:800, color:"#6abf69" }}>✓ İşleme alındı{s.teslimTarihi ? " · teslim " + trTarih(new Date(s.teslimTarihi)) : ""}</span>}
                             {s.onayDurum === "red" && <span style={{ fontSize:9, fontWeight:800, color:"#e85a4f" }}>✕ Reddedildi{s.redNot ? " · "+s.redNot : ""}</span>}
                             {s.onayDurum === "iptal" && <span style={{ fontSize:9, fontWeight:800, color:"#e85a4f" }}>✕ Müşteri iptal etti</span>}
                             {(s.onayDurum === "iptal" || s.onayDurum === "red") && <button onClick={e=>{ e.stopPropagation(); setDelOnay({ type:"siparis", id:s.id }); }} style={{ ...RD, fontSize:9, padding:"2px 9px" }}>🗑 Sil</button>}
-                            <span style={{ fontSize:9, color:"#7a6f5a" }}>{new Date(s.tarih).toLocaleDateString("tr-TR")}</span>
+                            <span style={{ fontSize:9, color:"#7a6f5a" }}>{trTarih(new Date(s.tarih))}</span>
                             <span style={{ fontSize:9, color:"#998a6e" }}>{toplamKalem} kalem</span>
                             <span style={{ fontSize:9, color:"#5b9bd5", fontWeight:700 }}>{fN((s.kalemler||[]).reduce((acc,k)=>{const hc=hesapla(k,k.secilenAyar||k.refAyar,s.altinKgUSD,s.mc);const du=((s.kalemHurda)||{})[k.id]||0;const ia=((s.kalemIade)||{})[k.id]||0;const ta=((s.kalemTamir)||{})[k.id]||0;const net=Math.max(0,(k.adet||1)-du-ia-ta);return acc+hc.mamulGram*net;},0),2)} gr</span>
-                            {s.teslimTarihi && <span style={{ fontSize:9, color:"#e8833a", fontWeight:700 }}>Teslim: {new Date(s.teslimTarihi).toLocaleDateString("tr-TR")}</span>}
+                            {s.teslimTarihi && <span style={{ fontSize:9, color:"#e8833a", fontWeight:700 }}>Teslim: {trTarih(new Date(s.teslimTarihi))}</span>}
                             {s.aciklama && <span style={{ fontSize:10, color:"#ff453a", fontWeight:600 }}>{s.aciklama}</span>}
                           </div>
                           <div style={{ display:"flex", gap:4, alignItems:"center" }} onClick={e=>e.stopPropagation()}>
@@ -19429,7 +19447,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                             <span style={{ color:GOLD, marginRight:5 }}>{r.kalem.kod||""}</span>{r.kalem.ad}
                           </div>
                           <div style={{ fontSize:9, color:"#998a6e", marginTop:2 }}>
-                            Müşteri: <b style={{ color:"#c0b399" }}>{r.musteri}</b> · {new Date(r.tarih).toLocaleDateString("tr-TR")}
+                            Müşteri: <b style={{ color:"#c0b399" }}>{r.musteri}</b> · {trTarih(new Date(r.tarih))}
                           </div>
                           {r.neden && <div style={{ fontSize:9, color:"#a78bfa", marginTop:3, fontStyle:"italic" }}>"{r.neden}"</div>}
                         </div>
@@ -19462,7 +19480,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                             <span style={{ color:GOLD, marginRight:5 }}>{r.kalem.kod||""}</span>{r.kalem.ad}
                           </div>
                           <div style={{ fontSize:9, color:"#998a6e", marginTop:2 }}>
-                            Müşteri: <b style={{ color:"#c0b399" }}>{r.musteri}</b> · {new Date(r.tarih).toLocaleDateString("tr-TR")}
+                            Müşteri: <b style={{ color:"#c0b399" }}>{r.musteri}</b> · {trTarih(new Date(r.tarih))}
                           </div>
                           {r.neden && <div style={{ fontSize:9, color:"#5b9bd5", marginTop:3, fontStyle:"italic" }}>"{r.neden}"</div>}
                         </div>
@@ -19643,7 +19661,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                                 <td style={{ ...vTd, background: sec ? T.btnBg : undefined }}>
                                   {cevrimici && <div style={{ marginBottom:3 }}>{vPill("#10b981", "Şu an vitrinde · " + (cevrimici.dakika < 1 ? "yeni girdi" : cevrimici.dakika + " dk"))}</div>}
                                   {oz === null ? <span style={{ color:T.sub }}>—</span> : oz.giris > 0
-                                    ? <span>{oz.giris} giriş · {oz.model} model <span style={{ color:T.sub }}>· son {oz.son ? new Date(oz.son).toLocaleDateString("tr-TR") : "—"}</span></span>
+                                    ? <span>{oz.giris} giriş · {oz.model} model <span style={{ color:T.sub }}>· son {oz.son ? trTarih(new Date(oz.son)) : "—"}</span></span>
                                     : <span style={{ color:T.sub }}>Henüz vitrine girmedi</span>}
                                 </td>
                                 <td style={{ ...vTd, background: sec ? T.btnBg : undefined }}>
@@ -19651,7 +19669,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                                     const cl = vitrinCihazlar[kod] || [], en = vitrinEngeller[kod] || [];
                                     if (cl.length === 0 && en.length === 0) return <span style={{ color:T.sub }}>Tanımsız</span>;
                                     return (<div style={{ display:"flex", flexDirection:"column", gap:4, alignItems:"flex-start" }}>
-                                      {cl.length > 0 && vPill(cl.length >= 7 ? "#f59e0b" : "#10b981", cl.length + " / 7 cihaz", { title: cl.map(c => c.cihaz_bilgi + " — ilk giriş: " + new Date(c.ilk_zaman).toLocaleDateString("tr-TR")).join("\n"), style:{ cursor:"help" } })}
+                                      {cl.length > 0 && vPill(cl.length >= 7 ? "#f59e0b" : "#10b981", cl.length + " / 7 cihaz", { title: cl.map(c => c.cihaz_bilgi + " — ilk giriş: " + trTarih(new Date(c.ilk_zaman))).join("\n"), style:{ cursor:"help" } })}
                                       {en.length > 0 && vPill("#ef4444", en.length + " engellenen giriş", { title: en.slice(0,5).map(c => (c.cihaz_bilgi || "Bilinmeyen cihaz") + " — " + new Date(c.zaman).toLocaleString("tr-TR",{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"})).join("\n"), style:{ cursor:"help" } })}
                                     </div>);
                                   })()}
@@ -19687,7 +19705,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                                 {acikSayi>0 ? <span style={{ fontWeight:700, borderBottom:"1px dashed "+T.sub }}>{acikSayi} koleksiyon</span> : vPill("#ef4444","Atanmamış")}
                               </span>
                               {oz === null ? null : oz.giris > 0
-                                ? <span style={{ color:T.sub }}>{oz.giris} giriş · {oz.model} model · son {oz.son ? new Date(oz.son).toLocaleDateString("tr-TR") : "—"}</span>
+                                ? <span style={{ color:T.sub }}>{oz.giris} giriş · {oz.model} model · son {oz.son ? trTarih(new Date(oz.son)) : "—"}</span>
                                 : <span style={{ color:T.sub }}>Henüz vitrine girmedi</span>}
                             </div>
                             <div style={{ display:"flex", gap:6, flexWrap:"wrap", marginTop:7 }}>
@@ -19753,7 +19771,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                           <div key={c.id} style={{ display:"flex", justifyContent:"space-between", alignItems:"center", gap:8, padding:"8px 0", borderTop:"1px solid "+T.border }}>
                             <div style={{ minWidth:0 }}>
                               <div style={{ fontSize:13, color:T.text, fontWeight:600 }}>{c.cihaz_bilgi || "Bilinmeyen cihaz"}{c.onay === "whatsapp" ? <span style={{ marginLeft:6, fontSize:10, fontWeight:700, color:"#34a853" }}>✓ WhatsApp onaylı</span> : <span style={{ marginLeft:6, fontSize:10, fontWeight:600, color:T.sub }}>eski cihaz</span>}</div>
-                              <div style={{ fontSize:11, color:T.sub }}>ilk: {new Date(c.ilk_zaman).toLocaleDateString("tr-TR")} · son: {new Date(c.son_zaman).toLocaleString("tr-TR",{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"})}</div>
+                              <div style={{ fontSize:11, color:T.sub }}>ilk: {trTarih(new Date(c.ilk_zaman))} · son: {new Date(c.son_zaman).toLocaleString("tr-TR",{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"})}</div>
                             </div>
                             <button onClick={()=>cihazSil(secKod, c.id)} style={{ ...dBtn, padding:"4px 10px", fontSize:11, color:T.danger||"#e85a4f", borderColor:"transparent" }}>Kaldır</button>
                           </div>
@@ -19819,7 +19837,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                     <tr key={t.id}>
                       <td style={{ ...vTd, fontWeight:700 }}>{t.ad}</td>
                       <td style={vTd}>{t.telefon}</td>
-                      <td style={vTd}>{new Date(t.kayit_tarihi).toLocaleDateString("tr-TR")}</td>
+                      <td style={vTd}>{trTarih(new Date(t.kayit_tarihi))}</td>
                       <td style={{ ...vTd, textAlign:"right", whiteSpace:"nowrap" }}>
                         <a href={"https://wa.me/9" + t.telefon} target="_blank" rel="noreferrer" style={vBtn}>WhatsApp</a>
                         <button onClick={async()=>{ if(!window.confirm(t.ad+" silinsin mi?"))return; await toptanciSil(t.id); toptancilariGetir(AKTIF_SIRKET_ONEK).then(setToptancilar); }} style={{ ...vBtn, color:T.danger||"#e85a4f", borderColor:"transparent" }}>Sil</button>
@@ -20134,7 +20152,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                             {[...(d.odemeler||[])].sort((a,b)=>b.tarih-a.tarih).map(o => (
                               <div key={o.id} style={{ display:"flex", justifyContent:"space-between", alignItems:"center", padding:"3px 0", borderBottom:"1px solid "+T.border }}>
                                 <div>
-                                  <span style={{ fontSize:11, color:T.sub }}>{new Date(o.tarih).toLocaleDateString("tr-TR")}</span>
+                                  <span style={{ fontSize:11, color:T.sub }}>{trTarih(new Date(o.tarih))}</span>
                                   {o.aciklama && <span style={{ fontSize:11, color:T.sub, marginLeft:6 }}>{o.aciklama}</span>}
                                 </div>
                                 <div style={{ display:"flex", alignItems:"center", gap:6 }}>
@@ -20198,7 +20216,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                             <div style={{ width:8, height:8, borderRadius:"50%", background:KTUR, flexShrink:0 }}/>
                             <div style={{ flex:1 }}>
                               <div style={{ fontSize:11, fontWeight:700, color:"var(--goldtext)" }}>{x.musteri||"?"}</div>
-                              <div style={{ fontSize:11, color:T.sub }}>{new Date(x.tarih).toLocaleDateString("tr-TR")} · {beklemeSure} gün önce gönderildi</div>
+                              <div style={{ fontSize:11, color:T.sub }}>{trTarih(new Date(x.tarih))} · {beklemeSure} gün önce gönderildi</div>
                               {x.aciklama && <div style={{ fontSize:11, color:T.sub }}>{x.aciklama}</div>}
                             </div>
                             <div style={{ textAlign:"right" }}>
@@ -20225,7 +20243,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                             <div style={{ fontSize:11, fontWeight:700, color:renk }}>{etiket}</div>
                             {x.musteri && <div style={{ fontSize:11, color:T.sub }}>{x.musteri}</div>}
                             {x.aciklama && <div style={{ fontSize:11, color:T.sub }}>{x.aciklama}</div>}
-                            <div style={{ fontSize:11, color:T.sub }}>{new Date(x.tarih).toLocaleDateString("tr-TR")}</div>
+                            <div style={{ fontSize:11, color:T.sub }}>{trTarih(new Date(x.tarih))}</div>
                           </div>
                           <div style={{ display:"flex", alignItems:"center", gap:6 }}>
                             <span style={{ fontSize:12, fontWeight:800, color:renk }}>{x.tip==="ode"?"+":"-"}{fN(x.has,3)} has</span>
@@ -20275,7 +20293,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                       <div style={KCARD}>
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 8, flexWrap: "wrap", gap: 6 }}>
                           <div style={KSEC}>🏭 ATÖLYE KASASI <span style={{ color: T.sub, fontWeight: 500 }}>(gram)</span></div>
-                          {son && <div style={{ fontSize: 12, color: T.sub }}>Güncel durum: {new Date(son.tarih).toLocaleDateString("tr-TR")}</div>}
+                          {son && <div style={{ fontSize: 12, color: T.sub }}>Güncel durum: {trTarih(new Date(son.tarih))}</div>}
                         </div>
                         {son && (
                           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
@@ -20315,7 +20333,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                               <tbody>
                                 {kayitlar.map(r => (
                                   <tr key={r.id} style={{ borderBottom: "1px solid " + T.border }}>
-                                    <td style={{ ...hucre, textAlign: "left" }}>{new Date(r.tarih).toLocaleDateString("tr-TR")}</td>
+                                    <td style={{ ...hucre, textAlign: "left" }}>{trTarih(new Date(r.tarih))}</td>
                                     {ALANLAR.map(f => <td key={f.k} style={{ ...hucre, color: (f.k === "hurda" || f.k === "toz") ? T.sub : T.text }}>{num(r[f.k]) ? fN(num(r[f.k]), 2) : "—"}</td>)}
                                     <td style={{ ...hucre, fontWeight: 800 }}>{fN(toplam(r), 2)}</td>
                                     <td style={{ ...hucre, textAlign: "left", color: T.sub, whiteSpace: "normal", maxWidth: 160 }}>{r.not || ""}</td>
@@ -20344,7 +20362,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                         <div style={{ width:7, height:7, borderRadius:"50%", background:x.tip==="giris"?KOK:"#e85a4f", flexShrink:0 }}/>
                         <div style={{ flex:1 }}>
                           <span style={{ fontSize:11, color:"var(--goldtext)" }}>{x.aciklama||"—"}</span>
-                          <div style={{ fontSize:11, color:T.sub }}>{new Date(x.tarih).toLocaleDateString("tr-TR")}</div>
+                          <div style={{ fontSize:11, color:T.sub }}>{trTarih(new Date(x.tarih))}</div>
                         </div>
                         <div style={{ display:"flex", alignItems:"center", gap:6 }}>
                           <span style={{ fontSize:11, fontWeight:800, color:x.tip==="giris"?KOK:"#e85a4f" }}>{x.tip==="giris"?"+":"-"}{fN(x.has,3)} has</span>
@@ -20440,7 +20458,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                                 if (kod.startsWith(kodPrefix32002) && dvz==="USD" && ad) saticiUsd.push({ ad, bakiye });
                                 if (kod.startsWith(kodPrefix32003) && dvz==="EUR" && ad) saticiEur.push({ ad, bakiye });
                               });
-                              setRhinoMizan({ musteriHas, dokumcuHas, saticiUsd, saticiEur, tarih:new Date().toLocaleDateString("tr-TR"), dosyaAd:file.name });
+                              setRhinoMizan({ musteriHas, dokumcuHas, saticiUsd, saticiEur, tarih:trTarih(new Date()), dosyaAd:file.name });
                             } catch(err) { alert("Dosya okunamadı: "+err.message); }
                             e.target.value="";
                           }}/>
@@ -20585,7 +20603,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                 return (
                   <div>
                     <div style={{ fontSize:11, color:T.sub, marginBottom:12 }}>
-                      {new Date().toLocaleDateString("tr-TR",{day:"2-digit",month:"long",year:"numeric"})} tarihi itibarıyla
+                      {trTarih(new Date(), {day:"2-digit",month:"long",year:"numeric"})} tarihi itibarıyla
                     </div>
 
                     <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12, marginBottom:14 }}>
@@ -21074,7 +21092,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                           ))}
                         </div>
                         {satirlar.length === 0 && <div style={{ padding:"30px 0", textAlign:"center", color:T.sub, fontSize:13 }}>Kayıt yok</div>}
-                        {kDrillSek === "sip" && grupla(r => ({ id:r.s.id, s:r.s, ad:(r.s.musKod || r.s.musteri || "?")+" · "+(r.s.siparisNo||""), alt:r.teslimT ? ("Teslim "+new Date(r.teslimT).toLocaleDateString("tr-TR")+(r.teslimT < bugun0 ? " · "+Math.ceil((bugun0-r.teslimT)/86400000)+" gün gecikti" : "")) : "teslim tarihi yok", gec:r.teslimT && r.teslimT < bugun0 })).map(g => (
+                        {kDrillSek === "sip" && grupla(r => ({ id:r.s.id, s:r.s, ad:(r.s.musKod || r.s.musteri || "?")+" · "+(r.s.siparisNo||""), alt:r.teslimT ? ("Teslim "+trTarih(new Date(r.teslimT))+(r.teslimT < bugun0 ? " · "+Math.ceil((bugun0-r.teslimT)/86400000)+" gün gecikti" : "")) : "teslim tarihi yok", gec:r.teslimT && r.teslimT < bugun0 })).map(g => (
                           <div key={g.id} onClick={()=>{ setKDrill(null); setSayfa("siparisler"); setSipSecId(g.s.id); setSipDrawer(g.s.id); }} className="kx-click" style={{ padding:"10px 0", borderBottom:"1px solid "+T.border }}>
                             <div style={{ display:"flex", justifyContent:"space-between", gap:8, fontSize:13, fontWeight:700 }}><span>{g.ad}</span><span>{fN(g.gr,0)} gr</span></div>
                             <div style={{ fontSize:11, color:g.gec?"#e85a4f":T.sub, marginTop:2 }}>{g.adet} adet · {g.alt}</div>
@@ -21471,7 +21489,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                 let liste = [];
                 if (kesfetSekme==="yeni") {
                   liste = [...modeller].filter(m=>m.t).sort((a,b)=>(b.t||0)-(a.t||0)).slice(0,10)
-                    .map(m=>({ m, sag:new Date(m.t).toLocaleDateString("tr-TR"), bar:null }));
+                    .map(m=>({ m, sag:trTarih(new Date(m.t)), bar:null }));
                 } else if (kesfetSekme==="coksatan") {
                   const cs = (csTum
                     ? [...modeller].filter(m=>(m.satisSayisi||0)>0).sort((a,b)=>(b.satisSayisi||0)-(a.satisSayisi||0)).slice(0,10).map(m=>({ ...m, _n:m.satisSayisi }))
@@ -22261,11 +22279,11 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                 {otoYedekler.map(y => (
                   <div key={y.id} style={{ background:"rgba(0,0,0,0.15)", border:"1px solid "+T.border, borderRadius:8, padding:"9px 11px", display:"flex", justifyContent:"space-between", alignItems:"center", gap:8, flexWrap:"wrap" }}>
                     <div>
-                      <div style={{ fontSize:11, fontWeight:700, color:GOLD }}>{new Date(y.tarih).toLocaleDateString("tr-TR", {day:"2-digit", month:"long", year:"numeric"})}</div>
+                      <div style={{ fontSize:11, fontWeight:700, color:GOLD }}>{trTarih(new Date(y.tarih), {day:"2-digit", month:"long", year:"numeric"})}</div>
                       <div style={{ fontSize:8, color:T.dim }}>{y.model_sayisi||0} model · {y.siparis_sayisi||0} sipariş · {new Date(y.olusturma).toLocaleTimeString("tr-TR",{hour:"2-digit",minute:"2-digit"})}</div>
                     </div>
                     <button onClick={async()=>{
-                      if(!window.confirm(new Date(y.tarih).toLocaleDateString("tr-TR")+" tarihli yedeğe dönmek istiyor musunuz?\n\nMevcut veriler bu yedekle değiştirilecek ("+(y.model_sayisi||0)+" model, "+(y.siparis_sayisi||0)+" sipariş).")) return;
+                      if(!window.confirm(trTarih(new Date(y.tarih))+" tarihli yedeğe dönmek istiyor musunuz?\n\nMevcut veriler bu yedekle değiştirilecek ("+(y.model_sayisi||0)+" model, "+(y.siparis_sayisi||0)+" sipariş).")) return;
                       const veri = await yedekGetir(y.id);
                       if (!veri) { toastGoster("hata","Yedek okunamadı"); return; }
                       // Geri yükle
@@ -22504,7 +22522,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                       <div key={i} style={{ display:"flex", justifyContent:"space-between", gap:8, fontSize:10, color:T.text, background:"rgba(0,0,0,0.15)", borderRadius:6, padding:"5px 9px" }}>
                         <span>{c.bilgi}</span>
                         <span style={{ color:T.sub }}>
-                          ilk: {new Date(c.ilk).toLocaleDateString("tr-TR")} · son: {new Date(c.son).toLocaleString("tr-TR",{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"})}
+                          ilk: {trTarih(new Date(c.ilk))} · son: {new Date(c.son).toLocaleString("tr-TR",{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"})}
                         </span>
                       </div>
                     ))}
@@ -22754,7 +22772,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
 
       {/* HURDA MODAL */}
       {sorunModal && (() => { const x = sorunModal; const key = sorunAnahtar(x); const so = sorunBul(x); const tum = sorunHarita[key]; const gec = Array.isArray(sorunDuz[key]) ? sorunDuz[key] : [];
-        const tf = t => t ? new Date(t).toLocaleDateString("tr-TR") : "—";
+        const tf = t => t ? trTarih(new Date(t)) : "—";
         return (
           <div onClick={()=>setSorunModal(null)} style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.72)", zIndex:3000, display:"flex", alignItems:"center", justifyContent:"center", padding:16 }}>
             <div onClick={e=>e.stopPropagation()} style={{ background: psTemaAcik(T) ? "#ffffff" : "#1d1b17", border:"1px solid "+T.border, borderRadius:12, width:"min(560px,100%)", maxHeight:"85vh", overflowY:"auto", padding:18, color:T.text, boxShadow:"0 12px 40px rgba(0,0,0,0.45)" }}>
@@ -23326,7 +23344,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                         <div style={{ fontSize:10, color:"#6abf69", fontWeight:600, marginTop:2 }}>{sureFmt(buSure)}</div>
                         {gec.durum==="dokum" && s.dokumTeslimTahmini && (
                           <div style={{ fontSize:8, color:"#e8833a", marginTop:2 }}>
-                            ⏰ {new Date(s.dokumTeslimTahmini).toLocaleDateString("tr-TR",{day:"2-digit",month:"2-digit"})} {new Date(s.dokumTeslimTahmini).toLocaleTimeString("tr-TR",{hour:"2-digit",minute:"2-digit"})}
+                            ⏰ {trTarih(new Date(s.dokumTeslimTahmini), {day:"2-digit",month:"2-digit"})} {new Date(s.dokumTeslimTahmini).toLocaleTimeString("tr-TR",{hour:"2-digit",minute:"2-digit"})}
                           </div>
                         )}
                         {gec.durum==="tas_dus" && s.tasDizimSuresiMs && (
@@ -23340,7 +23358,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                             setManuelTarihModal({ sipId: s.id, gecmisIdx: gi, durum: gec.durum, durumL: durObj.l, tarih: tarihStr });
                           }}
                           title="Tarihi düzenle">
-                          <span>{new Date(gec.tarih).toLocaleDateString("tr-TR")}</span>
+                          <span>{trTarih(new Date(gec.tarih))}</span>
                           <span style={{ color:"#998a6e", fontSize:10 }}>✏</span>
                         </div>
                       </div>
@@ -24999,7 +25017,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
       {/* BSP — İŞLEME AL: TESLİM TARİHİ */}
       <Modal open={!!islemAlModal} onClose={()=>setIslemAlModal(null)} title="İşleme Al — Teslim Tarihi" T={T}>
         <p style={{ color:"#998a6e", fontSize:12, marginBottom:10 }}>Müşteri bu tarihi vitrinde "Siparişlerim" sayfasında görecek.</p>
-        {islemAlModal?.istenen && <p style={{ color:"#5b9bd5", fontSize:11, marginBottom:10 }}>Müşterinin istediği tarih: {new Date(islemAlModal.istenen).toLocaleDateString("tr-TR")}</p>}
+        {islemAlModal?.istenen && <p style={{ color:"#5b9bd5", fontSize:11, marginBottom:10 }}>Müşterinin istediği tarih: {trTarih(new Date(islemAlModal.istenen))}</p>}
         <input type="date" value={islemAlModal?.tarih||""} onChange={e=>setIslemAlModal(p=>({...p,tarih:e.target.value}))} style={{ ...IS, width:"100%", marginBottom:16 }}/>
         <div style={{ display:"flex", gap:10 }}>
           <button onClick={()=>setIslemAlModal(null)} style={{ ...GH, flex:1 }}>Vazgeç</button>
