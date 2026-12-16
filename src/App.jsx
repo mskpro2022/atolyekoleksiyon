@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "15 Ara 18:30"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "16 Ara 11:00"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -16423,6 +16423,9 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
       const tekrar = psTekrarSiparis(ak.ref, ak.po, siparisler);
       if (tekrar && PDF_DUP_ONAY !== ak.ref + "|" + ak.po && !window.confirm("⚠ Aynı PDF (Ref/PO) ile daha önce sipariş kaydedilmiş.\n\nKayıtlı sipariş: " + psTekrarMetin(tekrar) + "\n\nYine de bir sipariş daha kaydedilsin mi?")) return; }
     const musAd = konfMus.trim() || "Isimsiz";
+    // 16 Ara: BSP'de, BSP müşteri listesinde olmayan müşteriye sipariş açılırken uyar (MSK müşterisinin siparişi yanlışlıkla BSP'ye düşmesin)
+    if (AKTIF_SIRKET_ONEK === "bsp2_" && konfMus.trim() && !Object.prototype.hasOwnProperty.call(musteriler || {}, musAd)
+        && !window.confirm("⚠ \"" + musAd + "\" BSP müşteri listesinde yok.\n\nBu sipariş BSP'ye kaydedilecek. MSK müşterisiyse iptal edip MSK'ya geçin.\n\nYine de BSP'ye kaydedilsin mi?")) return;
     // ÇİFT SİPARİŞ KORUMASI: aynı müşterinin açık siparişi, bu listenin içinde neredeyse tamamen varsa (ör. "Kopyala → konfirmasyona" ile modeller eklenip yeniden kaydedilince) eskisini silme seçeneği sun
     let silOrders = [];
     { const yeniIds = new Set((konfKalemler || []).map(k => k.id));
