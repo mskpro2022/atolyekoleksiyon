@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "17 Ara 00:40"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "17 Ara 16:40"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -18328,11 +18328,23 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     </div>
   );
   const kodKutu = (txt, c) => <span style={{ fontSize:11, fontWeight:600, color:c, border:"1px solid "+c+"99", borderRadius:6, padding:"1px 7px", whiteSpace:"nowrap", lineHeight:"16px" }}>{txt}</span>;
-  const poBul = (s) => { const m = String(s.aciklama||"").match(/PO\s*(\d+)/i); return m ? m[1] : ""; };
-  const kodlar = (s) => (<>
+  // 17 Ara: PO açıklamanın içindeki "PO ..." parçasından okunur ("PO M5 388968" gibi harfli numaralar da)
+  const poBul = (s) => { const m = String(s.aciklama||"").match(/(?:^|[\s·|])PO\s+([^·|]+?)\s*(?=·|\||$)/i); return m ? m[1].trim() : ""; };
+  const poDuzenle = (s) => {
+    const eski = poBul(s); const n = window.prompt("Müşterinin PO numarası (örn. M5 388968). Boş bırakırsan silinir:", eski); if (n===null) return;
+    const yeni = n.trim().replace(/^PO\s*/i, ""); let ac = String(s.aciklama||"");
+    const re = /(^|\s·\s|\s\|\s|\s)PO\s+[^·|]+?\s*(?=·|\||$)/i;
+    if (re.test(ac)) ac = yeni ? ac.replace(re, (t, on) => on + "PO " + yeni + " ") : ac.replace(re, (t, on) => on.trim() ? " " : "");
+    else if (yeni) ac = ac.trim() ? ac.trim() + " · PO " + yeni : "PO " + yeni;
+    ac = ac.replace(/\s+·\s+·\s+/g, " · ").replace(/\s{2,}/g, " ").replace(/^\s*·\s*|\s*·\s*$/g, "").trim();
+    svS(siparisler.map(sp => sp.id===s.id ? { ...sp, aciklama: ac } : sp));
+  };
+  const kodlar = (s, duz) => (<>
     {s.siparisNo && kodKutu(s.siparisNo, "#5b9bd5")}
-    {s.musEtiket && <span title="Alt kodu düzenle" onClick={(e)=>{ e.stopPropagation(); altKodDuzenle(s); }} style={{ cursor:"pointer" }}>{kodKutu(s.musEtiket, "#a78bfa")}</span>}
-    {poBul(s) && kodKutu("PO "+poBul(s), "#998a6e")}
+    {s.musEtiket ? <span title="Alt kodu düzenle" onClick={(e)=>{ e.stopPropagation(); altKodDuzenle(s); }} style={{ cursor:"pointer" }}>{kodKutu(s.musEtiket, "#a78bfa")}</span>
+      : duz ? <span title="Müşteri alt kodu ekle (PSEV…)" onClick={(e)=>{ e.stopPropagation(); altKodDuzenle(s); }} style={{ cursor:"pointer", opacity:0.7 }}>{kodKutu("+ alt kod", "#a78bfa")}</span> : null}
+    {poBul(s) ? (duz ? <span title="PO düzenle" onClick={(e)=>{ e.stopPropagation(); poDuzenle(s); }} style={{ cursor:"pointer" }}>{kodKutu("PO "+poBul(s), "#998a6e")}</span> : kodKutu("PO "+poBul(s), "#998a6e"))
+      : duz ? <span title="PO numarası ekle" onClick={(e)=>{ e.stopPropagation(); poDuzenle(s); }} style={{ cursor:"pointer", opacity:0.7 }}>{kodKutu("+ PO", "#998a6e")}</span> : null}
   </>);
   const rozet = (txt, c) => <span style={{ fontSize:11, fontWeight:600, color:c, background:c+"22", border:"1px solid "+c+"55", borderRadius:980, padding:"2px 9px", whiteSpace:"nowrap" }}>{txt}</span>;
   const detay = (() => {
@@ -18351,7 +18363,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
         <div style={{ display:"flex", alignItems:"flex-start", justifyContent:"space-between", gap:10, flexWrap:"wrap", marginBottom:12 }}>
           <div style={{ minWidth:0 }}>
             <button className="sp-back" onClick={()=>setSipSecId("")} style={{ background:"transparent", border:"none", color:"#7a6f5a", fontSize:12, cursor:"pointer", padding:0, marginBottom:6 }}>← Liste</button>
-            <div style={{ fontSize:20, fontWeight:600, color:GOLD, lineHeight:1.2, display:"flex", alignItems:"center", gap:7, flexWrap:"wrap" }}>{s.musKod||s.musteri||"İsimsiz"}<span style={{ display:"inline-flex", gap:5 }}>{kodlar(s)}</span></div>
+            <div style={{ fontSize:20, fontWeight:600, color:GOLD, lineHeight:1.2, display:"flex", alignItems:"center", gap:7, flexWrap:"wrap" }}>{s.musKod||s.musteri||"İsimsiz"}<span style={{ display:"inline-flex", gap:5 }}>{kodlar(s, true)}</span></div>
             {s.musKod && s.musteri && s.musteri!==s.musKod && <div style={{ fontSize:12, color:"#998a6e" }}>{s.musteri}</div>}
             <div style={{ display:"flex", gap:6, flexWrap:"wrap", alignItems:"center", marginTop:8 }}>
               {rozet(c.l, c.c)}
