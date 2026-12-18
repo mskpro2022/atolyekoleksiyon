@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "18 Ara 11:20"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "18 Ara 12:10"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -11631,6 +11631,25 @@ function vitrinCihazEtiketiAl() {
 // ═══ MÜŞTERİ VİTRİN MODU ═══
 // Müşteriye verilen link (?vitrin=KOD) ile açılır. Salt okunur, mahrem veri YOK.
 // Sadece foto + ad + kod + gram + ayar gösterir. Seçtiklerinden PDF yapabilir.
+// ═══ VİTRİN HIZ (18 Ara) ═══
+// Vitrin verisinin kısa parmak izi — 60 sn tazelemede değişiklik yoksa ekran yeniden çizilmez
+function vitrinImza(veri) {
+  try { const t = JSON.stringify([veri.musteriAd || "", veri.koleksiyonlar || [], veri.modeller || []]); let h = 2166136261;
+    for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); } return t.length + ":" + (h >>> 0).toString(36); } catch { return ""; }
+}
+// Uzun listelerde kartlar kademeli çizilir: bu işaret ekrana yaklaşınca sıradaki parti eklenir
+function KademeSonu({ onGorunur }) {
+  const ref = useRef(null); const cb = useRef(onGorunur); cb.current = onGorunur;
+  useEffect(() => {
+    const el = ref.current; if (!el) return;
+    if (typeof IntersectionObserver === "undefined") { cb.current(); return; }
+    const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) cb.current(); }, { rootMargin: "900px 0px" });
+    io.observe(el); return () => io.disconnect();
+  }, []);
+  return <div ref={ref} style={{ height: 1, gridColumn: "1 / -1" }} />;
+}
+const VITRIN_PARTI = 60;
+
 function VitrinModu({ kod, onizleme }) {
   const [durum, setDurum] = useState("yukleniyor"); // yukleniyor, gecersiz, hazir, kilitli, otp
   const [otpBilgi, setOtpBilgi] = useState(null); // { ad, kod, onek, telMaske, telYok } — yeni cihazda WhatsApp kodu
@@ -11724,6 +11743,10 @@ function VitrinModu({ kod, onizleme }) {
     try { return localStorage.getItem("vitrin_isik") || "gunduz"; } catch { return "gunduz"; }
   });
   useEffect(() => { try { localStorage.setItem("vitrin_isik", vitrinIsik); } catch {} }, [vitrinIsik]);
+  // 18 Ara: kartlar kademeli çizilir (binlerce kart tek seferde çizilince telefon donuyordu)
+  const [vLimit, setVLimit] = useState(VITRIN_PARTI);
+  useEffect(() => { setVLimit(VITRIN_PARTI); }, [aktifKol, tumGorunum, arama, siralama, gramFiltre]);
+  const vitrinSonImza = useRef("");
   const [vitrinDil, setVitrinDil] = useState(() => {
     try { return localStorage.getItem("vitrin_dil") || "tr"; } catch { return "tr"; }
   });
@@ -11947,35 +11970,14 @@ function VitrinModu({ kod, onizleme }) {
     { id: "18K", l: "18 Ayar" },
   ];
 
-  useEffect(() => { (async () => {
-    try {
-      // Kodu çöz: RPC üzerinden her iki şirkette de dene (hangi şirkete ait bilinmiyor).
-      // Görünürlük/gizlilik/maliyet-alanı-çıkarma artık SUNUCU tarafında (vitrin_getir) yapılıyor.
-      let musteriAd = null, musteriKod = kod, onek = "", oncekiZiyaret = 0, veri = null;
-      for (const o of ["", "bsp2_"]) {
-        const r = await vitrinGetirCihazli(kod, o, onizleme);
-        if (r && r.gecerli) { veri = r; musteriAd = r.musteriAd; onek = o; if (r.musteriKod) musteriKod = r.musteriKod; break; } // eski link ile gelinse bile güncel kod
-      }
-
-      if (!veri) { setDurum("gecersiz"); return; }
-      if (veri.kilitli) { setDurum("kilitli"); return; } // bu link başka cihaza tanımlı
-      if (veri.otpGerekli) { setOtpBilgi({ ad: veri.musteriAd, kod: veri.musteriKod || kod, onek, telMaske: veri.telMaske, telYok: !!veri.telYok }); setDurum("otp"); return; } // yeni cihaz → WhatsApp kodu
-
-      // Önceki ziyareti localStorage'dan al (yeni model tespiti için) — cihaz bazlı
-      try {
-        const ziyaretKey = "vitrin_ziyaret_" + kod;
-        oncekiZiyaret = Number(localStorage.getItem(ziyaretKey)) || 0;
-        if (!onizleme) localStorage.setItem(ziyaretKey, String(Date.now()));
-      } catch {}
-      setOncekiZiyaret(oncekiZiyaret);
-      setVitrinMusteri({ ad: musteriAd, kod: musteriKod, onek });
-
-      setVitrinAd(musteriAd || "Katalog");
-      // Giriş aktivitesi kaydet
-      if (!onizleme) { try { vitrinAktiviteKaydetGuvenli(musteriKod, onek, "giris", null, null, null, vitrinCihazIdAl(), vitrinCihazEtiketiAl()); } catch {} }
-
+  useEffect(() => { let iptal = false; (async () => {
+    // 18 Ara: önce bu telefondaki son görülen vitrin anında açılır, güncel veri arkadan gelir.
+    // Kod kilitlenmiş / geçersiz / yeni cihaz doğrulaması gerekiyorsa önbellek silinir ve ilgili ekran gösterilir.
+    const OB = "vitrin_" + kod;
+    let gosterildi = false;
+    const isle = (veri) => {
       const aktifKollar = veri.koleksiyonlar || [];
-      const guvenliModeller = (veri.modeller || []).map(mod => {
+      const ml = (veri.modeller || []).map(mod => {
         const kaynakId = mod.kaynakKi || mod.ki;
         const kaynakKolObj = aktifKollar.find(kk => kk.id === kaynakId);
         return {
@@ -11987,6 +11989,22 @@ function VitrinModu({ kod, onizleme }) {
           tasGram: mod.tasGram || 0, t: mod.t || 0,
         };
       });
+      return { aktifKollar, ml };
+    };
+    const ilkAc = (veri, onek) => {
+      const musteriAd = veri.musteriAd, musteriKod = veri.musteriKod || kod; let oncekiZiyaret = 0;
+      // Önceki ziyareti localStorage'dan al (yeni model tespiti için) — cihaz bazlı
+      try {
+        const ziyaretKey = "vitrin_ziyaret_" + kod;
+        oncekiZiyaret = Number(localStorage.getItem(ziyaretKey)) || 0;
+        if (!onizleme) localStorage.setItem(ziyaretKey, String(Date.now()));
+      } catch {}
+      setOncekiZiyaret(oncekiZiyaret);
+      setVitrinMusteri({ ad: musteriAd, kod: musteriKod, onek });
+      setVitrinAd(musteriAd || "Katalog");
+      // Giriş aktivitesi kaydet
+      if (!onizleme) { try { vitrinAktiviteKaydetGuvenli(musteriKod, onek, "giris", null, null, null, vitrinCihazIdAl(), vitrinCihazEtiketiAl()); } catch {} }
+      const { aktifKollar, ml: guvenliModeller } = isle(veri);
       setKollar(aktifKollar);
       setModeller(guvenliModeller);
       setAktifOnek(onek);
@@ -11999,12 +12017,42 @@ function VitrinModu({ kod, onizleme }) {
         else if (lModel) { const hedef = String(lModel).toUpperCase(); const m = guvenliModeller.find(x => String(x.kod || "").toUpperCase() === hedef);
           if (m) { const k = aktifKollar.find(x => x.id === (m.kaynakKi || m.ki)) || aktifKollar.find(x => x.id === m.ki); if (k) setAktifKol(k); setDetayModel(m); } }
       } catch {}
-      setDurum("hazir");
+      setDurum("hazir"); gosterildi = true;
+    };
+    try {
+      let onb = null;
+      if (!onizleme) { onb = await obOku(OB); if (!onb || !onb.veri || !onb.veri.gecerli || onb.veri.kilitli || onb.veri.otpGerekli) onb = null; }
+      if (iptal) return;
+      if (onb) { vitrinSonImza.current = onb.imza || ""; ilkAc(onb.veri, onb.onek || ""); }
+      // Kodu çöz: RPC üzerinden şirketlerde dene (önbellekte biliniyorsa önce o şirket).
+      // Görünürlük/gizlilik/maliyet-alanı-çıkarma SUNUCU tarafında (vitrin_getir) yapılıyor.
+      const sira = onb ? [onb.onek || "", ...["", "bsp2_"].filter(o => o !== (onb.onek || ""))] : ["", "bsp2_"];
+      let veri = null, onek = "", hata = false;
+      for (const o of sira) {
+        const r = await vitrinGetirCihazli(kod, o, onizleme);
+        if (r && r.gecerli) { veri = r; onek = o; break; } // eski link ile gelinse bile güncel kod (musteriKod)
+        if (r && r.hata) hata = true;
+      }
+      if (iptal) return;
+      if (!veri) { if (gosterildi && hata) return; /* internet yok — önbellekteki vitrin kalsın */ if (!onizleme) obYaz(OB, null); setDurum("gecersiz"); return; }
+      if (veri.kilitli) { if (!onizleme) obYaz(OB, null); setDurum("kilitli"); return; } // bu link başka cihaza tanımlı
+      if (veri.otpGerekli) { if (!onizleme) obYaz(OB, null); setOtpBilgi({ ad: veri.musteriAd, kod: veri.musteriKod || kod, onek, telMaske: veri.telMaske, telYok: !!veri.telYok }); setDurum("otp"); return; } // yeni cihaz → WhatsApp kodu
+      const imza = vitrinImza(veri);
+      if (!onizleme) obYaz(OB, { veri, onek, imza, ts: Date.now() });
+      if (!gosterildi) { vitrinSonImza.current = imza; ilkAc(veri, onek); return; }
+      if (imza === vitrinSonImza.current && onek === (onb.onek || "")) return; // değişiklik yok — yeniden çizme
+      vitrinSonImza.current = imza;
+      // Önbellekle açılmıştı → sadece veriyi tazele (müşterinin bulunduğu koleksiyon bozulmaz)
+      const { aktifKollar, ml } = isle(veri); const ids = new Set(aktifKollar.map(x => x.id));
+      setKollar(aktifKollar); setModeller(ml); setAktifOnek(onek);
+      setVitrinMusteri({ ad: veri.musteriAd, kod: veri.musteriKod || kod, onek }); setVitrinAd(veri.musteriAd || "Katalog");
+      setAktifKol(prev => (!prev || prev.sanal) ? prev : (aktifKollar.find(x => x.id === prev.id) || null));
+      setSeciliKlasorler(p => p.filter(id => ids.has(id)));
     } catch (e) {
       console.error("Vitrin yükleme hatası:", e);
-      setDurum("gecersiz");
+      if (!gosterildi) setDurum("gecersiz");
     }
-  })(); }, [kod]);
+  })(); return () => { iptal = true; }; }, [kod]);
 
   // ═══ OTOMATİK YENİLEME — ana sistemde model silinince/değişince vitrin de güncellensin ═══
   // Sadece VERİYİ tazeler; müşterinin bulunduğu koleksiyon/klasör bozulmaz.
@@ -12015,8 +12063,10 @@ function VitrinModu({ kod, onizleme }) {
       try {
         const veri = await vitrinGetirCihazli(vitrinMusteri.kod, vitrinMusteri.onek, onizleme);
         if (!veri || !veri.gecerli) return;
-        if (veri.kilitli) { setDurum("kilitli"); return; }
-        if (veri.otpGerekli) { setOtpBilgi({ ad: veri.musteriAd, kod: veri.musteriKod || vitrinMusteri.kod, onek: vitrinMusteri.onek, telMaske: veri.telMaske, telYok: !!veri.telYok }); setDurum("otp"); return; } // cihaz kaldırıldıysa
+        if (veri.kilitli) { if (!onizleme) obYaz("vitrin_" + kod, null); setDurum("kilitli"); return; }
+        if (veri.otpGerekli) { setOtpBilgi({ ad: veri.musteriAd, kod: veri.musteriKod || vitrinMusteri.kod, onek: vitrinMusteri.onek, telMaske: veri.telMaske, telYok: !!veri.telYok }); if (!onizleme) obYaz("vitrin_" + kod, null); setDurum("otp"); return; } // cihaz kaldırıldıysa
+        const imza = vitrinImza(veri); if (imza && imza === vitrinSonImza.current) return; // 18 Ara: değişiklik yok → ekranı yeniden çizme
+        vitrinSonImza.current = imza; if (!onizleme) obYaz("vitrin_" + kod, { veri, onek: vitrinMusteri.onek, imza, ts: Date.now() });
         const aktifKollar = veri.koleksiyonlar || [];
         const aktifKolIdler = new Set(aktifKollar.map(kol => kol.id));
         const guvenli = (veri.modeller || []).map(mod => {
@@ -12884,7 +12934,7 @@ function VitrinModu({ kod, onizleme }) {
         <div className="vm-pad" style={{ padding:"0 28px 40px" }}>
           {koldaki.length === 0
             ? <div style={{ textAlign:"center", color:"var(--vt3)", padding:"60px 0", fontSize:14 }}>{ce("model_bulunamadi")}</div>
-            : <div style={modelGridStil}>{vGrupla(koldaki).map(vKart)}</div>}
+            : (() => { const _vg = vGrupla(koldaki); return <div style={modelGridStil}>{_vg.slice(0, vLimit).map(vKart)}{_vg.length > vLimit && <KademeSonu key={vLimit} onGorunur={() => setVLimit(l => l + VITRIN_PARTI)} />}</div>; })()}
         </div>
       )}
 
@@ -12892,7 +12942,9 @@ function VitrinModu({ kod, onizleme }) {
       {tumGorunum && (
         <div className="vm-pad" style={{ padding:"0 28px 40px" }}>
           {tumGruplar.length === 0 && <div style={{ textAlign:"center", color:"var(--vt3)", padding:"60px 0", fontSize:14 }}>{ce("model_bulunamadi")}</div>}
-          {tumGruplar.map(({ kol, liste }) => {
+          {(() => { let _kalan = vLimit, _toplam = 0; const _out = tumGruplar.map(({ kol, liste }) => {
+            const _kg = vGrupla(liste); _toplam += _kg.length; if (_kalan <= 0) return null; // 18 Ara: kademeli çizim
+            const _gos = _kg.slice(0, _kalan); _kalan -= _gos.length;
             const yeniSay = liste.filter(m => yeniMi(m)).length;
             return (
             <div key={kol.id} style={{ marginBottom:34 }}>
@@ -12901,10 +12953,10 @@ function VitrinModu({ kod, onizleme }) {
                 <span style={{ fontSize:12, color:"var(--vt2)" }}>{liste.length} model</span>
                 {yeniSay > 0 && <span style={{ fontSize:11, color:"#1d1d1f", background:"var(--vurgu)", padding:"3px 10px", borderRadius:980, fontWeight:700 }}>{yeniSay} yeni</span>}
               </div>
-              <div style={modelGridStil}>{vGrupla(liste).map(vKart)}</div>
+              <div style={modelGridStil}>{_gos.map(vKart)}</div>
             </div>
             );
-          })}
+          }); return <>{_out}{_toplam > vLimit && <KademeSonu key={vLimit} onGorunur={() => setVLimit(l => l + VITRIN_PARTI)} />}</>; })()}
         </div>
       )}
 
