@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "17 Ara 16:40"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "18 Ara 11:20"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -10037,6 +10037,27 @@ function obGuncelle(k, parca) { // önbellekte yalnız verilen alanları değiş
   OB_ZAMAN[k] = setTimeout(async () => { const p = OB_BEKLEYEN[k]; delete OB_BEKLEYEN[k]; const eski = (await obOku(k)) || {}; await obYaz(k, { ...eski, ...p, ts: Date.now() }); }, 1500);
 }
 const obAnahtar = () => "full_" + AKTIF_SIRKET_ONEK;
+// ═══ MODELLER: SADECE DEĞİŞENLERİ ÇEK (18 Ara) ═══
+// Önbellekteki model listesi + sunucuda son okumadan beri değişenler. Silinenleri yakalamak için id listesi de okunur.
+// Bir şey tutmazsa null döner → çağıran eskisi gibi TÜM modelleri okur.
+async function modelSonGuncelleme(onek) {
+  try { const { data, error } = await supabase.from("modeller").select("guncelleme").eq("onek", onek).order("guncelleme", { ascending: false }).limit(1); if (error) throw error; return data && data[0] ? data[0].guncelleme : null; } catch { return null; }
+}
+async function modelDeltaOku(onek, onb) {
+  if (!onb || !Array.isArray(onb.m) || !onb.m.length || !onb.mg) return null;
+  try {
+    const sayfali = async (sec, filtre) => { const out = []; for (let bas = 0; bas < 200000; bas += 1000) { let q = supabase.from("modeller").select(sec).eq("onek", onek); if (filtre) q = filtre(q); const { data, error } = await q.order("id", { ascending: true }).range(bas, bas + 999); if (error) throw error; if (!data || !data.length) break; out.push(...data); if (data.length < 1000) break; } return out; };
+    const sinir = new Date(new Date(onb.mg).getTime() - 10 * 60 * 1000).toISOString(); // 10 dk pay
+    const [idler, degisen] = await Promise.all([sayfali("id"), sayfali("veri,guncelleme", q => q.gte("guncelleme", sinir))]);
+    if (!idler.length) return null;
+    const harita = new Map(); onb.m.forEach(x => { if (x && x.id != null) harita.set(String(x.id), x); });
+    let mg = onb.mg, mgT = new Date(onb.mg).getTime();
+    degisen.forEach(r => { if (r.veri && r.veri.id != null) harita.set(String(r.veri.id), r.veri); const t = new Date(r.guncelleme).getTime(); if (t > mgT) { mgT = t; mg = r.guncelleme; } });
+    const m = []; for (const r of idler) { const x = harita.get(String(r.id)); if (!x) return null; m.push(x); }
+    const ayni = degisen.length === 0 && m.length === onb.m.length;
+    return { m: ayni ? onb.m : m, mg, degisen: degisen.length, ayni };
+  } catch (e) { console.warn("Model değişen okuma:", (e && e.message) || e); return null; }
+}
 // ═══ PERFORMANS KAYDI (16 Ara) — donmaları ölçmek için; veriye/kayda dokunmaz. Ayarlar → "Performans kaydı" ═══
 const PERF_KEY = "atolye_perf_kayit";
 let PERF_ASAMA = "başlangıç", PERF_SAYFA = "", PERF_BELLEK = [];
@@ -14920,14 +14941,18 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
           // Arka planda Supabase'den güncelle — TABLODAN (akıllı okuma, Aşama 2)
           Promise.all([
             akilliKoleksiyonOku(AKTIF_SIRKET_ONEK),
-            akilliModelOku(AKTIF_SIRKET_ONEK),
+            (async () => { // 18 Ara: önce sadece değişenler; tutmazsa eskisi gibi hepsi
+              const dl = await modelDeltaOku(AKTIF_SIRKET_ONEK, d); if (dl) return dl;
+              const mg = await modelSonGuncelleme(AKTIF_SIRKET_ONEK); return { m: await akilliModelOku(AKTIF_SIRKET_ONEK), mg, tam: true };
+            })(),
             siparisOkuSuzulmus(AKTIF_SIRKET_ONEK),
             akilliMusteriOku(AKTIF_SIRKET_ONEK),
             ld("v7c",{}), ld("v7ay",{}), akilliKasaOku(AKTIF_SIRKET_ONEK)
-          ]).then(([k,m,s,u,c,ay,ks]) => {
+          ]).then(([k,mo,s,u,c,ay,ks]) => {
+            const m = mo && mo.m, mg = mo && mo.mg;
             if (m?.length > 0) {
-              perfYaz("açılış", "sunucu verisi geldi (" + m.length + " model, " + ((s||[]).length) + " sipariş)", performance.now() - _pT0);
-              obYaz(obAnahtar(), {k,m,s,u,c,ay,ks,ts:Date.now()}); // IndexedDB — sayfayı kilitlemez
+              perfYaz("açılış", "sunucu verisi geldi (" + m.length + " model" + (mo.tam ? ", hepsi indirildi" : ", " + mo.degisen + " değişen") + ", " + ((s||[]).length) + " sipariş)", performance.now() - _pT0);
+              obYaz(obAnahtar(), {k,m,s,u,c,ay,ks,mg,ts:Date.now()}); // IndexedDB — sayfayı kilitlemez
               perfAsama("açılış: sunucu verisi ekrana çiziliyor"); setTimeout(() => { perfAsama("çalışıyor"); perfYaz("açılış", "hazır", performance.now() - _pT0); }, 0);
               applyData(k,m,s,u,c,ay,ks);
               // Okuma doğrulaması — sunucuyla karşılaştır
@@ -14948,6 +14973,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     // 2. Cache yok — Supabase'den çek
     // AŞAMA 2 ADIM 3: modeller/siparişler/müşteriler TABLODAN (boş/hata olursa chunk'a düşer)
     perfAsama("açılış: sunucu bekleniyor (önbellek yok)");
+    const mg = await modelSonGuncelleme(AKTIF_SIRKET_ONEK); // 18 Ara: bir sonraki açılışta "bundan sonra değişenler" istenir
     const [k,m,s,u,c,ay,ks] = await Promise.all([
       akilliKoleksiyonOku(AKTIF_SIRKET_ONEK),
       akilliModelOku(AKTIF_SIRKET_ONEK),
@@ -14956,7 +14982,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
       ld("v7c",{}), ld("v7ay",{}), akilliKasaOku(AKTIF_SIRKET_ONEK)
     ]);
     perfYaz("açılış", "sunucu verisi geldi (önbelleksiz, " + ((m||[]).length) + " model)", performance.now() - _pT0);
-    obYaz(obAnahtar(), {k,m,s,u,c,ay,ks,ts:Date.now()}); // IndexedDB — sayfayı kilitlemez
+    obYaz(obAnahtar(), {k,m,s,u,c,ay,ks,mg,ts:Date.now()}); // IndexedDB — sayfayı kilitlemez
     perfAsama("açılış: ekrana çiziliyor"); setTimeout(() => { perfAsama("çalışıyor"); perfYaz("açılış", "hazır", performance.now() - _pT0); }, 0);
     applyData(k,m,s,u,c,ay,ks);
     setLoaded(true);
@@ -15015,7 +15041,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
           if (Array.isArray(yeni) && yeni.length > 0) {
             setModeller(yeni);
             versiyonRef.current.v7m = vm;
-            obGuncelle(obAnahtar(), { m: yeni }); // 16 Ara: önbellek IndexedDB'de
+            /* 18 Ara: önbelleğe yazılmaz — açılışta sunucudan "değişenler" zaten çekiliyor (kayıt başarısızsa eski hali gelir, doğru olan bu) */
           }
         }
         if (vs && vs !== guncel.v7s && Date.now() - sonKendiYazma.current > 12000) { // kendi kaydımız sürerken eski tabloyu ekrana getirme
@@ -15253,7 +15279,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
       console.log("🧹 " + (d.length - temiz.length) + " duplicate temizlendi");
     }
     setModeller(temiz);
-    obGuncelle(obAnahtar(), { m: temiz }); // 16 Ara: önbellek IndexedDB'de (eskiden her model kaydında 7 MB localStorage okunup yazılıyordu)
+    /* 18 Ara: önbelleğe yazılmaz — açılışta sunucudan "değişenler" zaten çekiliyor (kayıt başarısızsa eski hali gelir, doğru olan bu) */
     // ═══ CHUNK VERİ YAZIMI KALDIRILDI — MODELLER ARTIK SADECE TABLODA ═══
     // Eskiden guvenliKaydet("v7m") her kayıtta 391 ağır chunk yazıyordu (ölü yük, tablo zaten tutuyor).
     // Kaldırdık. Ama iki şeyi TABLO BAZLI koruyoruz:
@@ -15312,7 +15338,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
       const idMap = new Map(kalanlar.map(m => [m.id, m]));
       d.forEach(m => { if (m && m.id) idMap.set(m.id, m); });
       const yeni = [...idMap.values()];
-      obGuncelle(obAnahtar(), { m: yeni }); // 16 Ara: önbellek IndexedDB'de
+      /* 18 Ara: önbelleğe yazılmaz — açılışta sunucudan "değişenler" zaten çekiliyor (kayıt başarısızsa eski hali gelir, doğru olan bu) */
       return yeni;
     });
     sonKendiYazma.current = Date.now();
