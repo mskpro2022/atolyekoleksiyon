@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "22 Ara 19:45"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "22 Ara 20:00"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -14898,6 +14898,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
   const [setModal, setSetModal] = useState(null); // { modelId, uyeIdler:[...], ara:"" } — Sete bağla // { idler:[modelId], hedefKi, kokYeni:{eskiKok:yeniKok} }
   const [kopyalaModal, setKopyalaModal] = useState(null); // {model, hedefKolId}
   const [seciliModeller, setSeciliModeller] = useState(new Set()); // seçili model id'leri
+  const modelSecTik = id => setSeciliModeller(prev => { const s2 = new Set(prev); s2.has(id) ? s2.delete(id) : s2.add(id); return s2; });
   const [detayModel, setDetayModel] = useState(null); // model detay/büyük foto modalı
   const [vitrinGecmis, setVitrinGecmis] = useState(null); // { musteriAd, kod, kayitlar, encok } — müşteri vitrin geçmişi modalı
   const [vitrinOzet, setVitrinOzet] = useState({}); // { MUSKOD: {giris, model, son} } — vitrin sayfasi ozeti
@@ -17639,7 +17640,11 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                 const katSut = katSutSayisi;
                 const genisKart = bilMi && katSut >= 3; // ızgara 3×sütun ince sütun: normal = 3, bileklik/kolye = sütun sayısı → satırda 3 bileklik
                 return (
-                  <div key={m.id} style={{ background:psTemaAcik(T)?(ik?"#e6e4dc":"#ececee"):(ik?"rgba(var(--vurgu-rgb),0.07)":"rgba(var(--vurgu-rgb),0.02)"), border:"1px solid", borderColor:ik?"rgba(var(--vurgu-rgb),0.28)":(psTemaAcik(T)?"#e0e0e3":"rgba(var(--vurgu-rgb),0.07)"), borderRadius:11, overflow:"hidden", animation:"cardin .3s ease "+(i*.03)+"s both", gridColumn:"span "+(genisKart ? katSut : 3), display:"flex", flexDirection:"column", position:"relative" }} className="mk-kart">
+                  <div key={m.id} style={{ background:psTemaAcik(T)?(ik?"#e6e4dc":"#ececee"):(ik?"rgba(var(--vurgu-rgb),0.07)":"rgba(var(--vurgu-rgb),0.02)"), border:"1px solid", borderColor:ik?"rgba(var(--vurgu-rgb),0.28)":(psTemaAcik(T)?"#e0e0e3":"rgba(var(--vurgu-rgb),0.07)"), borderRadius:11, overflow:"hidden", animation:"cardin .3s ease "+(i*.03)+"s both", gridColumn:"span "+(genisKart ? katSut : 3), display:"flex", flexDirection:"column", position:"relative" }} className="mk-kart"
+                    onClickCapture={e => { // 22 Ara: Ctrl (Mac: ⌘) + tık = modeli seç / bırak — kartın neresine basılırsa basılsın, düzenleme açılmaz
+                      if (!(e.ctrlKey || e.metaKey) || !e.currentTarget.contains(e.target) || e.target.tagName === "INPUT") return;
+                      e.preventDefault(); e.stopPropagation(); modelSecTik(m.id);
+                    }}>
                     <div className="model-foto-wrap" style={{ position:"relative", ...(bilMi ? (katSut>=3 ? { aspectRatio: ((m.kategori==="bileklik" ? 13 : 5)*katSut)+"/12" } : { height: m.kategori==="bileklik" ? 104 : 264 }) : { aspectRatio:"5/4" }), background: bilMi ? "#f3f3f3" : "#f0f0f0", overflow:"hidden" }}>
                       {m.foto ? <img onClick={()=>openEM(m)} src={m.foto} alt="" style={{ ...(bilMi ? { width:"100%", height:"100%" } : { position:"absolute", top:"8.5%", left:"8.5%", width:"83%", height:"83%", ...FOTO_KENAR_SOLUK }), objectFit:"cover", objectPosition: m.kategori==="kolye" ? "50% 85%" : "center center", display:"block", ...(m.kategori==="kolye" ? { width:"72%", margin:"0 auto", ...FOTO_KENAR_SOLUK } : {}), cursor:"pointer", ...fotoYStil(m) }}/> : <div onClick={()=>openEM(m)} style={{ width:"100%", height:"100%", display:"flex", alignItems:"center", justifyContent:"center", color:"rgba(var(--vurgu-rgb),0.1)", fontSize:24, cursor:"pointer" }}>-</div>}
                       {m.fotoTemiz && <div title="Arka planı temiz" style={{ position:"absolute", top:7, left:7, width:11, height:11, borderRadius:"50%", background:"#34c759", border:"2px solid #fff", boxShadow:"0 1px 4px rgba(0,0,0,0.35)", zIndex:5 }}/>}
@@ -17836,7 +17841,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                                 {kartMenu===m.id && kartMenuPos && createPortal(<>
                                   <div onClick={()=>setKartMenu(null)} style={{ position:"fixed", inset:0, zIndex:900 }}/>
                                   <div onClick={e=>e.stopPropagation()} style={{ position:"fixed", right:kartMenuPos.sag, ...(kartMenuPos.ust != null ? { top:kartMenuPos.ust } : { bottom:kartMenuPos.alt }), maxHeight:Math.max(160, kartMenuPos.maxH), overflowY:"auto", zIndex:901, minWidth:200, background:T.bg2, border:"1px solid "+T.border, borderRadius:10, padding:4, boxShadow:"0 8px 24px rgba(0,0,0,0.35)" }}>
-                                    {it(secili ? "✓ Seçimi kaldır" : "Seç", ()=>setSeciliModeller(prev=>{ const s2=new Set(prev); s2.has(m.id)?s2.delete(m.id):s2.add(m.id); return s2; }))}
+                                    {it(secili ? "✓ Seçimi kaldır (Ctrl+tık)" : "Seç (Ctrl+tık)", ()=>modelSecTik(m.id))}
                                     {it("Kopyala", ()=>setKopyalaModal({ model:m, hedefKolId:"" }))}
                                     {it("🔗 Müşteriye link…", ()=>setMusLink({ tip:"model", kod:m.kod, uyeler:[m], ad:m.kod, ara:"" }))}
                                     {it("Renk versiyonu ekle…", ()=>renkVersiyonAc(m))}
