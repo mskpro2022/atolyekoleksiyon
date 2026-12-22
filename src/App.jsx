@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "22 Ara 20:15"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "22 Ara 21:00"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -9764,7 +9764,7 @@ function buildSetKatalogHTML(baslik, setler, duzen, hedefAyar, kolaj) {
     + ".gr{display:grid;gap:1px;background:#e3e3e6}"
     + ".sl{position:relative;background:#f3f3f3;overflow:hidden}.sl img{position:absolute;inset:0;width:100%;height:100%;display:block}"
     + ".sl,.gr{-webkit-print-color-adjust:exact;print-color-adjust:exact}" // PDF'e çevirirken gri zemin basılsın — yoksa foto kaydırılınca kutuda beyaz şerit kalıyor
-    + ".lb{position:absolute;left:6px;bottom:5px;font-size:9.5px;font-weight:700;background:rgba(255,255,255,0.94);border-radius:7px;padding:2px 7px;white-space:nowrap}.lb i{font-style:normal;color:#4a5568;font-weight:600;margin-left:4px}"
+    + ".lb{position:absolute;left:6px;bottom:5px;font-size:9.5px;font-weight:700;background:#fff;border-radius:7px;padding:2px 7px;white-space:nowrap}.lb i{font-style:normal;color:#4a5568;font-weight:600;margin-left:4px}"
     + ".ft{display:flex;align-items:center;gap:8px;padding:6px 10px;border-top:1px solid #dedee2}.ft b{font-size:13px}.ft span{font-size:10px;color:#666}.ft .tp{margin-left:auto;font-size:12.5px;font-weight:700}"
     + "table{width:100%;border-collapse:collapse;font-size:10px}td,th{padding:3px 10px;text-align:left}th{font-weight:600;color:#888;font-size:9px;text-transform:uppercase;letter-spacing:.06em}td.r,th.r{text-align:right}tr.on td{font-weight:700}tbody tr{border-top:1px solid #f0f0f2}"
     + ".bs{margin-top:auto;display:flex;justify-content:space-between;font-size:8px;color:#888;letter-spacing:.08em;text-transform:uppercase;padding:0 1mm}"
@@ -9862,14 +9862,15 @@ function buildKatalogHTML(kol, modeller, sutun, hedefAyar, kollar, gruplu, tamKa
     + ".pg:last-child{page-break-after:auto}"
     + ".grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px;flex:1;min-height:0;grid-auto-rows:minmax(0,calc((99vh - 50px) / 4));align-content:start}"
     + ".grid4{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:4px;flex:1;min-height:0;grid-auto-rows:minmax(0,calc((99vh - 50px) / 4));align-content:start}"
-    + ".cd{background:#fff;border:1px solid #e0e0e0;border-radius:12px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 2px 8px rgba(0,0,0,0.10)}"
+    // 22 Ara: PDF'te box-shadow KULLANMA — PDF'e yarı saydam resim (SMask) olarak girer, WhatsApp / iPhone görüntüleyicide gri bloklara dönüşür
+    + ".cd{background:#fff;border:1px solid #dcdcdc;border-radius:12px;overflow:hidden;display:flex;flex-direction:column}"
     + ".cd-bileklik{grid-column:1/-1}"
     + ".cd-kolye-3{grid-column:span 3;grid-row:span 2}"
     + ".cd-kolye-4{grid-column:span 4;grid-row:span 2}"
     + ".ph{flex:1;min-height:0;position:relative;background:#f3f3f3;overflow:hidden}"
     + ".ph img{position:absolute;top:50%;left:50%;width:100%;height:100%;object-fit:contain;object-position:center;display:block;transform:translate(-50%,-50%)}"
     + ".ph .ni{position:absolute;top:0;left:0;width:100%;height:100%;background:#f3f3f3;display:flex;align-items:center;justify-content:center;color:#ddd;font-size:20px}"
-    + ".dn{position:absolute;width:56px;height:56px;border-radius:50%;border:3px solid #fff;box-shadow:0 3px 12px rgba(0,0,0,0.55);background-color:#fff;overflow:hidden;z-index:2}"
+    + ".dn{position:absolute;width:56px;height:56px;border-radius:50%;border:2px solid #cfcfcf;background-color:#fff;overflow:hidden;z-index:2}"
     + ".dn img{width:100%;height:100%;object-fit:cover}"
     + ".dn-ico{display:flex;align-items:center;justify-content:center;font-size:20px;background:#1a1a1a}"
     + ".cd-bileklik .ph img{object-fit:cover;transform:translate(-50%,-50%);width:100%;height:100%}" // bileklik kartın tüm genişliğini doldursun (fotonun boş üst/alt kısmı kırpılır, bilezik ortada kalır)
@@ -9878,15 +9879,17 @@ function buildKatalogHTML(kol, modeller, sutun, hedefAyar, kollar, gruplu, tamKa
     + ".ph,.ph-k,.fk,.ph .ni{-webkit-print-color-adjust:exact;print-color-adjust:exact}" // yazdır/PDF'de foto alanının gri zemini kaybolmasın (yoksa beyaz kart içinde gri kutu "kayık" görünür)
     + ".ph-k{background:#f3f3f3}" // render fotoğraflarının kendi zemini #f3f3f3 — aynı ton, kutu sınırı görünmez
     + ".fk{position:absolute;top:50%;left:0;width:100%;aspect-ratio:5/4;max-height:100%;transform:translateY(-50%);overflow:hidden;background:#f3f3f3}"
+    + ".fk-yz{transform:translateY(-50%) scale(1.15)}" // yüzükler katalogda %15 daha yakın
     + ".fk img{position:absolute;top:8.5%;left:8.5%;width:83%;height:83%;object-fit:cover;object-position:center;transform:none;-webkit-mask-image:linear-gradient(to right,transparent,#000 7%,#000 93%,transparent),linear-gradient(to bottom,transparent,#000 7%,#000 93%,transparent);-webkit-mask-composite:source-in;mask-image:linear-gradient(to right,transparent,#000 7%,#000 93%,transparent),linear-gradient(to bottom,transparent,#000 7%,#000 93%,transparent);mask-composite:intersect}"
-    + ".inf{padding:6px 9px 7px 10px;flex-shrink:0;background:#fff;border-top:1px solid #f0f0f0;border-left:3px solid #1a1a1a}"
-    + ".r1{display:flex;justify-content:space-between;align-items:baseline}"
-    + ".kod{font-size:13px;color:#1a1a1a;font-weight:700;letter-spacing:.04em}"
-    + ".gram{font-size:10px;font-weight:700;color:#333}"
-    + ".olc{font-size:8.5px;color:#555;margin-top:2px;line-height:1.35}.olc b{color:#222}"
-    + ".rn{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:3px;border:1px solid #bbb;vertical-align:-1px}"
-    + ".ac{font-size:8px;color:#aaa;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
-    + ".set-parcalar{font-size:7.5px;font-weight:700;color:#444;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
+    // 22 Ara: kart yazıları kutuya oranlı — kod küçük ve koyu, gram/ayar ince ve gri; 4'lüde bir boy daha küçük; soldaki siyah şerit kaldırıldı
+    + ".inf{padding:" + (cols === 4 ? "5px 9px 6px" : "6px 11px 7px") + ";flex-shrink:0;background:#fff;border-top:1px solid #ececec}"
+    + ".r1{display:flex;justify-content:space-between;align-items:baseline;gap:7px;white-space:nowrap;height:" + (cols === 4 ? "12px;line-height:12px" : "14px;line-height:14px") + "}.r1 .kod,.r1 .gram{flex:0 0 auto}"
+    // 22 Ara: alt şerit HER kartta tek satır — yoksa fotoğraf alanı daralıp ürün yukarı kayıyor. Ek bilgi (açıklama / ölçü / renk / set) kodla gramın ortasında; sığmazsa fotoğrafın altına yazılır (yer kaplamaz)
+    + ".ort{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;text-align:center;font-size:8px;color:#666}.ort b,.alt b{color:#222}"
+    + ".alt{position:absolute;left:0;right:0;bottom:4px;z-index:3;padding:0 " + (cols === 4 ? "9px" : "11px") + ";font-size:8px;line-height:1.35;color:#666;text-align:center}"
+    + ".kod{font-size:" + (cols === 4 ? "9.5px" : "11px") + ";color:#222;font-weight:700;letter-spacing:.03em}"
+    + ".gram{font-size:" + (cols === 4 ? "8.5px" : "9.5px") + ";font-weight:400;color:#666}"
+    + ".rn{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:3px;border:1px solid #bbb;vertical-align:-1px;-webkit-print-color-adjust:exact;print-color-adjust:exact}"
     + ".ft{display:flex;justify-content:space-between;align-items:center;padding:5px 3px 0;border-top:1px solid #e0e0e0;flex-shrink:0}"
     + ".ft span{font-size:7px;color:#666;font-weight:700;letter-spacing:.08em;text-transform:uppercase}"
     + ".ft small{font-size:7px;color:#ccc}"
@@ -9915,7 +9918,7 @@ function buildKatalogHTML(kol, modeller, sutun, hedefAyar, kollar, gruplu, tamKa
       ? (setToplamGram > 0 ? setToplamGram.toFixed(2) : "—")
       : (hedefAyar && hedefAyar !== m.refAyar
         ? gramDonustur(Number(m.gram)||0, m.refAyar||"14K", hedefAyar, m.tasGram||0).toFixed(2)
-        : (m.gram || "—"));
+        : (Number(m.gram) > 0 ? Number(m.gram).toFixed(2) : (m.gram || "—"))); // hep iki hane (4.1 → 4.10) — kartlar aynı hizada
 
     const isBileklik = m.kategori === "bileklik";
     const isKolye = m.kategori === "kolye";
@@ -9927,7 +9930,7 @@ function buildKatalogHTML(kol, modeller, sutun, hedefAyar, kollar, gruplu, tamKa
     const kartCerceve = !isBileklik && !isKolye && !!m.foto; // ERP kartıyla aynı foto çerçevesi
     h += "<div class='ph" + (kartCerceve ? " ph-k" : "") + "'>";
     const fImg = m.foto ? "<img src='" + m.foto + "'" + (fotoYCss(m.fotoY, m.fotoS) ? " style='" + fotoYCss(m.fotoY, m.fotoS) + "'" : "") + "/>" : "";
-    h += m.foto ? (kartCerceve ? "<div class='fk'>" + fImg + "</div>" : fImg) : "<div class='ni'>◇</div>";
+    h += m.foto ? (kartCerceve ? "<div class='fk" + (m.kategori === "yuzuk" ? " fk-yz" : "") + "'>" + fImg + "</div>" : fImg) : "<div class='ni'>◇</div>";
     // Detay noktaları — SABİT KÖŞEDE (badge'in kendisi köşede durur, foto ne şekilde kırpılırsa kırpılsın
     // konum bozulmaz), İÇERİK ise artık fotonun kendi piksel koordinatına göre doğru hesaplanıyor
     // (cx,cy editörde letterbox-düzeltmeli yakalanıyor — background-position bu yüzden her kutuda doğru).
@@ -9946,20 +9949,31 @@ function buildKatalogHTML(kol, modeller, sutun, hedefAyar, kollar, gruplu, tamKa
         }
       });
     }
-    h += "</div><div class='inf'><div class='r1'>";
-    h += "<span class='kod'>" + (m.kod || "—") + "</span>";
-    h += "<span class='gram'>" + gosterGram + "gr · " + gosterAyar + "</span>";
-    h += "</div>";
-    if (m.ac) h += "<div class='ac'>" + m.ac + "</div>";
-    if (m.__olculer || m.__renkler) {
-      h += "<div class='olc'>" + (m.__renkler ? m.__renkler.map(c => "<span class='rn' style='background:" + c + "'></span>").join("") + (m.__olculer ? " " : "") : "")
-        + (m.__olculer ? m.__olculer.map(o => "<b>" + o.et + "</b> " + ((hedefAyar && hedefAyar !== o.ref) ? gramDonustur(o.gram, o.ref, hedefAyar, o.tas) : o.gram).toFixed(2) + "g").join(" · ") : "") + "</div>";
+    // Ek bilgi: ortaya sığıyor mu? (A4 baskı genişliğine göre tahmini yazı eni)
+    const ekler = [];
+    const nokta = m.__renkler ? m.__renkler.map(c => "<span class='rn' style='background:" + c + "'></span>").join("") : "";
+    if (m.ac) ekler.push([String(m.ac), String(m.ac)]);
+    if (m.__olculer) {
+      const ol = m.__olculer.map(o => [o.et, ((hedefAyar && hedefAyar !== o.ref) ? gramDonustur(o.gram, o.ref, hedefAyar, o.tas) : o.gram).toFixed(2) + "g"]);
+      ekler.push([ol.map(o => "<b>" + o[0] + "</b> " + o[1]).join(" · "), ol.map(o => o[0] + " " + o[1]).join(" · ")]);
     }
     if (isSet) {
-      h += "<div class='set-parcalar'>" + setParcaGramlari.map(p =>
-        p.bulunamadi ? (p.kod + ": —") : (p.kod + " (" + p.kat + "): " + p.gram.toFixed(2) + "gr")
-      ).join("  +  ") + "</div>";
+      const st = setParcaGramlari.map(p => p.bulunamadi ? (p.kod + ": —") : (p.kod + " (" + p.kat + "): " + p.gram.toFixed(2) + "gr")).join("  +  ");
+      ekler.push([st, st]);
     }
+    const kodYazi = String(m.kod || "—"), gramYazi = gosterGram + " gr · " + gosterAyar;
+    const sutunEni = isBileklik || isKolye ? 680 : (cols === 4 ? 155 : 210), kodPx = cols === 4 ? 9.5 : 11, gramPx = cols === 4 ? 8.5 : 9.5;
+    const gramEni = gramYazi.length * gramPx * 0.52, kodEni = kodYazi.length * kodPx * 0.72;
+    const kodSigan = kodEni > sutunEni - gramEni - 8 ? Math.max(6, kodPx * (sutunEni - gramEni - 8) / kodEni) : 0; // çok uzun kod: satır atlamak yerine küçülür
+    const ekEni = ekler.reduce((t, e) => t + e[1].length * 4.4 + 8, 0) + (m.__renkler ? m.__renkler.length * 12 : 0);
+    const ekHTML = nokta + ekler.map(e => e[0]).join(" · ");
+    const ortada = !!ekHTML && ekEni <= sutunEni - gramEni - kodEni - 14;
+    if (ekHTML && !ortada) h += "<div class='alt'>" + ekHTML + "</div>";
+    h += "</div><div class='inf'><div class='r1'>";
+    h += "<span class='kod'" + (kodSigan ? " style='font-size:" + kodSigan.toFixed(1) + "px'" : "") + ">" + kodYazi + "</span>";
+    if (ortada) h += "<span class='ort'>" + ekHTML + "</span>";
+    h += "<span class='gram'>" + gramYazi + "</span>";
+    h += "</div>";
     h += "</div></div>";
     return h;
   };
