@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "22 Ara 20:00"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "22 Ara 20:15"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -9702,7 +9702,14 @@ function dogalSirala(a, b, ters) {
 // setler: [{ ad, uyeler:[model], olcu: [{ et, uyeler:[model], aktif }] | null }] · duzen: ["K","R","E","B"] alt kümesi
 // 22 Ara: KAPAK KOLAJI — koleksiyona isteğe bağlı yüklenen görsel (kol.kolaj = adres, kol.kolajKapali = geçici kapalı). Yoksa / kapalıysa kapak eskisi gibi.
 const kolajAdres = (kol) => (kol && typeof kol.kolaj === "string" && /^https?:/.test(kol.kolaj) && !kol.kolajKapali) ? kol.kolaj : "";
-const kolajImg = (adres, enYuk) => "<img class='kj' src='" + adres.replace(/&/g, "&amp;").replace(/'/g, "&#39;").replace(/</g, "&lt;") + "' alt='' onerror='this.remove()' style='display:block;max-width:100%;max-height:" + enYuk + "vh;width:auto;height:auto;margin:0 auto 14px'/>";
+// Kolajlı kapak: görsel sayfanın üstünde tam genişlik, başlık kalan alanın ortasında, en altta İngilizce kaydırma yazısı. Çizgiler kenarlıkla çizilir (tarayıcı "arka plan grafikleri" kapalıyken de basılsın).
+const kolajKapak = (adres, { baslik, ayar, alt, harita, enYuk, boy }) => "<div style='height:" + (boy || "100vh") + ";display:flex;flex-direction:column;align-items:center;page-break-after:always;overflow:hidden;background:#fff;color:#1a1a1a;text-align:center'>"
+  + "<img class='kj' src='" + adres.replace(/&/g, "&amp;").replace(/'/g, "&#39;").replace(/</g, "&lt;") + "' alt='' onerror='this.remove()' style='display:block;flex:0 0 auto;max-width:100%;max-height:" + enYuk + "vh;width:auto;height:auto'/>"
+  + "<div style='flex:1;min-height:0;width:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 16px'>"
+  + "<h1 style='font-family:Georgia,\"Times New Roman\",serif;font-size:" + (String(baslik).length > 22 ? 28 : 38) + "px;font-weight:400;letter-spacing:.14em;margin-right:-.14em;line-height:1.2;text-transform:uppercase'>" + baslik + "</h1>"
+  + "<div style='width:64px;border-top:1.5px solid #b8923a;margin:16px 0 14px'></div>"
+  + (ayar ? "<div style='font-size:16px;letter-spacing:.22em;margin-right:-.22em;color:#444'>" + ayar + "</div>" : "") + (alt ? "<div style='font-size:12px;color:#777;margin-top:8px;letter-spacing:.06em'>" + alt + "</div>" : "") + (harita || "") + "</div>"
+  + "<div style='flex:0 0 auto;padding:0 0 10px;font-size:13px;font-weight:700;letter-spacing:.16em;color:#1a1a1a'>SCROLL DOWN TO VIEW THE COLLECTION<svg width='26' height='14' viewBox='0 0 26 14' style='display:block;margin:9px auto 0'><path d='M2 2l11 10L24 2' fill='none' stroke='#b8923a' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/></svg></div></div>";
 function kolajKucult(dosya) {
   return new Promise((res, rej) => {
     const u = URL.createObjectURL(dosya), im = new Image();
@@ -9789,7 +9796,8 @@ function buildSetKatalogHTML(baslik, setler, duzen, hedefAyar, kolaj) {
   };
   let h = "<!DOCTYPE html><html><head><meta charset='utf-8'><title>" + kac(baslik) + "</title><style>" + css + "</style></head><body>";
   const sayfa = Math.ceil(setler.length / 2);
-  h += "<div class='cv'>" + (kolaj ? kolajImg(kolaj, 78) : "") + "<div class='ln'></div><h1>" + kac(baslik) + "</h1><p>" + kac(ayar) + "</p><p style='font-size:11px;color:#777'>" + setler.length + " set</p><div class='ln'></div></div>";
+  if (kolaj) h += kolajKapak(kolaj, { baslik: kac(baslik), ayar: kac(ayar), alt: setler.length + (setler.length === 1 ? " set" : " sets"), enYuk: 70, boy: "98vh" });
+  else h += "<div class='cv'><div class='ln'></div><h1>" + kac(baslik) + "</h1><p>" + kac(ayar) + "</p><p style='font-size:11px;color:#777'>" + setler.length + " set</p><div class='ln'></div></div>";
   for (let p = 0; p < sayfa; p++) {
     h += "<div class='pg'><div class='hd'><b>" + kac(baslik) + "</b><span>" + kac(ayar) + "</span></div>" + setler.slice(p * 2, p * 2 + 2).map(setHTML).join("") + "<div class='bs'><span>" + kac(baslik) + "</span><span>" + (p + 1) + " / " + sayfa + "</span></div></div>";
   }
@@ -10003,11 +10011,13 @@ function buildKatalogHTML(kol, modeller, sutun, hedefAyar, kollar, gruplu, tamKa
   // Kolaj: ERP'de kataloğu alınan koleksiyonunki; vitrinde (gruplu) yalnız tüm modeller TEK koleksiyondansa
   const kolajKi = gruplu ? (() => { const s = new Set(modeller.map(m => m.kaynakKi || m.ki)); return s.size === 1 ? [...s][0] : null; })() : kol.id;
   const kolaj = kolajKi ? kolajAdres((kollar || []).find(k => k.id === kolajKi)) : "";
-  h += "<div class='cv'>" + (kolaj ? kolajImg(kolaj, haritaListesi.length > 1 ? Math.max(25, 66 - haritaListesi.length * 5) : 78) : "") + "<div class='ln'></div><h1>" + kol.ad + "</h1>";
+  const duzKapak = h; // kolaj varsa sade kapak yerine kolajlı kapak konur
+  h += "<div class='cv'><div class='ln'></div><h1>" + kol.ad + "</h1>";
   if (hedefAyar) h += "<p style='margin-top:6px;font-size:14px;color:#333;letter-spacing:.08em'>" + hedefAyar + "</p>";
   if (kol.ac) h += "<p style='margin-top:8px'>" + kol.ac + "</p>";
   h += "<div class='ln'></div>";
 
+  const haritaBas = h.length;
   // SAYFA HARİTASI (kapakta)
   if (haritaListesi.length > 1) {
     h += "<div style='margin-top:30px;max-width:480px;width:90%'>";
@@ -10023,7 +10033,8 @@ function buildKatalogHTML(kol, modeller, sutun, hedefAyar, kollar, gruplu, tamKa
     h += "</div></div>";
   }
 
-  h += "</div>";
+  if (kolaj) h = duzKapak + kolajKapak(kolaj, { baslik: kol.ad, ayar: hedefAyar || "", alt: kol.ac || "", harita: h.slice(haritaBas).replace("margin-top:30px", "margin-top:18px"), enYuk: haritaListesi.length > 1 ? Math.max(25, 60 - haritaListesi.length * 5) : 70 });
+  else h += "</div>";
 
   const totalPages = sayfalar.length + 1; // +1 kapak
   let pageNum = 1; // kapak 1, içerik 2'den başlar
