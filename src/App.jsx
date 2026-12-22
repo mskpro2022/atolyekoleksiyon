@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "22 Ara 21:00"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "22 Ara 21:15"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -9860,8 +9860,8 @@ function buildKatalogHTML(kol, modeller, sutun, hedefAyar, kollar, gruplu, tamKa
     + ".cv p{font-size:11px;color:#aaa;letter-spacing:.1em;text-transform:uppercase}"
     + ".pg{padding:7px 16px 5px;page-break-after:always;height:99vh;display:flex;flex-direction:column;background:#f3f3f3}"
     + ".pg:last-child{page-break-after:auto}"
-    + ".grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px;flex:1;min-height:0;grid-auto-rows:minmax(0,calc((99vh - 50px) / 4));align-content:start}"
-    + ".grid4{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:4px;flex:1;min-height:0;grid-auto-rows:minmax(0,calc((99vh - 50px) / 4));align-content:start}"
+    + ".grid3{display:grid;grid-auto-flow:row dense;grid-template-columns:1fr 1fr 1fr;gap:5px;flex:1;min-height:0;grid-auto-rows:minmax(0,calc((99vh - 50px) / 4));align-content:start}"
+    + ".grid4{display:grid;grid-auto-flow:row dense;grid-template-columns:1fr 1fr 1fr 1fr;gap:4px;flex:1;min-height:0;grid-auto-rows:minmax(0,calc((99vh - 50px) / 4));align-content:start}"
     // 22 Ara: PDF'te box-shadow KULLANMA — PDF'e yarı saydam resim (SMask) olarak girer, WhatsApp / iPhone görüntüleyicide gri bloklara dönüşür
     + ".cd{background:#fff;border:1px solid #dcdcdc;border-radius:12px;overflow:hidden;display:flex;flex-direction:column}"
     + ".cd-bileklik{grid-column:1/-1}"
