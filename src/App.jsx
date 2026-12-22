@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "22 Ara 19:15"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "22 Ara 19:45"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -9700,7 +9700,46 @@ function dogalSirala(a, b, ters) {
 
 // SET PDF: sayfa başına 2 set; ekrandaki set kartıyla aynı düzen (üstte kolye/yüzük/küpe, altta bileklik), ölçü versiyonlu setlerde tüm ölçülerin gram tablosu
 // setler: [{ ad, uyeler:[model], olcu: [{ et, uyeler:[model], aktif }] | null }] · duzen: ["K","R","E","B"] alt kümesi
-function buildSetKatalogHTML(baslik, setler, duzen, hedefAyar) {
+// 22 Ara: KAPAK KOLAJI — koleksiyona isteğe bağlı yüklenen görsel (kol.kolaj = adres, kol.kolajKapali = geçici kapalı). Yoksa / kapalıysa kapak eskisi gibi.
+const kolajAdres = (kol) => (kol && typeof kol.kolaj === "string" && /^https?:/.test(kol.kolaj) && !kol.kolajKapali) ? kol.kolaj : "";
+const kolajImg = (adres, enYuk) => "<img class='kj' src='" + adres.replace(/&/g, "&amp;").replace(/'/g, "&#39;").replace(/</g, "&lt;") + "' alt='' onerror='this.remove()' style='display:block;max-width:100%;max-height:" + enYuk + "vh;width:auto;height:auto;margin:0 auto 14px'/>";
+function kolajKucult(dosya) {
+  return new Promise((res, rej) => {
+    const u = URL.createObjectURL(dosya), im = new Image();
+    im.onload = () => { try { const o = Math.min(1, 1700 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement("canvas"); c.width = Math.round(im.naturalWidth * o); c.height = Math.round(im.naturalHeight * o); const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.imageSmoothingQuality = "high"; x.drawImage(im, 0, 0, c.width, c.height); res(c.toDataURL("image/jpeg", 0.85)); } catch (e) { rej(e); } finally { URL.revokeObjectURL(u); } };
+    im.onerror = () => { URL.revokeObjectURL(u); rej(new Error("Görsel açılamadı. JPG veya PNG seçin.")); };
+    im.src = u;
+  });
+}
+function KapakKolaj({ kol, T, kaydet }) { // kaydet(kolId, {kolaj?, kolajKapali?})
+  const [mesgul, setMesgul] = useState(false); const [hata, setHata] = useState("");
+  if (!kol) return null;
+  const btn = { background: T.btnBg, border: "1px solid " + T.btnBorder, borderRadius: 6, padding: "6px 10px", fontSize: 11, color: T.text, cursor: mesgul ? "default" : "pointer", fontWeight: 600 };
+  const sec = async (e) => {
+    const d = e.target.files && e.target.files[0]; e.target.value = ""; if (!d) return;
+    setMesgul(true); setHata("");
+    try {
+      const url = await fotoYukleStorage(await kolajKucult(d), "kolaj-" + kol.id, AKTIF_SIRKET_ONEK);
+      if (!/^https?:/.test(String(url || ""))) throw new Error("Görsel yüklenemedi. İnterneti kontrol edip tekrar deneyin."); // yükleme olmazsa base64 döner — koleksiyon kaydına ASLA yazılmaz (kayıt şişer)
+      await kaydet(kol.id, { kolaj: url, kolajKapali: false });
+    } catch (er) { setHata((er && er.message) || String(er)); }
+    finally { setMesgul(false); }
+  };
+  const acik = !!kol.kolaj && !kol.kolajKapali;
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", border: "1px solid " + T.border, borderRadius: 8, padding: "8px 10px", marginBottom: 10 }}>
+      {kol.kolaj && <img src={kol.kolaj} alt="Kapak kolajı" style={{ width: 54, height: 54, objectFit: "cover", borderRadius: 6, opacity: acik ? 1 : 0.35, flexShrink: 0 }}/>}
+      <div style={{ flex: 1, minWidth: 150 }}>
+        <div style={{ fontSize: 12, fontWeight: 700, color: T.text }}>Kapak kolajı <span style={{ fontWeight: 400, color: T.sub }}>· isteğe bağlı</span></div>
+        <div style={{ fontSize: 11, color: hata ? "#e85a4f" : T.sub }}>{hata || (mesgul ? "Yükleniyor…" : !kol.kolaj ? "Yok. Kapak sade çıkar." : acik ? "1. sayfada çıkar" : "Kapalı. Kapak sade çıkar.")}</div>
+      </div>
+      {kol.kolaj && <button type="button" disabled={mesgul} aria-pressed={acik} onClick={() => kaydet(kol.id, { kolajKapali: acik })} style={{ ...btn, ...(acik ? { background: T.gold, borderColor: T.gold, color: T.bg2 } : {}) }}>{acik ? "✓ Açık" : "Kapalı"}</button>}
+      <label style={{ ...btn, opacity: mesgul ? 0.5 : 1 }}>{kol.kolaj ? "Değiştir" : "Görsel yükle"}<input type="file" accept="image/*" disabled={mesgul} onChange={sec} style={{ display: "none" }}/></label>
+      {kol.kolaj && <button type="button" disabled={mesgul} onClick={() => { if (window.confirm("Bu koleksiyonun kapak kolajı kaldırılsın mı?")) kaydet(kol.id, { kolaj: null, kolajKapali: false }); }} style={{ ...btn, color: "#e85a4f" }}>Kaldır</button>}
+    </div>
+  );
+}
+function buildSetKatalogHTML(baslik, setler, duzen, hedefAyar, kolaj) {
   const SLOT = { K: ["kolye","pendant"], R: ["yuzuk"], E: ["kupe"], B: ["bileklik","bilezik"] };
   const KAT_AD = { K: "Kolye", R: "Yüzük", E: "Küpe", B: "Bileklik" };
   const ayar = hedefAyar || "14K";
@@ -9750,7 +9789,7 @@ function buildSetKatalogHTML(baslik, setler, duzen, hedefAyar) {
   };
   let h = "<!DOCTYPE html><html><head><meta charset='utf-8'><title>" + kac(baslik) + "</title><style>" + css + "</style></head><body>";
   const sayfa = Math.ceil(setler.length / 2);
-  h += "<div class='cv'><div class='ln'></div><h1>" + kac(baslik) + "</h1><p>" + kac(ayar) + "</p><p style='font-size:11px;color:#777'>" + setler.length + " set</p><div class='ln'></div></div>";
+  h += "<div class='cv'>" + (kolaj ? kolajImg(kolaj, 78) : "") + "<div class='ln'></div><h1>" + kac(baslik) + "</h1><p>" + kac(ayar) + "</p><p style='font-size:11px;color:#777'>" + setler.length + " set</p><div class='ln'></div></div>";
   for (let p = 0; p < sayfa; p++) {
     h += "<div class='pg'><div class='hd'><b>" + kac(baslik) + "</b><span>" + kac(ayar) + "</span></div>" + setler.slice(p * 2, p * 2 + 2).map(setHTML).join("") + "<div class='bs'><span>" + kac(baslik) + "</span><span>" + (p + 1) + " / " + sayfa + "</span></div></div>";
   }
@@ -9961,7 +10000,10 @@ function buildKatalogHTML(kol, modeller, sutun, hedefAyar, kollar, gruplu, tamKa
   const haritaListesi = Object.entries(haritaMap);
 
   // KAPAK SAYFASI
-  h += "<div class='cv'><div class='ln'></div><h1>" + kol.ad + "</h1>";
+  // Kolaj: ERP'de kataloğu alınan koleksiyonunki; vitrinde (gruplu) yalnız tüm modeller TEK koleksiyondansa
+  const kolajKi = gruplu ? (() => { const s = new Set(modeller.map(m => m.kaynakKi || m.ki)); return s.size === 1 ? [...s][0] : null; })() : kol.id;
+  const kolaj = kolajKi ? kolajAdres((kollar || []).find(k => k.id === kolajKi)) : "";
+  h += "<div class='cv'>" + (kolaj ? kolajImg(kolaj, haritaListesi.length > 1 ? Math.max(25, 66 - haritaListesi.length * 5) : 78) : "") + "<div class='ln'></div><h1>" + kol.ad + "</h1>";
   if (hedefAyar) h += "<p style='margin-top:6px;font-size:14px;color:#333;letter-spacing:.08em'>" + hedefAyar + "</p>";
   if (kol.ac) h += "<p style='margin-top:8px'>" + kol.ac + "</p>";
   h += "<div class='ln'></div>";
@@ -16086,6 +16128,9 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
   const rkf = () => { setFkAd(""); setFkAc(""); setFkOn(""); setFkUst(""); setFkSet(false); setFkSetDuzen(["K","R","E","B"]); };
   const rmf = () => { setFAd(""); setFKod(""); setFGram(""); setFRefAyar("14K"); setFTasGram(""); setFTasBoy(""); setFTaslar([]); setFTasSekil("ROUND"); setFTasTur("N"); setFTasBoyut(""); setFTasAdet(""); setFTasOzelIsim(""); setFMadenC(""); setFIscilikDolar(""); setFIscilikBirim("dolar"); setFIscilikAyarlar({}); setFEkMaliyet(""); setFKategori("yuzuk"); setFSetKodu(""); setFAc(""); setFMm(""); setFFoto(""); setFKolId(""); setFDurum("baslanmadi"); setFEtiketler([]); setFEkParca([]); setFYeniEtiket(""); setFDetayNoktalari([]); setFDetayAcik(false); setFSetModu(false); setFSetKod1(""); setFSetKod2(""); setFSetM1(null); setFSetM2(null); setFAltinRenk(""); setFTasRenk(""); setFRenkGrup(""); setFRenkKaynak(null); setFKaynakAltin(""); setFFotoS(1); setFFotoY(0); };
 
+  // 22 Ara: kapak kolajı — yükleme sürerken koleksiyonlar değişmiş olabilir, her zaman EN SON listeye yazılır
+  const kollarSonRef = useRef(kollar); kollarSonRef.current = kollar;
+  const kolajKaydet = (id, d) => svK(kollarSonRef.current.map(k => { if (k.id !== id) return k; const y = { ...k, ...d }; if (!y.kolaj) delete y.kolaj; if (!y.kolajKapali) delete y.kolajKapali; return y; }));
   const saveKol = () => {
     if (!fkAd.trim()) return;
     const obj = { ad: fkAd.trim(), ac: fkAc.trim(), on: fkOn.trim().toUpperCase(), ust: (fkUst && fkUst !== (editK && editK.id)) ? fkUst : null, set: !!fkSet, ...(fkSet ? { setDuzen: fkSetDuzen.length ? fkSetDuzen : ["K","R","E","B"] } : {}) };
@@ -16394,6 +16439,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     const hepsi = idler.map(bul).filter(Boolean).sort((a, b) => String(a.kod || "").localeCompare(String(b.kod || ""), "tr", { numeric: true }));
     const is = hepsi.filter(m => m.foto && !m.fotoTemiz), temizdi = hepsi.filter(m => m.foto && m.fotoTemiz).length, fotosuz = hepsi.filter(m => !m.foto).length;
     if (!is.length) { toastGoster("hata", temizdi ? "Seçilenlerin arka planı zaten temiz" : "Seçilenlerde fotoğraf yok"); return; }
+    if (is.length > 50) { toastGoster("hata", is.length + " fotoğraf seçili. Yanlışlıkla bütün koleksiyon değişmesin diye bir seferde en çok 50 model yapılabilir."); return; }
     if (!window.confirm(is.length + " modelin arka planı sırayla silinecek." + (temizdi ? "\n" + temizdi + " model zaten temiz, atlanacak." : "") + (fotosuz ? "\n" + fotosuz + " modelin fotoğrafı yok, atlanacak." : "") + "\n\nFotoğraf başına 10–40 saniye sürebilir. Bitene kadar bu sekmeyi kapatmayın.")) return;
     topluFonDur.current = false; let tamam = 0; const hatali = [];
     for (let i = 0; i < is.length; i++) {
@@ -17910,7 +17956,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                 const SLOT_TANIM = { K: { kat:["kolye","pendant"], l:"KOLYE / PENDANT" }, R: { kat:["yuzuk"], l:"YÜZÜK" }, E: { kat:["kupe"], l:"KÜPE" }, B: { kat:["bileklik","bilezik"], l:"BİLEKLİK" } };
                 const kullanilan = ["K","R","E","B"].filter(k => tumSetler.some(st => st.uyeler.some(x => SLOT_TANIM[k].kat.includes(x.kategori))));
                 const duzen = setBolumK.set && Array.isArray(setBolumK.setDuzen) && setBolumK.setDuzen.length ? ["K","R","E","B"].filter(k => setBolumK.setDuzen.includes(k)) : (kullanilan.length >= 2 ? kullanilan : ["K","R","E","B"]);
-                setPdfVeri.current = { setler: tumSetler, duzen, kolAd: setBolumK.ad };
+                setPdfVeri.current = { setler: tumSetler, duzen, kolAd: setBolumK.ad, kolId: setBolumK.id };
                 const ustSlot = duzen.filter(k => k !== "B");
                 const ustKolon = ustSlot.length === 3 && ustSlot[0] === "K" ? "1.5fr 1fr 1fr" : "repeat(" + Math.max(1, ustSlot.length) + ",1fr)";
                 const digerKart = kartListe.filter(k => !setliKod.has(String(k.m.kod||k.m.id).toUpperCase()));
@@ -23233,6 +23279,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
       {/* YEDEK MODAL */}
       {/* KATALOG SIRALAMA ÖNİZLEME */}
       <Modal open={katalogSiralaModal} onClose={()=>setKatalogSiralaModal(false)} title={"Katalog — " + (katalogKol?.ad||"")} wide T={T}>
+        {katalogKol && <KapakKolaj key={katalogKol.id} kol={kollar.find(k => k.id === katalogKol.id)} T={T} kaydet={kolajKaydet}/>}
         {/* AYAR SEÇİCİ */}
         <div style={{ display:"flex", gap:6, marginBottom:10, alignItems:"center", flexWrap:"wrap" }}>
           <span style={{ fontSize:9, color:T.sub, fontWeight:700 }}>Ayar:</span>
@@ -24110,7 +24157,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
 
       <Modal open={!!setPdf} onClose={()=>setSetPdf(null)} title="Set PDF" wide T={T}>
         {setPdf && setPdfVeri.current && (() => {
-          const { setler, duzen, kolAd } = setPdfVeri.current;
+          const { setler, duzen, kolAd, kolId } = setPdfVeri.current;
           const anahtar = st => st.olcu ? st.olcu.anahtar : st.id;
           const adOf = st => st.ad || (st.uyeler.find(x => x.setAd) || {}).setAd || st.uyeler.map(x => x.kod).filter(Boolean).join(" · ");
           const secilen = setler.filter(st => setPdf.sec[anahtar(st)]);
@@ -24120,10 +24167,11 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
             // 9 Ara: ölçü versiyonlu setlerde PDF fotoğrafları EN BÜYÜK ölçüden (ör. 4 mm) — müşteri modeli net görsün; tabloda o satır vurgulu
             const veri = secilen.map(st => { const g = st.olcu ? st.olcu.setler[st.olcu.setler.length - 1] : st;
               return { ad: adOf(st.olcu ? { ...st, ad: undefined, uyeler: g.uyeler } : st), uyeler: g.uyeler, olcu: st.olcu ? st.olcu.setler.map(s2 => ({ et: (() => { const e = olcuEtiket(tmsl(s2)); return /^[\d.,]+$/.test(e) ? e + " mm" : e; })(), uyeler: s2.uyeler, aktif: s2.id === g.id })) : null }; });
-            downloadPDF(buildSetKatalogHTML(kolAdGoster(kolAd || "Setler"), veri, duzen, setPdf.ayar), (kolAd || "setler") + "-" + setPdf.ayar);
+            downloadPDF(buildSetKatalogHTML(kolAdGoster(kolAd || "Setler"), veri, duzen, setPdf.ayar, kolajAdres(kollar.find(k => k.id === kolId))), (kolAd || "setler") + "-" + setPdf.ayar);
           };
           return (
             <div>
+              <KapakKolaj key={kolId} kol={kollar.find(k => k.id === kolId)} T={T} kaydet={kolajKaydet}/>
               <div style={{ display:"flex", gap:6, marginBottom:10, alignItems:"center", flexWrap:"wrap" }}>
                 <span style={{ fontSize:11, color:T.sub, fontWeight:700 }}>Ayar:</span>
                 {["8K","10K","14K","18K","22K","925"].map(a => <button key={a} onClick={() => setSetPdf(p => ({ ...p, ayar:a }))} style={{ background: setPdf.ayar===a ? T.gold : T.btnBg, border:"1px solid "+(setPdf.ayar===a?T.gold:T.btnBorder), borderRadius:6, padding:"3px 10px", fontSize:11, fontWeight:setPdf.ayar===a?800:400, color:setPdf.ayar===a?T.bg2:T.text, cursor:"pointer" }}>{a}</button>)}
