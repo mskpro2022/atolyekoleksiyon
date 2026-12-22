@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "18 Ara 12:10"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "22 Ara 19:15"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -18,7 +18,7 @@ async function atolyeAuthGiris() {
 }
 // ═══ KULLANICI SİSTEMİ — her kişi kendi hesabıyla girer, görebileceği yerleri admin belirler ═══
 const kullaniciEposta = (u) => String(u||"").trim().toLowerCase().replace(/[^a-z0-9._-]/g,"") + "@atolyekoleksiyon.internal";
-const SAYFA_LISTESI = [["koleksiyonlar","Koleksiyonlar"],["modeller","Modeller"],["konfirmasyon","Konfirmasyon"],["siparisler","Siparişler"],["musteriler","Müşteriler"],["kasa","Kasa & Muhasebe"],["personel","Personel"],["analiz","Keşfet"],["tarti","Tartı"],["ayarlar","Ayarlar"]];
+const SAYFA_LISTESI = [["koleksiyonlar","Koleksiyonlar"],["modeller","Modeller"],["konfirmasyon","Konfirmasyon"],["siparisler","Siparişler"],["musteriler","Müşteriler"],["kasa","Kasa & Muhasebe"],["personel","Personel"],["analiz","Keşfet"],["tarti","Tartı"],["otec","OTEC (yalnız MSK)"],["ayarlar","Ayarlar"]];
 const KESFET_LISTESI = [["genel","Genel"],["uretim","Üretim"],["musteri","Müşteri"],["modeller","Modeller"],["vitrin","Vitrin"],["iade","İade"],["karlilik","Karlılık raporu"]];
 const HASSAS_LISTESI = [["karlilik","Karlılık / kâr rakamları (Keşfet)"],["bsppersonel","Personel — şifre sorulmasın (MSK ve BSP)"],["personelkendi","Personel — kendi giriş şifresiyle açılsın (MSK ve BSP)"],["kasaislem","MSK Kasa işlemleri — satış, iade, tahsilat, ödeme girişi (şifre sorulmaz)"],["ozsermaye","MSK Net durum, öz sermaye ve bilanço"]];
 const SAYFA_ESLE = { iadeler:"analiz", radar:"analiz", vitrin:"koleksiyonlar", muhasebe:"kasa" };
@@ -31,7 +31,7 @@ function ayarKisitli() { const k = AKTIF_KULLANICI; if (!k || k.rol !== "kullani
 function ayarBolumGizli(baslik) { return ayarKisitli() && !AYAR_MODEL_BOLUM.some(b => String(baslik||"").includes(b)); }
 function izinHassas(id) { const k = AKTIF_KULLANICI; if (!k || k.rol === "admin") return true; if (k.rol === "usta") return false; return (k.hassas||[]).includes(id); }
 function izinKesfet(id) { const k = AKTIF_KULLANICI; if (!k || k.rol === "admin") return true; if (k.rol === "usta") return false; if (id === "karlilik" && !izinHassas("karlilik")) return false; return (k.kesfet||[]).includes(id); }
-function ilkIzinliSayfa() { const k = AKTIF_KULLANICI; if (k && k.rol === "usta") return "ustatakip"; for (const [id] of SAYFA_LISTESI) if (izinSayfa(id)) return id; return "koleksiyonlar"; }
+function ilkIzinliSayfa() { const k = AKTIF_KULLANICI; if (k && k.rol === "usta") return "ustatakip"; for (const [id] of SAYFA_LISTESI) if (izinSayfa(id) && (id !== "otec" || AKTIF_SIRKET_ONEK === "")) return id; return "koleksiyonlar"; }
 const adminOturum = () => !!(AKTIF_KULLANICI && AKTIF_KULLANICI.rol === "admin"); // admin: Karlılık/Muhasebe/Personel şifresi sorulmaz (sunucu da hesabı tanır)
 // MSK muhasebe RPC'leri: admin ya da "kasaislem" izni olan kullanıcıya şifre sorulmaz (sunucu hesabı tanır)
 const mskMuhOturum = () => adminOturum() || !!(AKTIF_SIRKET_ONEK === "" && AKTIF_KULLANICI && AKTIF_KULLANICI.rol === "kullanici" && (AKTIF_KULLANICI.hassas || []).includes("kasaislem"));
@@ -11148,6 +11148,200 @@ function GirisEkrani({ onGiris }) {
 }
 
 // ═══ USTA TAKİP — ustalar için sade, salt okunur sipariş takibi (fiyat/kâr/milyem yok, model kartı açılmaz) ═══
+// ═══ OTEC — ELEKTRO POLİSAJ (22 Ara, yalnız MSK) ═══ test kayıtları, model reçeteleri, uyum matrisi, hazne planı. Depo anahtarı: v7otec
+const OTEC_ANAHTAR = "v7otec";
+const OTEC_AYAR0 = { kapasite: 40, minOrtak: 0, akimFark: 10, karisik: true };
+const OTEC_YOG = { "8K":11.0, "9K":11.3, "10K":11.6, "14K":13.07, "18K":15.5, "21K":17.0, "22K":17.7, "24K":19.3, "925":10.4 }; // g/cm³ (mikron hesabı için yaklaşık)
+const OTEC_RENK = ["Sarı", "Beyaz", "Rose"];
+const OTEC_SONUC = [["iyi","İyi"],["az","Az parladı"],["fazla","Fazla aşındı"]];
+function otecSayi(v) { if (typeof v === "number") return isFinite(v) ? v : null; const s = String(v == null ? "" : v).trim().replace(",", "."); if (!s) return null; const n = Number(s); return isFinite(n) ? n : null; }
+function otecYaz(n, b = 1) { return n == null || !isFinite(n) ? "—" : Number(n).toLocaleString("tr-TR", { maximumFractionDigits: b }); }
+function otecKimlik() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+function otecAnahtar(r) { return [String(r.kod || "").trim().toUpperCase(), r.ayar, r.renk].join("|"); }
+// İki reçete aynı hazneye girebilir mi? Uymayan her koşulun nedeni döner; boş liste = uyumlu
+function otecNeden(a, b, st) {
+  const n = [];
+  if (a.ayar !== b.ayar) n.push("ayar farklı");
+  if (a.renk !== b.renk) n.push("renk farklı");
+  if (a.volt != null && b.volt != null && a.volt !== b.volt) n.push("voltaj farklı");
+  if (a.yog != null && b.yog != null && Math.max(a.yog, b.yog) > Math.min(a.yog, b.yog) * (1 + (st.akimFark || 0) / 100) + 1e-9) n.push("akım yoğunluğu farklı");
+  const ort = Math.min(a.max, b.max) - Math.max(a.min, b.min);
+  if (ort < 0) n.push("ortak süre yok"); else if (ort < (st.minOrtak || 0) - 1e-9) n.push("ortak süre kısa (" + otecYaz(ort) + " dk)");
+  if (!st.karisik) n.push("karışık hazne kapalı");
+  return n;
+}
+// satirlar: [{ r: reçete, adet }] → partiler. Süresi en erken biten modelden başlar, koşulları tutan herkesi ekler; kapasiteyi aşarsa böler.
+function otecPlanla(satirlar, st) {
+  const kalan = satirlar.filter(x => x.r && x.adet > 0).sort((a, b) => a.r.max - b.r.max || a.r.min - b.r.min); const sonuc = []; const kap = Math.max(1, st.kapasite || 40);
+  while (kalan.length) {
+    const grup = [kalan.shift()]; let lo = grup[0].r.min, hi = grup[0].r.max;
+    for (let i = 0; i < kalan.length;) {
+      const x = kalan[i], l2 = Math.max(lo, x.r.min), h2 = Math.min(hi, x.r.max);
+      if (h2 - l2 >= (st.minOrtak || 0) - 1e-9 && h2 >= l2 && grup.every(g => !otecNeden(g.r, x.r, st).length)) { grup.push(x); lo = l2; hi = h2; kalan.splice(i, 1); } else i++;
+    }
+    grup.sort((a, b) => a.r.ideal - b.r.ideal);
+    let parti = [], dolu = 0; const kapat = () => { if (parti.length) sonuc.push(otecParti(parti)); parti = []; dolu = 0; };
+    grup.forEach(g => { let n = g.adet; while (n > 0) { const al = Math.min(n, kap - dolu); parti.push({ r: g.r, adet: al }); dolu += al; n -= al; if (dolu >= kap) kapat(); } });
+    kapat();
+  }
+  return sonuc;
+}
+function otecParti(uye) {
+  const lo = Math.max(...uye.map(u => u.r.min)), hi = Math.min(...uye.map(u => u.r.max)), adet = uye.reduce((a, u) => a + u.adet, 0);
+  const ideal = uye.reduce((a, u) => a + u.r.ideal * u.adet, 0) / adet; const sure = Math.min(hi, Math.max(lo, Math.round(ideal * 2) / 2));
+  const alanTam = uye.every(u => u.r.alan != null), yogTam = uye.every(u => u.r.yog != null);
+  const alan = alanTam ? uye.reduce((a, u) => a + u.r.alan * u.adet, 0) : null;
+  const yog = yogTam ? uye.reduce((a, u) => a + u.r.yog * u.adet * (u.r.alan || 1), 0) / uye.reduce((a, u) => a + u.adet * (u.r.alan || 1), 0) : null;
+  const volt = uye.map(u => u.r.volt).find(v => v != null);
+  const sinirda = uye.filter(u => u.r.max > u.r.min && (sure === u.r.min || sure === u.r.max)).map(u => u.r.kod);
+  const eksik = []; if (!alanTam) eksik.push("yüzey alanı"); if (!yogTam) eksik.push("akım yoğunluğu"); if (uye.some(u => u.r.volt == null)) eksik.push("voltaj");
+  return { uye, lo, hi, sure, adet, alan, akim: alan != null && yog != null ? alan / 100 * yog : null, volt, sinirda, eksik };
+}
+// Test satırı: kayıp gram, cm² başına mg, ortalama mikron
+function otecKayip(s, ayar) {
+  const o = otecSayi(s.once), n = otecSayi(s.sonra), al = otecSayi(s.alan), ad = otecSayi(s.adet); if (o == null || n == null) return { g: null, mg: null, mik: null };
+  const g = o - n, top = al > 0 && ad > 0 ? al * ad : null; return { g, mg: top ? g * 1000 / top : null, mik: top && OTEC_YOG[ayar] ? g / (OTEC_YOG[ayar] * top) * 1e4 : null };
+}
+// "İyi" sonuçlu testlerden süre önerisi
+function otecOneri(testler, r) {
+  const L = []; (testler || []).forEach(t => { if (t.ayar !== r.ayar || t.renk !== r.renk || !(t.sure > 0)) return; (t.satirlar || []).forEach(s => { if (s.sonuc === "iyi" && String(s.kod).trim().toUpperCase() === String(r.kod).trim().toUpperCase()) L.push(t.sure); }); });
+  if (!L.length) return null; L.sort((a, b) => a - b); const o = Math.floor(L.length / 2); return { n: L.length, min: L[0], max: L[L.length - 1], ideal: L.length % 2 ? L[o] : (L[o - 1] + L[o]) / 2 };
+}
+function OtecEkrani({ T, modeller, BG, GH, RD }) {
+  const bos = { testler: [], receteler: [], ayar: OTEC_AYAR0 };
+  const [veri, setVeri] = useState(null); const [hata, setHata] = useState(""); const [mesgul, setMesgul] = useState(false); const [bilgi, setBilgi] = useState("");
+  const [sek, setSek] = useState("test"); const [tf, setTf] = useState(null); const [rf, setRf] = useState(null); const [plan, setPlan] = useState({}); const [ara, setAra] = useState("");
+  const duzelt = v => ({ testler: (v && v.testler) || [], receteler: (v && v.receteler) || [], ayar: { ...OTEC_AYAR0, ...((v && v.ayar) || {}) } });
+  const yukle = async () => { setHata(""); try { setVeri(duzelt(await dbLoad(sirketAnahtar(OTEC_ANAHTAR), null))); } catch (e) { setHata("Kayıtlar okunamadı: " + (e.message || e)); } };
+  useEffect(() => { yukle(); }, []);
+  // Kaydetmeden önce sunucudaki güncel hal okunur, yalnız bu değişiklik uygulanır (başka bilgisayarda girilen test silinmesin)
+  const kaydet = async (degistir, mesaj) => {
+    setMesgul(true); setHata("");
+    try {
+      const srv = await dbLoad(sirketAnahtar(OTEC_ANAHTAR), null);
+      if (!srv && (veri.testler.length || veri.receteler.length)) throw new Error("sunucudaki kayıt okunamadı, tekrar deneyin");
+      const yeni = degistir(duzelt(srv)); await dbSave(sirketAnahtar(OTEC_ANAHTAR), yeni); setVeri(yeni); setBilgi(mesaj || "Kaydedildi"); setTimeout(() => setBilgi(""), 2500); return true;
+    } catch (e) { setHata("Kaydedilemedi: " + (e.message || e)); return false; } finally { setMesgul(false); }
+  };
+  const kart = { background: T.card, border: "1px solid " + T.border, borderRadius: 12, padding: 14, marginBottom: 12 };
+  const inp = { width: "100%", boxSizing: "border-box", background: T.bg2, border: "1px solid " + T.border, borderRadius: 8, padding: "8px 9px", color: T.text, fontSize: 13, outline: "none" };
+  const et = { fontSize: 11, color: T.sub, marginBottom: 4, display: "block" }; const th = { textAlign: "left", fontSize: 11, color: T.sub, fontWeight: 600, padding: "7px 8px", borderBottom: "1px solid " + T.border, whiteSpace: "nowrap" }; const td = { fontSize: 12.5, color: T.text, padding: "8px", borderBottom: "1px solid " + T.border, whiteSpace: "nowrap" };
+  const YES = "#34a853", KIR = T.danger || "#e85a4f", TUR = "#d9822b"; const izgara = (m) => ({ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(" + m + "px,1fr))", gap: 10 });
+  const alan = (ad, deger, degis, ek) => <label key={ad}><span style={et}>{ad}</span><input value={deger == null ? "" : deger} onChange={e => degis(e.target.value)} style={inp} {...(ek || {})} /></label>;
+  const sayisal = { inputMode: "decimal" };
+  const secim = (ad, deger, degis, L) => <label key={ad}><span style={et}>{ad}</span><select value={deger} onChange={e => degis(e.target.value)} style={inp}>{L.map(x => Array.isArray(x) ? <option key={x[0]} value={x[0]}>{x[1]}</option> : <option key={x} value={x}>{x}</option>)}</select></label>;
+  const ayarL = AYARLAR.map(a => a.id);
+  if (!veri) return <div style={{ ...kart, color: hata ? KIR : T.sub, fontSize: 13 }}>{hata || "OTEC kayıtları yükleniyor…"}{hata && <button onClick={yukle} style={{ ...GH, marginLeft: 10 }}>Tekrar dene</button>}</div>;
+  const { testler, receteler, ayar: st } = veri; const recSirali = [...receteler].sort((a, b) => String(a.kod).localeCompare(String(b.kod), "tr", { numeric: true }));
+  const bosSatir = () => ({ kod: "", adet: "", alan: "", once: "", sonra: "", sonuc: "" });
+  const bugun = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+  const yeniTest = () => { setHata(""); setTf({ tarih: bugun(), ayar: "14K", renk: "Sarı", sure: "", volt: "", akim: "", program: "", not: "", satirlar: [bosSatir()] }); };
+  const satirDegis = (i, k, v) => setTf(f => ({ ...f, satirlar: f.satirlar.map((s, j) => { if (j !== i) return s; const y = { ...s, [k]: v }; if (k === "kod" && !s.alan) { const r = receteler.find(x => String(x.kod).toUpperCase() === v.trim().toUpperCase() && x.alan != null); if (r) y.alan = String(r.alan).replace(".", ","); } return y; }) }));
+  const testKaydet = async () => {
+    const sure = otecSayi(tf.sure), L = tf.satirlar.filter(s => String(s.kod).trim());
+    if (!(sure > 0)) return setHata("Süreyi dakika olarak girin."); if (!L.length) return setHata("En az bir model kodu girin.");
+    for (const s of L) { const k = String(s.kod).trim().toUpperCase(); if (!(otecSayi(s.adet) > 0)) return setHata(k + ": adet girin."); const o = otecSayi(s.once), n = otecSayi(s.sonra); if (o != null && n != null && n > o) return setHata(k + ": sonraki gram öncekinden büyük, kontrol edin."); }
+    const t = { id: tf.id || otecKimlik(), tarih: tf.tarih || bugun(), ayar: tf.ayar, renk: tf.renk, sure, volt: otecSayi(tf.volt), akim: otecSayi(tf.akim), program: String(tf.program || "").trim(), not: String(tf.not || "").trim(), kisi: tf.kisi || (AKTIF_KULLANICI && (AKTIF_KULLANICI.ad || AKTIF_KULLANICI.kullanici)) || "", t: tf.t || Date.now(),
+      satirlar: L.map(s => ({ kod: String(s.kod).trim().toUpperCase(), adet: otecSayi(s.adet), alan: otecSayi(s.alan), once: otecSayi(s.once), sonra: otecSayi(s.sonra), sonuc: s.sonuc || "" })) };
+    if (await kaydet(v => ({ ...v, testler: [...v.testler.filter(x => x.id !== t.id), t] }), "Test kaydedildi")) setTf(null);
+  };
+  const receteKaydet = async () => {
+    const r = { id: rf.id || otecKimlik(), kod: String(rf.kod || "").trim().toUpperCase(), ayar: rf.ayar, renk: rf.renk, min: otecSayi(rf.min), ideal: otecSayi(rf.ideal), max: otecSayi(rf.max), volt: otecSayi(rf.volt), yog: otecSayi(rf.yog), alan: otecSayi(rf.alan), not: String(rf.not || "").trim() };
+    if (!r.kod) return setHata("Model kodunu girin."); if (!(r.min > 0 && r.ideal > 0 && r.max > 0)) return setHata("Minimum, ideal ve maksimum süreyi girin."); if (r.min > r.ideal || r.ideal > r.max) return setHata("Süreler minimum ≤ ideal ≤ maksimum olmalı.");
+    if (receteler.some(x => x.id !== r.id && otecAnahtar(x) === otecAnahtar(r))) return setHata(r.kod + " için bu ayar ve renkte reçete zaten var; onu düzenleyin.");
+    if (await kaydet(v => ({ ...v, receteler: [...v.receteler.filter(x => x.id !== r.id && otecAnahtar(x) !== otecAnahtar(r)), r] }), "Reçete kaydedildi")) setRf(null);
+  };
+  const sil = (tur, id, ad) => { if (window.confirm(ad + " silinsin mi?")) kaydet(v => ({ ...v, [tur]: v[tur].filter(x => x.id !== id) }), "Silindi"); };
+  const metin = o => { const r = { ...o }; Object.keys(r).forEach(k => { if (typeof r[k] === "number" && k !== "t") r[k] = String(r[k]).replace(".", ","); }); return r; };
+  const excel = () => {
+    const h = ["Tarih","Ayar","Renk","Süre dk","Voltaj V","Akım A","Program","Model","Adet","Alan cm²/parça","Önce gr","Sonra gr","Kayıp gr","mg/cm²","Mikron","Sonuç","Not"], c = v => { let s = v == null ? "" : typeof v === "number" ? String(Math.round(v * 1e4) / 1e4).replace(".", ",") : String(v); if (typeof v !== "number" && /^[=+\-@]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
+    const L = [h]; [...testler].sort((a, b) => a.tarih < b.tarih ? -1 : 1).forEach(t => t.satirlar.forEach(s => { const k = otecKayip(s, t.ayar); L.push([t.tarih, t.ayar, t.renk, t.sure, t.volt, t.akim, t.program, s.kod, s.adet, s.alan, s.once, s.sonra, k.g, k.mg, k.mik, (OTEC_SONUC.find(x => x[0] === s.sonuc) || ["",""])[1], t.not]); }));
+    const a = document.createElement("a"), u = URL.createObjectURL(new Blob(["\ufeff" + L.map(r => r.map(c).join(";")).join("\r\n")], { type: "text/csv;charset=utf-8" })); a.href = u; a.download = "OTEC_testler_" + bugun() + ".csv"; a.click(); setTimeout(() => URL.revokeObjectURL(u), 5000);
+  };
+  const q = ara.trim().toUpperCase(); const testL = [...testler].filter(t => !q || t.satirlar.some(s => s.kod.includes(q))).sort((a, b) => (b.tarih || "").localeCompare(a.tarih || "") || (b.t || 0) - (a.t || 0));
+  const partiler = otecPlanla(recSirali.map(r => ({ r, adet: Math.floor(otecSayi(plan[r.id]) || 0) })), st);
+  const sonucEt = s => { const x = OTEC_SONUC.find(y => y[0] === s); return x ? <span style={{ color: s === "iyi" ? YES : s === "az" ? TUR : KIR, fontWeight: 600 }}>{x[1]}</span> : <span style={{ color: T.dim }}>—</span>; };
+  const formAlt = (kaydetF, kapatF) => <div style={{ display: "flex", gap: 8, marginTop: 14, flexWrap: "wrap" }}><button disabled={mesgul} onClick={kaydetF} style={{ ...BG, opacity: mesgul ? .6 : 1 }}>{mesgul ? "Kaydediliyor…" : "Kaydet"}</button><button onClick={() => { setHata(""); kapatF(); }} style={GH}>Vazgeç</button></div>;
+  const ayarYaz = (k, v) => kaydet(x => ({ ...x, ayar: { ...x.ayar, [k]: v } }), "Kural kaydedildi");
+  return (
+    <div style={{ maxWidth: 1180, margin: "0 auto", animation: "fadein .3s" }}>
+      <datalist id="otec-kod">{(modeller || []).map(m => <option key={m.id} value={m.kod} />)}</datalist>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
+        <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: T.text }}>OTEC elektro polisaj</h2>
+        <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>{[["test","Testler (" + testler.length + ")"],["rec","Reçeteler (" + receteler.length + ")"],["uyum","Uyum matrisi"],["plan","Hazne planı"]].map(([k, l]) => <button key={k} onClick={() => { setSek(k); setHata(""); }} style={{ ...GH, background: sek === k ? T.btnBg : "transparent", borderColor: sek === k ? T.btnBorder : T.border, color: sek === k ? T.text : T.sub }}>{l}</button>)}</div>
+      </div>
+      {hata && <div role="alert" style={{ ...kart, borderColor: KIR, color: KIR, fontSize: 13, padding: 10 }}>{hata}</div>}
+      {bilgi && <div role="status" style={{ position: "fixed", bottom: 70, left: "50%", transform: "translateX(-50%)", background: T.bg2, border: "1px solid " + T.border, color: T.text, borderRadius: 10, padding: "8px 14px", fontSize: 13, zIndex: 80 }}>{bilgi}</div>}
+
+      {sek === "test" && (tf ? <div style={kart}>
+        <div style={{ fontSize: 14, fontWeight: 700, color: T.text, marginBottom: 12 }}>{tf.id ? "Testi düzenle" : "Yeni test (bir hazne = bir kayıt)"}</div>
+        <div style={izgara(120)}>
+          {alan("Tarih", tf.tarih, v => setTf({ ...tf, tarih: v }), { type: "date" })}{secim("Ayar", tf.ayar, v => setTf({ ...tf, ayar: v }), ayarL)}{secim("Renk", tf.renk, v => setTf({ ...tf, renk: v }), OTEC_RENK)}
+          {alan("Süre (dk) *", tf.sure, v => setTf({ ...tf, sure: v }), sayisal)}{alan("Voltaj (V)", tf.volt, v => setTf({ ...tf, volt: v }), sayisal)}{alan("Toplam akım (A)", tf.akim, v => setTf({ ...tf, akim: v }), sayisal)}{alan("Makine programı", tf.program, v => setTf({ ...tf, program: v }))}
+        </div>
+        <div style={{ fontSize: 12, color: T.sub, margin: "14px 0 6px" }}>Haznedeki modeller. Gramlar o modelin toplam gramıdır.</div>
+        {tf.satirlar.map((s, i) => { const k = otecKayip(s, tf.ayar); return <div key={i} style={{ borderTop: "1px solid " + T.border, padding: "10px 0" }}>
+          <div style={izgara(110)}>
+            {alan("Model kodu *", s.kod, v => satirDegis(i, "kod", v), { list: "otec-kod" })}{alan("Adet *", s.adet, v => satirDegis(i, "adet", v), { inputMode: "numeric" })}{alan("Alan (cm²/parça)", s.alan, v => satirDegis(i, "alan", v), sayisal)}
+            {alan("Önce (gr)", s.once, v => satirDegis(i, "once", v), sayisal)}{alan("Sonra (gr)", s.sonra, v => satirDegis(i, "sonra", v), sayisal)}{secim("Parlaklık", s.sonuc, v => satirDegis(i, "sonuc", v), [["","Seçin"], ...OTEC_SONUC])}
+          </div>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 6, minHeight: 28, fontSize: 12, color: T.sub }}><span>{k.g != null ? <>Kayıp {otecYaz(k.g, 3)} gr{k.mg != null && <> · {otecYaz(k.mg, 2)} mg/cm² · yaklaşık {otecYaz(k.mik, 1)} mikron</>}</> : "Kayıp, önce ve sonra gramı girilince hesaplanır."}</span>{tf.satirlar.length > 1 && <button onClick={() => setTf({ ...tf, satirlar: tf.satirlar.filter((_, j) => j !== i) })} style={{ ...RD, padding: "4px 9px" }}>Çıkar</button>}</div>
+        </div>; })}
+        <button onClick={() => setTf({ ...tf, satirlar: [...tf.satirlar, bosSatir()] })} style={GH}>+ Model ekle</button>
+        <div style={{ marginTop: 12 }}>{alan("Not", tf.not, v => setTf({ ...tf, not: v }))}</div>
+        {formAlt(testKaydet, () => setTf(null))}
+      </div> : <>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}><button onClick={yeniTest} style={BG}>+ Yeni test</button><input value={ara} onChange={e => setAra(e.target.value)} placeholder="Model kodu ara" aria-label="Model kodu ara" style={{ ...inp, width: 180 }} />{testler.length > 0 && <button onClick={excel} style={GH}>Excel'e aktar</button>}</div>
+        {!testL.length && <div style={{ ...kart, color: T.sub, fontSize: 13 }}>{testler.length ? "Bu kodla test yok." : "Henüz test yok. Makinede ilk hazneyi çalıştırınca \"+ Yeni test\" ile kaydedin."}</div>}
+        {testL.map(t => { const kL = t.satirlar.map(s => otecKayip(s, t.ayar)), mg = kL.map(k => k.mg).filter(x => x > 0), topA = t.satirlar.every(s => s.alan > 0) ? t.satirlar.reduce((a, s) => a + s.alan * s.adet, 0) : null, fark = t.satirlar.length > 1 && mg.length === t.satirlar.length ? (Math.max(...mg) / Math.min(...mg) - 1) * 100 : null;
+          return <div key={t.id} style={kart}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              <div style={{ fontSize: 13, color: T.text }}><b>{t.tarih.split("-").reverse().join(".")}</b> · {t.ayar} {t.renk} · <b>{otecYaz(t.sure)} dk</b>{t.volt != null && <> · {otecYaz(t.volt, 2)} V</>}{t.akim != null && <> · {otecYaz(t.akim, 2)} A</>}{t.akim != null && topA && <> · {otecYaz(t.akim / (topA / 100), 2)} A/dm²</>}{t.program && <> · Program {t.program}</>}</div>
+              <div style={{ display: "flex", gap: 6 }}><button onClick={() => { setHata(""); setTf({ ...metin(t), satirlar: t.satirlar.map(metin) }); }} style={{ ...GH, padding: "4px 9px" }}>Düzenle</button><button onClick={() => sil("testler", t.id, "Bu test")} style={{ ...RD, padding: "4px 9px" }}>Sil</button></div>
+            </div>
+            <div style={{ overflowX: "auto", marginTop: 8 }}><table style={{ width: "100%", borderCollapse: "collapse" }}><thead><tr>{["Model","Adet","cm²/parça","Önce gr","Sonra gr","Kayıp gr","mg/cm²","Mikron ≈","Parlaklık"].map(x => <th key={x} style={th}>{x}</th>)}</tr></thead><tbody>{t.satirlar.map((s, i) => <tr key={i}><td style={{ ...td, fontWeight: 600 }}>{s.kod}</td><td style={td}>{s.adet}</td><td style={td}>{otecYaz(s.alan, 2)}</td><td style={td}>{otecYaz(s.once, 3)}</td><td style={td}>{otecYaz(s.sonra, 3)}</td><td style={td}>{otecYaz(kL[i].g, 3)}</td><td style={td}>{otecYaz(kL[i].mg, 2)}</td><td style={td}>{otecYaz(kL[i].mik, 1)}</td><td style={td}>{sonucEt(s.sonuc)}</td></tr>)}</tbody></table></div>
+            {fark != null && <div style={{ fontSize: 12, color: T.sub, marginTop: 8 }}>Karışık hazne: modeller arasında cm² başına kayıp farkı <b style={{ color: T.text }}>%{otecYaz(fark, 0)}</b></div>}
+            {(t.not || t.kisi) && <div style={{ fontSize: 12, color: T.sub, marginTop: 6 }}>{t.not}{t.not && t.kisi ? " · " : ""}{t.kisi}</div>}
+          </div>; })}
+      </>)}
+
+      {sek === "rec" && (rf ? <div style={kart}>
+        <div style={{ fontSize: 14, fontWeight: 700, color: T.text, marginBottom: 12 }}>{rf.id ? "Reçeteyi düzenle" : "Yeni reçete"}</div>
+        <div style={izgara(130)}>{alan("Model kodu *", rf.kod, v => setRf({ ...rf, kod: v }), { list: "otec-kod" })}{secim("Ayar", rf.ayar, v => setRf({ ...rf, ayar: v }), ayarL)}{secim("Renk", rf.renk, v => setRf({ ...rf, renk: v }), OTEC_RENK)}{alan("Minimum (dk) *", rf.min, v => setRf({ ...rf, min: v }), sayisal)}{alan("İdeal (dk) *", rf.ideal, v => setRf({ ...rf, ideal: v }), sayisal)}{alan("Maksimum (dk) *", rf.max, v => setRf({ ...rf, max: v }), sayisal)}{alan("Voltaj (V)", rf.volt, v => setRf({ ...rf, volt: v }), sayisal)}{alan("Akım yoğunluğu (A/dm²)", rf.yog, v => setRf({ ...rf, yog: v }), sayisal)}{alan("Yüzey alanı (cm²/parça)", rf.alan, v => setRf({ ...rf, alan: v }), sayisal)}</div>
+        {(() => { const o = otecOneri(testler, rf); return o ? <div style={{ marginTop: 12, fontSize: 12.5, color: T.sub, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>"İyi" sonuçlu {o.n} test: {otecYaz(o.min)} / {otecYaz(o.ideal)} / {otecYaz(o.max)} dk<button onClick={() => setRf({ ...rf, ...metin({ min: o.min, ideal: o.ideal, max: o.max }) })} style={{ ...GH, padding: "4px 9px" }}>Sürelere yaz</button></div> : null; })()}
+        <div style={{ marginTop: 12 }}>{alan("Not", rf.not, v => setRf({ ...rf, not: v }))}</div>
+        {formAlt(receteKaydet, () => setRf(null))}
+      </div> : <>
+        <button onClick={() => { setHata(""); setRf({ kod: "", ayar: "14K", renk: "Sarı", min: "", ideal: "", max: "", volt: "", yog: "", alan: "", not: "" }); }} style={{ ...BG, marginBottom: 12 }}>+ Yeni reçete</button>
+        {!recSirali.length ? <div style={{ ...kart, color: T.sub, fontSize: 13 }}>Henüz reçete yok. Testler belli olunca her model için minimum, ideal ve maksimum süreyi girin.</div> :
+        <div style={{ ...kart, overflowX: "auto" }}><table style={{ width: "100%", borderCollapse: "collapse" }}><thead><tr>{["Model","Ayar / renk","Minimum","İdeal","Maksimum","Voltaj","A/dm²","cm²/parça","İyi test",""].map((x, i) => <th key={i} style={th}>{x}</th>)}</tr></thead><tbody>{recSirali.map(r => { const o = otecOneri(testler, r); return <tr key={r.id}><td style={{ ...td, fontWeight: 600 }}>{r.kod}</td><td style={td}>{r.ayar} {r.renk}</td><td style={td}>{otecYaz(r.min)} dk</td><td style={{ ...td, fontWeight: 700 }}>{otecYaz(r.ideal)} dk</td><td style={td}>{otecYaz(r.max)} dk</td><td style={td}>{otecYaz(r.volt, 2)}</td><td style={td}>{otecYaz(r.yog, 2)}</td><td style={td}>{otecYaz(r.alan, 2)}</td><td style={{ ...td, color: o ? T.text : TUR }}>{o ? o.n : "Test yok"}</td><td style={{ ...td, textAlign: "right" }}><button onClick={() => { setHata(""); setRf(metin(r)); }} style={{ ...GH, padding: "4px 9px", marginRight: 6 }}>Düzenle</button><button onClick={() => sil("receteler", r.id, r.kod + " reçetesi")} style={{ ...RD, padding: "4px 9px" }}>Sil</button></td></tr>; })}</tbody></table></div>}
+      </>)}
+
+      {(sek === "uyum" || sek === "plan") && <div style={kart}>
+        <div style={izgara(170)}>
+          {[["kapasite","Hazne kapasitesi (parça)"],["minOrtak","En az ortak süre (dk)"],["akimFark","Akım yoğunluğu farkı en çok (%)"]].map(([k, l]) => <label key={k + st[k]}><span style={et}>{l}</span><input defaultValue={String(st[k]).replace(".", ",")} inputMode="decimal" style={inp} onBlur={e => { const n = otecSayi(e.target.value); if (n == null || n < 0 || (k === "kapasite" && n < 1)) { e.target.value = String(st[k]).replace(".", ","); return; } const y = k === "kapasite" ? Math.floor(n) : n; if (y !== st[k]) ayarYaz(k, y); }} /></label>)}
+          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5, color: T.text, cursor: "pointer", paddingTop: 16 }}><input type="checkbox" checked={!!st.karisik} onChange={e => ayarYaz("karisik", e.target.checked)} />Farklı modeller aynı hazneye girebilir</label>
+        </div></div>}
+      {(sek === "uyum" || sek === "plan") && !recSirali.length && <div style={{ ...kart, color: T.sub, fontSize: 13 }}>Önce Reçeteler sekmesinden model süresi girin.</div>}
+
+      {sek === "uyum" && recSirali.length > 0 && <div style={{ ...kart, overflowX: "auto" }}><table style={{ borderCollapse: "collapse" }}><thead><tr><th style={th}>Model</th>{recSirali.map(r => <th key={r.id} style={{ ...th, textAlign: "center" }}>{r.kod}</th>)}</tr></thead><tbody>{recSirali.map(a => <tr key={a.id}><td style={{ ...td, fontWeight: 600 }}>{a.kod} <span style={{ color: T.sub, fontWeight: 400 }}>{a.ayar} {a.renk} · {otecYaz(a.min)}–{otecYaz(a.max)} dk</span></td>{recSirali.map(b => { if (a.id === b.id) return <td key={b.id} style={{ ...td, textAlign: "center", color: T.dim }}>—</td>; const n = otecNeden(a, b, st), lo = Math.max(a.min, b.min), hi = Math.min(a.max, b.max); return <td key={b.id} title={n.length ? n.join(", ") : "Uyumlu"} style={{ ...td, textAlign: "center", color: n.length ? KIR : YES }}><b>{n.length ? "✕" : "✓"}</b><div style={{ fontSize: 10.5, color: T.sub, whiteSpace: "normal", minWidth: 74 }}>{n.length ? n[0] : lo === hi ? otecYaz(lo) + " dk" : otecYaz(lo) + "–" + otecYaz(hi) + " dk"}</div></td>; })}</tr>)}</tbody></table></div>}
+
+      {sek === "plan" && recSirali.length > 0 && <>
+        <div style={kart}><div style={{ fontSize: 12.5, color: T.sub, marginBottom: 10 }}>Polisaja girecek adetleri yazın; partiler kendiliğinden oluşur.</div><div style={izgara(150)}>{recSirali.map(r => <label key={r.id}><span style={et}>{r.kod} · {r.ayar} {r.renk}</span><input value={plan[r.id] || ""} onChange={e => setPlan({ ...plan, [r.id]: e.target.value.replace(/\D/g, "") })} inputMode="numeric" placeholder="0" style={inp} /></label>)}</div>{partiler.length > 0 && <button onClick={() => setPlan({})} style={{ ...GH, marginTop: 10 }}>Adetleri temizle</button>}</div>
+        <div style={izgara(300)}>{partiler.map((p, i) => <div key={i} style={{ ...kart, marginBottom: 0 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}><b style={{ fontSize: 13, color: T.text }}>Parti {String(i + 1).padStart(2, "0")}</b><span style={{ fontSize: 20, fontWeight: 700, color: T.text }}>{otecYaz(p.sure)} dk</span></div>
+          <div style={{ fontSize: 12, color: T.sub, margin: "6px 0" }}>{p.adet} / {st.kapasite} ürün · {p.uye[0].r.ayar} {p.uye[0].r.renk} · ortak süre {p.lo === p.hi ? otecYaz(p.lo) : otecYaz(p.lo) + "–" + otecYaz(p.hi)} dk</div>
+          <div style={{ height: 5, borderRadius: 3, background: T.border, overflow: "hidden", marginBottom: 8 }}><div style={{ width: Math.min(100, p.adet / st.kapasite * 100) + "%", height: "100%", background: T.sub }} /></div>
+          {p.uye.map((u, j) => <div key={j} style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: T.text, padding: "4px 0" }}><span>{u.r.kod} <span style={{ color: T.sub, fontSize: 11.5 }}>ideal {otecYaz(u.r.ideal)} dk</span></span><b>{u.adet} adet</b></div>)}
+          <div style={{ fontSize: 12, color: T.sub, borderTop: "1px solid " + T.border, paddingTop: 8, marginTop: 6 }}>Toplam alan {p.alan != null ? otecYaz(p.alan, 1) + " cm²" : "—"} · Akım {p.akim != null ? otecYaz(p.akim, 2) + " A" : "—"} · Voltaj {p.volt != null ? otecYaz(p.volt, 2) + " V" : "—"}</div>
+          {p.sinirda.length > 0 && <div style={{ fontSize: 12, color: TUR, marginTop: 6 }}>Süre sınırında: {p.sinirda.join(", ")}</div>}
+          {p.eksik.length > 0 && <div style={{ fontSize: 12, color: TUR, marginTop: 4 }}>Reçetede eksik: {p.eksik.join(", ")}. Kontrol edilemedi.</div>}
+        </div>)}</div>
+      </>}
+    </div>
+  );
+}
+
 function UstaTakip({ T, siparisler, profil }) {
   const [asama, setAsama] = useState("hepsi");
   const [ara, setAra] = useState("");
@@ -16190,6 +16384,40 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     const ok = await kartFotoIslem(m, () => arkaPlanSilAI(m.foto, null, (m.kategori === "kolye" || m.kategori === "bileklik") ? "silüet" : true, koru), true);
     if (ok) { setKartKoru(p => { const n = { ...p }; delete n[m.id]; return n; }); toastGoster("ok", (m.kod || "Model") + ": arka plan silindi"); }
   };
+  // 22 Ara: TOPLU ARKA PLAN SİLME (yalnız MSK) — seçili modeller sırayla; kart üstündeki ✨ ile aynı işlem. Yazarken modelin EN SON hali alınır, arada yapılan düzenleme ezilmez.
+  const topluFonDur = useRef(false);
+  const [topluFon, setTopluFon] = useState(null); // { i, n, kod }
+  useEffect(() => { if (!topluFon) return; const u = e => { e.preventDefault(); e.returnValue = ""; }; window.addEventListener("beforeunload", u); return () => window.removeEventListener("beforeunload", u); }, [topluFon]);
+  const topluFonSil = async (idler) => {
+    if (topluFon) return;
+    const bul = id => (modellerRefS.current || []).find(x => x.id === id);
+    const hepsi = idler.map(bul).filter(Boolean).sort((a, b) => String(a.kod || "").localeCompare(String(b.kod || ""), "tr", { numeric: true }));
+    const is = hepsi.filter(m => m.foto && !m.fotoTemiz), temizdi = hepsi.filter(m => m.foto && m.fotoTemiz).length, fotosuz = hepsi.filter(m => !m.foto).length;
+    if (!is.length) { toastGoster("hata", temizdi ? "Seçilenlerin arka planı zaten temiz" : "Seçilenlerde fotoğraf yok"); return; }
+    if (!window.confirm(is.length + " modelin arka planı sırayla silinecek." + (temizdi ? "\n" + temizdi + " model zaten temiz, atlanacak." : "") + (fotosuz ? "\n" + fotosuz + " modelin fotoğrafı yok, atlanacak." : "") + "\n\nFotoğraf başına 10–40 saniye sürebilir. Bitene kadar bu sekmeyi kapatmayın.")) return;
+    topluFonDur.current = false; let tamam = 0; const hatali = [];
+    for (let i = 0; i < is.length; i++) {
+      if (topluFonDur.current) break;
+      const m = bul(is[i].id); if (!m || !m.foto) continue;
+      const eskiFoto = m.foto;
+      setTopluFon({ i: i + 1, n: is.length, kod: m.kod || "" }); setKartDurum(p => ({ ...p, [m.id]: true }));
+      try {
+        const orjData = eskiFoto.startsWith("data:") ? eskiFoto : await blobDataUrl(await (await fetch(eskiFoto)).blob());
+        const yeniData = await arkaPlanSilAI(eskiFoto, null, (m.kategori === "kolye" || m.kategori === "bileklik") ? "silüet" : true, kartKoru[m.id] || null);
+        const son = bul(m.id); if (!son || son.foto !== eskiFoto) { hatali.push((m.kod || "?") + " (foto bu sırada değişti)"); continue; }
+        const url = await fotoYukleStorage(yeniData, m.id, AKTIF_SIRKET_ONEK);
+        if (!url || String(url).startsWith("data:")) throw new Error("fotoğraf yüklenemedi");
+        setKartGeri(p => ({ ...p, [m.id]: [...(p[m.id] || []), { foto: orjData, temiz: false }] }));
+        _temizFotolar.add(url);
+        const r = await svMUpsert([{ ...(bul(m.id) || son), foto: url, fotoTemiz: true }]);
+        if (r && r.ok === false) throw new Error(r.hata || "kaydedilemedi");
+        tamam++;
+      } catch (e) { console.error("toplu arka plan:", m.kod, e); hatali.push(m.kod || "?"); }
+      finally { setKartDurum(p => { const n = { ...p }; delete n[m.id]; return n; }); }
+    }
+    const durdu = topluFonDur.current; setTopluFon(null);
+    toastGoster(hatali.length ? "hata" : "ok", tamam + " modelin arka planı silindi" + (durdu ? " · durduruldu" : "") + (hatali.length ? " · yapılamayan: " + hatali.join(", ") : ""));
+  };
   const kartFotoGeriAl = async (m) => {
     const st = kartGeri[m.id]; if (!st || !st.length || kartDurum[m.id]) return;
     const g = st[st.length - 1];
@@ -16808,7 +17036,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
               <span style={{ fontWeight:800, letterSpacing:".04em", color: AKTIF_SIRKET_ONEK==="bsp2_" ? "#34b889" : GOLD }}>{AKTIF_SIRKET_ONEK==="bsp2_" ? "BSP" : "MSK"}</span>
             </h1>
             <div className="am-nav" style={{ display:"flex", gap:3, flexWrap:"wrap" }}>
-              {(AKTIF_KULLANICI && AKTIF_KULLANICI.rol==="usta" ? ["ustatakip"] : ["koleksiyonlar","modeller","konfirmasyon","siparisler","musteriler","kasa","personel","analiz","tarti","ayarlar"].filter(izinSayfa).filter(n => !(n==="ayarlar" && ayarKisitli()))).map(n => { // İadeler → Keşfet içine taşındı, Trend Radar gizlendi (sayfa kodu duruyor)
+              {(AKTIF_KULLANICI && AKTIF_KULLANICI.rol==="usta" ? ["ustatakip"] : ["koleksiyonlar","modeller","konfirmasyon","siparisler","musteriler","kasa","personel","analiz","tarti","otec","ayarlar"].filter(izinSayfa).filter(n => n !== "otec" || AKTIF_SIRKET_ONEK === "").filter(n => !(n==="ayarlar" && ayarKisitli()))).map(n => { // İadeler → Keşfet içine taşındı, Trend Radar gizlendi (sayfa kodu duruyor)
                 let badgeSayi = 0;
                 if (n === "analiz") {
                   siparisler.forEach(s => {
@@ -16819,7 +17047,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                 return (
                 <button key={n} className={"am-nb" + ((sayfa===n||(n==="analiz"&&sayfa==="iadeler")) ? " am-on" : "")} onClick={() => { setSayfa(n); if (n==="koleksiyonlar") { setAktifKol(null); setAcikUstKol(null); } }}
                   style={{ ...GH, color:(sayfa===n||(n==="analiz"&&sayfa==="iadeler"))?T.gold:T.sub, background:(sayfa===n||(n==="analiz"&&sayfa==="iadeler"))?T.btnBg:"transparent", borderColor:(sayfa===n||(n==="analiz"&&sayfa==="iadeler"))?T.btnBorder:T.border, fontSize:9, padding:"5px 9px", position:"relative" }}>
-                  {{"ustatakip":"Sipariş Takip","koleksiyonlar":"Koleksiyonlar","modeller":"Modeller","konfirmasyon":"Konfirmasyon","siparisler":"Siparişler","iadeler":"İadeler","musteriler":"Müşteriler","vitrin":"🛍 Vitrin","kasa":"Kasa & Muhasebe","muhasebe":"Muhasebe","personel":"Personel","analiz":"Keşfet","radar":"📡 Trend Radar","tarti":"Tartı","ayarlar":"Ayarlar"}[n]||n.charAt(0).toUpperCase()+n.slice(1)}
+                  {{"ustatakip":"Sipariş Takip","koleksiyonlar":"Koleksiyonlar","modeller":"Modeller","konfirmasyon":"Konfirmasyon","siparisler":"Siparişler","iadeler":"İadeler","musteriler":"Müşteriler","vitrin":"🛍 Vitrin","kasa":"Kasa & Muhasebe","muhasebe":"Muhasebe","personel":"Personel","analiz":"Keşfet","radar":"📡 Trend Radar","tarti":"Tartı","otec":"OTEC","ayarlar":"Ayarlar"}[n]||n.charAt(0).toUpperCase()+n.slice(1)}
                   {n==="konfirmasyon" && konfList.length>0 && <span style={{ position:"absolute", top:-4, right:-4, background:GOLD, color:DARK, width:13, height:13, borderRadius:7, fontSize:7, fontWeight:800, display:"flex", alignItems:"center", justifyContent:"center" }}>{konfList.length}</span>}
                   {n==="analiz" && badgeSayi>0 && <span style={{ position:"absolute", top:-4, right:-4, background:"#a78bfa", color:"#fff", width:13, height:13, borderRadius:7, fontSize:7, fontWeight:800, display:"flex", alignItems:"center", justifyContent:"center" }}>{badgeSayi}</span>}
                 </button>
@@ -17027,11 +17255,11 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
             </div>)}
       {/* MOBİL ALT MENÜ ÇUBUĞU (sadece telefonda görünür) */}
       {(() => {
-        const izinli = (AKTIF_KULLANICI && AKTIF_KULLANICI.rol==="usta" ? ["ustatakip"] : ["koleksiyonlar","modeller","konfirmasyon","siparisler","musteriler","kasa","personel","analiz","tarti","ayarlar"].filter(izinSayfa).filter(n => !(n==="ayarlar" && ayarKisitli())));
+        const izinli = (AKTIF_KULLANICI && AKTIF_KULLANICI.rol==="usta" ? ["ustatakip"] : ["koleksiyonlar","modeller","konfirmasyon","siparisler","musteriler","kasa","personel","analiz","tarti","otec","ayarlar"].filter(izinSayfa).filter(n => n !== "otec" || AKTIF_SIRKET_ONEK === "").filter(n => !(n==="ayarlar" && ayarKisitli())));
         const ana0 = ["koleksiyonlar","modeller","siparisler","analiz"].filter(n => izinli.includes(n));
         const ana = izinli.length <= 5 ? izinli : ana0;
         const diger = izinli.filter(n => !ana.includes(n));
-        const AD = {"ustatakip":"Sipariş Takip","koleksiyonlar":"Koleksiyon","modeller":"Modeller","konfirmasyon":"Konfirmasyon","siparisler":"Siparişler","musteriler":"Müşteriler","kasa":"Kasa & Muhasebe","personel":"Personel","analiz":"Keşfet","tarti":"Tartı","ayarlar":"Ayarlar"};
+        const AD = {"ustatakip":"Sipariş Takip","koleksiyonlar":"Koleksiyon","modeller":"Modeller","konfirmasyon":"Konfirmasyon","siparisler":"Siparişler","musteriler":"Müşteriler","kasa":"Kasa & Muhasebe","personel":"Personel","analiz":"Keşfet","tarti":"Tartı","otec":"OTEC","ayarlar":"Ayarlar"};
         const aktifS = (n) => sayfa===n || (n==="analiz" && sayfa==="iadeler");
         const git = (n) => { setSayfa(n); if (n==="koleksiyonlar") { setAktifKol(null); setAcikUstKol(null); } setMobMenuAcik(false); };
         const iadeSay = (() => { let c = 0; siparisler.forEach(x => { Object.values(x.kalemIade||{}).forEach(v => c += (v||0)>0?1:0); Object.values(x.kalemTamir||{}).forEach(v => c += (v||0)>0?1:0); }); return c; })();
@@ -17163,6 +17391,12 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
         )}
 
         {/* MODELLER */}
+        {topluFon && (
+          <div role="status" style={{ position:"fixed", left:"50%", bottom:22, transform:"translateX(-50%)", zIndex:9000, display:"flex", alignItems:"center", gap:12, background:"#1f2328", color:"#fff", borderRadius:12, padding:"10px 14px", fontSize:13, fontWeight:600, boxShadow:"0 10px 30px rgba(0,0,0,0.35)" }}>
+            <span>✨ {topluFon.kod} · {topluFon.i} / {topluFon.n}</span>
+            <button onClick={()=>{ topluFonDur.current = true; toastGoster("ok", "Bu fotoğraf bitince duracak"); }} style={{ background:"transparent", border:"1px solid rgba(255,255,255,0.35)", borderRadius:8, color:"#fff", padding:"4px 10px", fontSize:12, cursor:"pointer" }}>Durdur</button>
+          </div>
+        )}
         {sayfa==="modeller" && (
           <div ref={katalogGridRef} style={{ animation:"fadein .3s" }}>
             <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:10, flexWrap:"wrap", gap:6 }}>
@@ -17184,6 +17418,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                     <button onClick={()=>setTasiModal({ idler:[...seciliModeller], hedefKi:"", kokYeni:{} })} style={{ ...GH, fontSize:9, padding:"5px 12px" }}>Taşı / yeni kod ({seciliModeller.size})</button>
                     <button onClick={()=>{ const idler=[...seciliModeller]; const renk={}; idler.forEach(id=>{ const x=modeller.find(y=>y.id===id); if (x) renk[id]={ a: x.altinRenk || renkKodCoz(x.kod, tasKlar).altin, t: x.tasRenk || renkKodCoz(x.kod, tasKlar).tas }; }); setRenkBirlestir({ idler, renk, hata:"" }); }} style={{ ...GH, fontSize:9, padding:"5px 12px" }}>Renk birleştir ({seciliModeller.size})</button>
                     <button onClick={()=>olcuBirlestirAc([...seciliModeller])} style={{ ...GH, fontSize:9, padding:"5px 12px" }}>Ölçü birleştir ({seciliModeller.size})</button>
+                    {AKTIF_SIRKET_ONEK === "" && !topluFon && <button onClick={()=>topluFonSil([...seciliModeller])} title="Seçili modellerin arka planını sırayla siler" style={{ ...GH, fontSize:9, padding:"5px 12px" }}>✨ Arka planı sil ({seciliModeller.size})</button>}
                     <button onClick={()=>setSeciliModeller(new Set())} style={{ ...GH, fontSize:9, padding:"5px 9px" }}>İptal</button>
                   </>
                 )}
@@ -20917,6 +21152,8 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
         {sayfa==="ustatakip" && <UstaTakip T={T} siparisler={siparisler} profil={AKTIF_KULLANICI} />}
         {/* 6 Ara: TARTI — STL tartı / boylama / taş aracı (public/tarti.html), MSK+BSP ortak, sayfa izniyle */}
         {sayfa==="tarti" && <iframe src="/tarti.html" title="Tartı" style={{ width:"100%", height:"calc(100vh - 130px)", minHeight:600, border:"1px solid "+T.border, borderRadius:12, background:"#fff", display:"block" }} />}
+
+        {sayfa==="otec" && AKTIF_SIRKET_ONEK==="" && izinSayfa("otec") && <OtecEkrani T={T} modeller={modeller} BG={BG} GH={GH} RD={RD} />}
 
         {/* ANALİZ */}
         {sayfa==="analiz" && (
