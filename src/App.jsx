@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "22 Ara 21:15"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "23 Ara 18:45"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -6041,6 +6041,253 @@ function DetayTablo({ T, kolonlar, satirlar, onSec, toplam, maks=40 }) {
 function DetayKpi({ T, l, x, alt, renk }) {
   return <div style={{ border:"1px solid "+T.border, borderRadius:10, padding:"9px 12px" }}><div style={{ fontSize:11, color:T.sub, fontWeight:600 }}>{l}</div><div style={{ fontSize:19, fontWeight:700, fontVariantNumeric:"tabular-nums", color:renk||T.text }}>{x}</div>{alt && <div style={{ fontSize:11, color:T.sub }}>{alt}</div>}</div>;
 }
+// ═══ YIL KARŞILAŞTIRMA (MSK · Karlılık yetkisi) — 2025 / 2026, satıra tıklayınca fişe kadar iner ═══
+// Veri genel "storage" tablosunda DEĞİL, yetki kontrollü msk_yil_kars tablosunda durur (msk_yk_oku / msk_yk_yaz). Bölümler yalnızca açılınca okunur.
+const YK_ONB = {};
+async function ykOku(bolum) {
+  if (YK_ONB[bolum]) return YK_ONB[bolum];
+  const { data, error } = await supabase.rpc("msk_yk_oku", { p_bolum: bolum });
+  if (error) throw new Error(/yetkisiz/.test(error.message) ? "Bu sayfa için Karlılık yetkisi gerekir." : error.message);
+  if (!data || !data.veri) return null;
+  YK_ONB[bolum] = data.veri; return data.veri;
+}
+const YK_Y = ["2025", "2026"];
+const YK_AY = ["Oca","Şub","Mar","Nis","May","Haz","Tem","Ağu","Eyl","Eki","Kas","Ara"];
+const ykTop = (l, i) => l.reduce((t, x) => t + (Number(x[i]) || 0), 0);
+const ykYuzde = (a, b) => (!a ? (b ? "yeni" : "") : (Math.abs(b / a - 1) < 0.005 ? "%0" : (b > a ? "+" : "−") + "%" + rpF(Math.abs(b / a - 1) * 100)));
+const ykGun = (t) => String(t).slice(8, 10) + "." + String(t).slice(5, 7) + "." + String(t).slice(2, 4);
+const ykYillik = (l, i) => YK_Y.map(y => ykTop(l.filter(x => String(x[0]).startsWith(y)), i));
+function useYk(bolum) {
+  const [v, setV] = useState(YK_ONB[bolum] || undefined); const [hata, setHata] = useState("");
+  useEffect(() => { let i = false; ykOku(bolum).then(d => { if (!i) setV(d); }).catch(e => { if (!i) setHata(e.message); }); return () => { i = true; }; }, [bolum]);
+  return [v, hata];
+}
+function YkDurum({ T, v, hata }) { return <div style={{ fontSize:13, color: hata ? (T.danger || "#e85a4f") : T.sub, padding:"14px 0" }}>{hata || (v === null ? "Bu bölüm için veri yüklenmemiş." : "Yükleniyor…")}</div>; }
+function YkSec({ T, sec, onSec, liste }) {
+  return <div style={{ display:"flex", gap:6, flexWrap:"wrap" }}>{liste.map(([id, l]) => <button key={id} onClick={() => onSec(id)} aria-pressed={sec === id} style={{ border:"1px solid " + (sec === id ? T.text : T.border), background: sec === id ? "rgba(var(--vurgu-rgb),0.12)" : "transparent", color:T.text, borderRadius:8, padding:"7px 13px", fontSize:13, fontWeight: sec === id ? 700 : 500, cursor:"pointer" }}>{l}</button>)}</div>;
+}
+// satırlar: { ad, d:[hücreler], kalin, ic (girintili), sec } — sec varsa satır tıklanır. dar: telefonda gizlenen sütunlar, sol: sola yaslı sütunlar
+function YkTablo({ T, kolon, satir, en = 440, dar = [], sol = [], liste }) {
+  const gz = (i) => dar.includes(i) ? "yk-dar" : undefined, yas = (i) => i === 0 || sol.includes(i) ? "left" : "right";
+  const th = { fontSize:11.5, color:T.sub, fontWeight:600, textAlign:"right", padding:"9px 10px", borderBottom:"1px solid " + T.border, whiteSpace:"nowrap" };
+  const td = { fontSize:13, color:T.text, textAlign:"right", padding:"9px 10px", borderBottom:"1px solid " + T.border, fontVariantNumeric:"tabular-nums", whiteSpace:"nowrap" };
+  return (
+    <div style={{ overflowX:"auto" }}>
+      <table className="yk-tab" style={{ width:"100%", borderCollapse:"collapse", minWidth:en }}>
+        <thead><tr>{kolon.map((k, i) => <th key={i} className={gz(i)} style={{ ...th, textAlign: yas(i) }}>{k}</th>)}</tr></thead>
+        <tbody>{satir.map((s, ix) => (
+          <tr key={ix} className={s.sec ? "yk-sat" : undefined} onClick={s.sec} tabIndex={s.sec ? 0 : undefined} onKeyDown={s.sec ? (e => { if (e.key === "Enter") s.sec(); }) : undefined} style={{ cursor: s.sec ? "pointer" : "default", background: s.kalin ? "rgba(var(--vurgu-rgb),0.06)" : undefined }}>
+            <td style={{ ...td, textAlign:"left", fontWeight: s.kalin ? 700 : liste ? 400 : 500, paddingLeft: s.ic ? 26 : 10, whiteSpace: liste ? "nowrap" : "normal", minWidth: liste ? 0 : 110 }}>{s.ad}{s.sec && <span style={{ color:T.sub, marginLeft:6 }}>›</span>}</td>
+            {s.d.map((c, i) => <td key={i} className={gz(i + 1)} style={{ ...td, textAlign: yas(i + 1), fontWeight: s.kalin ? 700 : 400 }}>{c}</td>)}
+          </tr>))}</tbody>
+      </table>
+    </div>
+  );
+}
+function YkKart({ T, baslik, alt, children, sag }) {
+  return (
+    <section style={{ background:T.card, border:"1px solid " + T.border, borderRadius:12, padding:"16px 18px", marginBottom:14 }}>
+      {baslik && <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", gap:10, flexWrap:"wrap", marginBottom:10 }}><div><h3 style={{ margin:0, fontSize:15, fontWeight:700, color:T.text }}>{baslik}</h3>{alt && <div style={{ fontSize:12, color:T.sub, marginTop:3 }}>{alt}</div>}</div>{sag}</div>}
+      {children}
+    </section>
+  );
+}
+function YkAyGrafik({ T, l, i, birim }) {
+  const veri = YK_AY.map((e, k) => { const a = String(k + 1).padStart(2, "0"); const s = (y) => ykTop(l.filter(x => String(x[0]).startsWith(y + "-" + a)), i); return { e, v2: s("2025"), v: s("2026") }; });
+  return <div style={{ marginBottom:14 }}><div style={{ fontSize:12, color:T.sub, marginBottom:4 }}>Aylara göre · {birim}</div><div style={{ overflowX:"auto" }}><div style={{ minWidth:520 }}><RpSutun T={T} veri={veri} yuk={90} ad="2026" ad2="2025" renk={RP_RENK[0]} renk2={RP_RENK[1]} /></div></div></div>;
+}
+// Kayıt listesi: yıl seçimi, arama, 100'er satır
+function YkListe({ T, l, kolon, hucre, ara, sol }) {
+  const [yil, setYil] = useState("2026"); const [q, setQ] = useState(""); const [n, setN] = useState(100);
+  const f = l.filter(x => String(x[0]).startsWith(yil) && (!q || ara(x).toLocaleLowerCase("tr").includes(q.toLocaleLowerCase("tr")))).sort((a, b) => String(b[0]).localeCompare(String(a[0])));
+  return (<>
+    <div style={{ display:"flex", gap:8, flexWrap:"wrap", alignItems:"center", marginBottom:8 }}>
+      <YkSec T={T} sec={yil} onSec={y => { setYil(y); setN(100); }} liste={[["2026", "2026"], ["2025", "2025"]]} />
+      <input value={q} onChange={e => { setQ(e.target.value); setN(100); }} placeholder="Ara" aria-label="Kayıtlarda ara" style={{ flex:"1 1 140px", minWidth:0, border:"1px solid " + T.border, borderRadius:8, background:"transparent", color:T.text, padding:"8px 12px", fontSize:13 }} />
+      <span style={{ fontSize:12, color:T.sub }}>{f.length.toLocaleString("tr-TR")} kayıt</span>
+    </div>
+    {f.length ? <YkTablo T={T} liste sol={sol} kolon={kolon} satir={f.slice(0, n).map(x => { const h = hucre(x); return { ad:h[0], d:h.slice(1) }; })} /> : <div style={{ fontSize:13, color:T.sub, padding:"10px 0" }}>Bu yıl için kayıt yok.</div>}
+    {f.length > n && <button onClick={() => setN(n + 200)} style={{ border:"1px solid " + T.border, background:"transparent", color:T.text, borderRadius:8, padding:"8px 14px", fontSize:13, cursor:"pointer" }}>Devamını göster ({(f.length - n).toLocaleString("tr-TR")})</button>}
+  </>);
+}
+const ykIkili = { display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))", gap:10, marginBottom:14 };
+function YkGiderDetay({ T, sec }) { // sec: { grup } | { grup, kalem }
+  const [g, hata] = useYk("gider");
+  const [kalem, setKalem] = useState(sec.kalem || "");
+  if (!g) return <YkDurum T={T} v={g} hata={hata} />;
+  const l = g.satir.filter(x => { const k = g.kalem[x[1]]; return (!sec.grup || k[0] === sec.grup) && (!kalem || k[1] === kalem); });
+  const [a, b] = ykYillik(l, 6), [ta, tb] = ykYillik(l, 5);
+  const grupla = (ix, ad) => { const m = {}; l.forEach(x => { const k = ad(x[ix]) || "Yazılmamış"; const o = m[k] || (m[k] = [0, 0]); o[String(x[0]).startsWith("2026") ? 1 : 0] += x[6]; }); return Object.entries(m).sort((p, q) => Math.max(...q[1].map(Math.abs)) - Math.max(...p[1].map(Math.abs))); };
+  const kalemler = kalem ? [] : grupla(1, i => g.kalem[i][1]);
+  return (<div>
+    {kalem && !sec.kalem && <button onClick={() => setKalem("")} style={{ border:"none", background:"transparent", color:T.text, fontSize:13, cursor:"pointer", padding:"0 0 10px", textDecoration:"underline" }}>‹ {sec.grup === "Genel" ? "Genel gider" : sec.grup}</button>}
+    {kalem && !sec.kalem && <div style={{ fontSize:15, fontWeight:700, marginBottom:10 }}>{kalem}</div>}
+    <div style={ykIkili}>
+      <DetayKpi T={T} l="2025" x={rpF(a, 1) + " gr"} alt={rpF(ta) + " TL"} />
+      <DetayKpi T={T} l="2026" x={rpF(b, 1) + " gr"} alt={rpF(tb) + " TL"} />
+      <DetayKpi T={T} l="Değişim" x={ykYuzde(a, b) || "—"} alt={"TL olarak " + (ykYuzde(ta, tb) || "—")} />
+    </div>
+    <YkAyGrafik T={T} l={l} i={6} birim="gr has" />
+    {!kalem ? <YkTablo T={T} kolon={["Kalem", "2025", "2026", "Fark"]} satir={kalemler.map(([ad, d]) => ({ ad, d:[rpF(d[0], 1), rpF(d[1], 1), ykYuzde(d[0], d[1])], sec: () => setKalem(ad) }))} /> : (<>
+      <div style={{ fontSize:13, fontWeight:700, margin:"4px 0 6px" }}>Kime ödendi (gr has)</div>
+      <DetayTablo T={T} kolonlar={["Firma", "2025", "2026", "Fark"]} satirlar={grupla(3, i => g.firma[i]).map(([ad, d]) => ({ h:[ad, rpF(d[0], 1), rpF(d[1], 1), ykYuzde(d[0], d[1])] }))} maks={30} />
+      <div style={{ fontSize:13, fontWeight:700, margin:"4px 0 6px" }}>Fişler</div>
+      <YkListe T={T} l={l} sol={[1, 2]} kolon={["Tarih", "Açıklama", "Firma", "TL", "Has"]} ara={x => [x[4], g.hesap[x[2]], g.firma[x[3]], x[7]].join(" ")} hucre={x => [ykGun(x[0]), x[4] || g.hesap[x[2]], g.firma[x[3]] || "—", rpF(x[5]), rpF(x[6], 2)]} />
+    </>)}
+  </div>);
+}
+function YkSatisDetay({ T, sec }) { // sec: { musteri } | { ayar } | {}
+  const [s, hata] = useYk("satis");
+  if (!s) return <YkDurum T={T} v={s} hata={hata} />;
+  const uy = (m, a) => (!sec.musteri || m === sec.musteri) && (!sec.ayar || a === sec.ayar);
+  const l = s.satir.filter(x => uy(x[2], x[3])), r = s.iade.filter(x => uy(x[2], x[3]));
+  const g = ykYillik(l, 4), i = ykYillik(l, 5), m = ykYillik(l, 6), d = ykYillik(r, 4);
+  const kir = (ix) => { const o = {}; l.forEach(x => { const q = o[x[ix]] || (o[x[ix]] = [0, 0, 0, 0]); const y = x[0].startsWith("2026") ? 1 : 0; q[y] += x[4]; q[2 + y] += x[5] + x[6]; }); return Object.entries(o).sort((p, q) => Math.max(q[1][0], q[1][1]) - Math.max(p[1][0], p[1][1])); };
+  return (<div>
+    <YkTablo T={T} kolon={["", "2025", "2026", "Fark"]} satir={[
+      { ad:"Brüt satış (gr)", d:[rpF(g[0]), rpF(g[1]), ykYuzde(g[0], g[1])] },
+      { ad:"İade (gr) · 2026: 5 Kasım’a kadar", d:[rpF(d[0]), rpF(d[1]), ""] },
+      { ad:"İşçilik (has)", d:[rpF(i[0], 1), rpF(i[1], 1), ykYuzde(i[0], i[1])] },
+      { ad:"Milyem altı (has)", d:[rpF(m[0], 1), rpF(m[1], 1), ""] },
+      { ad:"Kalan, iade işçiliği düşülmeden (has)", kalin:true, d:[rpF(i[0] + m[0], 1), rpF(i[1] + m[1], 1), ""] },
+      { ad:"Brüt gram başına milyem", d:[g[0] ? rpF((i[0] + m[0]) / g[0] * 1000, 1) : "—", g[1] ? rpF((i[1] + m[1]) / g[1] * 1000, 1) : "—", ""] } ]} />
+    <div style={{ height:14 }} /><YkAyGrafik T={T} l={l} i={4} birim="brüt gr" />
+    <DetayTablo T={T} kolonlar={[sec.musteri ? "Ayar" : "Müşteri", "2025 gr", "2026 gr", "2025 kalan", "2026 kalan"]} satirlar={kir(sec.musteri ? 3 : 2).map(([ad, q]) => ({ h:[ad, rpF(q[0]), rpF(q[1]), rpF(q[2], 1), rpF(q[3], 1)] }))} maks={40} />
+    <div style={{ fontSize:13, fontWeight:700, margin:"4px 0 6px" }}>Satış fişleri</div>
+    <YkListe T={T} l={l} sol={[1, 2]} kolon={["Tarih", "Müşteri", "Ayar", "Gram", "İşçilik", "Milyem altı", "Evrak"]} ara={x => [x[1], x[2], x[3]].join(" ")} hucre={x => [ykGun(x[0]), x[2], x[3], rpF(x[4], 2), rpF(x[5], 2), rpF(x[6], 2), x[1]]} />
+    <div style={{ fontSize:13, fontWeight:700, margin:"18px 0 6px" }}>İadeler</div>
+    <YkListe T={T} l={r} sol={[1, 2]} kolon={["Tarih", "Müşteri", "Ayar", "Gram", "Evrak"]} ara={x => [x[1], x[2], x[3]].join(" ")} hucre={x => [ykGun(x[0]), x[2], x[3], rpF(x[4], 2), x[1]]} />
+  </div>);
+}
+function YkDokumDetay({ T, ayar }) {
+  const [d, hata] = useYk("dokum");
+  if (!d) return <YkDurum T={T} v={d} hata={hata} />;
+  const l = d.ay.filter(x => !ayar || x[1] === ayar);
+  const aylar = [...new Set(l.map(x => x[0]))].sort().reverse();
+  return (<div><YkAyGrafik T={T} l={l.map(x => [x[0], x[2] - x[3]])} i={1} birim="dökümden alınan net gr" /><YkAyGrafik T={T} l={l} i={5} birim="içindeki taş, gr has" />
+    <DetayTablo T={T} kolonlar={["Ay", "Gelen", "Geri verilen", "Net", "Taş gr", "Taş oranı", "Taş has"]} satirlar={aylar.map(a => { const q = l.filter(x => x[0] === a); const n = ykTop(q, 2) - ykTop(q, 3), t = ykTop(q, 4); return { h:[rpAyAd(a), rpF(ykTop(q, 2)), rpF(ykTop(q, 3)), rpF(n), rpF(t), n ? "%" + rpF(t / n * 100, 1) : "—", rpF(ykTop(q, 5), 1)] }; })} maks={30} /></div>);
+}
+function YkOcakDetay({ T, tur }) {
+  const [d, hata] = useYk("dokum");
+  if (!d) return <YkDurum T={T} v={d} hata={hata} />;
+  const l = d.ocak.filter(x => !tur || x[1] === tur); const h = ykYillik(l, 4), g = ykYillik(l, 3);
+  return (<div><div style={ykIkili}><DetayKpi T={T} l="2025" x={rpF(h[0], 1) + " gr has"} alt={rpF(g[0]) + " gr"} /><DetayKpi T={T} l="2026" x={rpF(h[1], 1) + " gr has"} alt={rpF(g[1]) + " gr"} /></div><YkAyGrafik T={T} l={l} i={4} birim="gr has" />
+    <YkListe T={T} l={l} sol={[1, 4]} kolon={["Tarih", "Ürün", "Gram", "Has", "Yer", "Evrak"]} ara={x => [x[2], x[5], x[6]].join(" ")} hucre={x => [ykGun(x[0]), x[2], rpF(x[3], 2), rpF(x[4], 2), x[5] || "—", x[6]]} /></div>);
+}
+function YkOzet({ T, o, acGider }) {
+  const mil = (v, i) => rpF(v / o.net[i] * 1000, 1);
+  const sat = (ad, d, ek = {}) => ({ ad, d:[rpF(d[0], 1), rpF(d[1], 1), rpF(d[1] - d[0], 1), mil(d[0], 0), mil(d[1], 1)], ...ek });
+  const G = (ad) => o.gider.find(x => x[2] === ad);
+  const ur = G("Üretim"), pe = G("Personel"), ge = G("Genel");
+  const tabloAc = (b, kolon, satir) => rpDetayAc(b, () => <YkTablo T={T} kolon={kolon} satir={satir} />);
+  const ayarAc = (b, i) => tabloAc(b, ["Ayar", "2025", "2026", "Fark"], o.ayar.map(a => ({ ad:a[0], d:[rpF(a[i][0], 1), rpF(a[i][1], 1), rpF(a[i][1] - a[i][0], 1)] })));
+  const gelirSec = { isc:() => rpDetayAc("İşçilik ve satış fişleri", () => <YkSatisDetay T={T} sec={{}} />), iade:() => ayarAc("İşçilik iadesi · ayar bazında (gr has)", 4),
+    mil:() => ayarAc("Milyem altı satış · satış raporu, ayar bazında (gr has)", 5), tas:() => tabloAc("Taş geliri nereden geliyor (gr has)", ["Kaynak", "2025", "2026", "Fark"], o.tasKaynak.map(([ad, d]) => ({ ad, d:[rpF(d[0], 1), rpF(d[1], 1), rpF(d[1] - d[0], 1)] })).concat([{ ad:"Toplam", kalin:true, d:[rpF(ykTop(o.tasKaynak.map(x => x[1]), 0), 1), rpF(ykTop(o.tasKaynak.map(x => x[1]), 1), 1), rpF(ykTop(o.tasKaynak.map(x => x[1]), 1) - ykTop(o.tasKaynak.map(x => x[1]), 0), 1)] }])) };
+  const brut = [0, 1].map(i => o.gelirToplam[i] - ur[1][i]);
+  const etki = [...o.gelir.map(([ad, d]) => [ad, d[1] - d[0]]), ["Giderler", o.giderMizan[0] - o.giderMizan[1]]].sort((a, b) => b[1] - a[1]);
+  const YES = T.id === "beyaz" ? "#1f7a4d" : "#6abf8f", KIR = T.danger || "#d9675d";
+  const mx = Math.max(...etki.map(x => Math.abs(x[1])));
+  return (<>
+    <YkKart T={T} baslik="Gelir, maliyet, gider" alt="gr has · milyem, iadesi düşülmüş net satış gramına göre">
+      <YkTablo T={T} en={640} dar={[4, 5]} kolon={["", "2025", "2026", "Fark", "2025 mly", "2026 mly"]} satir={[
+        ...o.gelir.map(([ad, d, k]) => sat(ad, d, { ic:true, sec: gelirSec[k] })), sat("Gelir", o.gelirToplam, { kalin:true }),
+        sat("Üretim maliyeti", ur[1], { ic:true, sec:() => acGider({ grup:"Üretim" }, "Üretim maliyeti") }), sat("Brüt kâr", brut, { kalin:true }),
+        sat("Personel, mesai ve yemek", pe[1], { ic:true, sec:() => acGider({ grup:"Personel" }, "Personel, mesai ve yemek") }), sat("Kira, muhasebe, genel", ge[1], { ic:true, sec:() => acGider({ grup:"Genel" }, "Kira, muhasebe, genel") }),
+        sat("Masraf raporunda olmayan gider", o.fark, { ic:true }), sat("Net kâr", o.kar, { kalin:true }) ]} />
+    </YkKart>
+    <YkKart T={T} baslik="Kârı ne artırdı, ne azalttı" alt={"2025’ten 2026’ya, gr has · toplam " + rpF(o.kar[1] - o.kar[0], 1)}>
+      {etki.map(([ad, v]) => <div key={ad} style={{ display:"grid", gridTemplateColumns:"minmax(110px,1.2fr) 2fr 82px", gap:10, alignItems:"center", padding:"6px 0", fontSize:13 }}><span>{ad}</span><div style={{ height:8, borderRadius:4, background:"rgba(128,128,128,0.18)" }}><div style={{ height:8, borderRadius:4, width:Math.max(1, Math.abs(v) / mx * 100) + "%", background: v < 0 ? KIR : YES }} /></div><b style={{ textAlign:"right", fontVariantNumeric:"tabular-nums", color: v < 0 ? KIR : YES }}>{v > 0 ? "+" : ""}{rpF(v, 1)}</b></div>)}
+    </YkKart>
+    <YkKart T={T} baslik="Kesinleşmeyen noktalar"><ul style={{ margin:0, paddingLeft:18, fontSize:13, lineHeight:1.65, color:T.text }}>{o.notlar.map((x, i) => <li key={i} style={{ marginBottom:4 }}>{x}</li>)}</ul></YkKart>
+  </>);
+}
+function YkSatis({ T, o }) {
+  const [s, hata] = useYk("satis"); const [hepsi, setHepsi] = useState(false);
+  const ac = (b, sec) => rpDetayAc(b, () => <YkSatisDetay T={T} sec={sec} />);
+  const mus = useMemo(() => { if (!s) return []; const m = {}; const y = (x) => x[0].startsWith("2026") ? 1 : 0; const al = (k) => m[k] || (m[k] = { g:[0,0], k:[0,0], i:[0,0] }); s.satir.forEach(x => { const q = al(x[2]); q.g[y(x)] += x[4]; q.k[y(x)] += x[5] + x[6]; }); s.iade.forEach(x => { al(x[2]).i[y(x)] += x[4]; }); return Object.entries(m).sort((a, b) => Math.max(...b[1].g) - Math.max(...a[1].g)); }, [s]);
+  const kal = (a, i) => a[3][i] + a[4][i] + a[5][i];
+  const T2 = (f) => [0, 1].map(i => f(i));
+  const topK = T2(i => o.gelir[0][1][i] + o.gelir[1][1][i] + o.milSatis[i]);
+  return (<>
+    <YkKart T={T} baslik="İadesi düşülmüş satış, ayar bazında" alt="Kalan = işçilik − işçilik iadesi − milyem altı kaybı, gr has. Taş geliri hariç.">
+      <YkTablo T={T} en={720} dar={[3, 6, 7]} kolon={["Ayar", "2025 net gr", "2026 net gr", "Fark", "2025 kalan", "2026 kalan", "2025 mly", "2026 mly"]} satir={[
+        ...o.ayar.map(a => ({ ad:a[0], d:[rpF(a[2][0]), rpF(a[2][1]), ykYuzde(a[2][0], a[2][1]), rpF(kal(a, 0), 1), rpF(kal(a, 1), 1), rpF(kal(a, 0) / a[2][0] * 1000, 1), rpF(kal(a, 1) / a[2][1] * 1000, 1)], sec:() => ac(a[0] + " satışları", { ayar:a[0] }) })),
+        { ad:"Toplam (diğer ayarlar dahil)", kalin:true, d:[rpF(o.net[0]), rpF(o.net[1]), ykYuzde(o.net[0], o.net[1]), rpF(topK[0], 1), rpF(topK[1], 1), rpF(topK[0] / o.net[0] * 1000, 1), rpF(topK[1] / o.net[1] * 1000, 1)], sec:() => ac("Tüm satışlar", {}) } ]} />
+    </YkKart>
+    <YkKart T={T} baslik="Müşteriler" alt="Brüt gram · iade işçiliği düşülmeden · 2026 iadesi 5 Kasım’a kadar" sag={mus.length > 8 && <button onClick={() => setHepsi(!hepsi)} style={{ border:"1px solid " + T.border, background:"transparent", color:T.text, borderRadius:8, padding:"6px 12px", fontSize:12.5, cursor:"pointer" }}>{hepsi ? "İlk 8" : "Hepsi (" + mus.length + ")"}</button>}>
+      {!s ? <YkDurum T={T} v={s} hata={hata} /> : <YkTablo T={T} en={760} dar={[3, 4, 7, 8]} kolon={["Müşteri", "2025 gr", "2026 gr", "2025 iade", "2026 iade", "2025 kalan", "2026 kalan", "2025 mly", "2026 mly"]} satir={(hepsi ? mus : mus.slice(0, 8)).map(([ad, q]) => ({ ad, sec:() => ac(ad, { musteri:ad }), d:[rpF(q.g[0]), rpF(q.g[1]), rpF(q.i[0]), rpF(q.i[1]), rpF(q.k[0], 1), rpF(q.k[1], 1), q.g[0] ? rpF(q.k[0] / q.g[0] * 1000, 1) : "—", q.g[1] ? rpF(q.k[1] / q.g[1] * 1000, 1) : "—"] }))} />}
+    </YkKart>
+    {s && <YkKart T={T} baslik="Aylık satış"><YkAyGrafik T={T} l={s.satir} i={4} birim="brüt gr" /></YkKart>}
+  </>);
+}
+function YkGider({ T, acGider }) {
+  const [g, hata] = useYk("gider"); const [bir, setBir] = useState("has");
+  const oz = useMemo(() => { if (!g) return null; const m = {}; const ix = bir === "has" ? 6 : 5; g.satir.forEach(x => { const [a, b] = g.kalem[x[1]]; const q = (m[a] || (m[a] = {})); (q[b] || (q[b] = [0, 0]))[x[0].startsWith("2026") ? 1 : 0] += x[ix]; }); return m; }, [g, bir]);
+  if (!g) return <YkKart T={T}><YkDurum T={T} v={g} hata={hata} /></YkKart>;
+  const f = (x) => rpF(x, bir === "has" ? 1 : 0); const satir = []; const top = [0, 0];
+  [["Üretim", "Üretim maliyeti"], ["Personel", "Personel"], ["Genel", "Kira, muhasebe, genel"]].forEach(([k, ad]) => {
+    const l = Object.entries((oz || {})[k] || {}).filter(x => Math.max(...x[1].map(Math.abs)) >= 0.05).sort((a, b) => Math.max(...b[1]) - Math.max(...a[1])); const t = [ykTop(l.map(x => x[1]), 0), ykTop(l.map(x => x[1]), 1)]; top[0] += t[0]; top[1] += t[1];
+    satir.push({ ad, kalin:true, d:[f(t[0]), f(t[1]), ykYuzde(t[0], t[1])], sec:() => acGider({ grup:k }, ad) });
+    l.forEach(([b, d]) => satir.push({ ad:b, ic:true, d:[f(d[0]), f(d[1]), ykYuzde(d[0], d[1])], sec:() => acGider({ grup:k, kalem:b }, b) }));
+  });
+  satir.push({ ad:"Toplam", kalin:true, d:[f(top[0]), f(top[1]), ykYuzde(top[0], top[1])], sec:() => acGider({}, "Tüm giderler") });
+  return <YkKart T={T} baslik="Giderler" alt="Satıra dokununca aylar, firmalar ve fişler açılır" sag={<YkSec T={T} sec={bir} onSec={setBir} liste={[["has", "Has"], ["tl", "TL"]]} />}><YkTablo T={T} kolon={["", "2025", "2026", "Fark"]} satir={satir} en={440} /></YkKart>;
+}
+function YkDokum({ T, o }) {
+  const [d, hata] = useYk("dokum");
+  if (!d) return <YkKart T={T}><YkDurum T={T} v={d} hata={hata} /></YkKart>;
+  const ay = (i) => ykYillik(d.ay, i), g = ay(2), c = ay(3), t = ay(4), h = ay(5), net = [g[0] - c[0], g[1] - c[1]];
+  const oc = (tur, i) => ykYillik(d.ocak.filter(x => x[1] === tur), i), gr = oc("Giden hurda", 3), gh = oc("Giden hurda", 4), fi = oc("Fire", 4), dh = oc("Dönen has", 4), da = oc("Dönen ayarlı", 4);
+  const ac = (b, ayar) => rpDetayAc(b, () => <YkDokumDetay T={T} ayar={ayar} />), ocAc = (b, tur) => rpDetayAc(b, () => <YkOcakDetay T={T} tur={tur} />);
+  const s3 = (ad, a, n, ek) => ({ ad, d:[rpF(a[0], n), rpF(a[1], n), ykYuzde(a[0], a[1])], ...ek });
+  return (<>
+    <YkKart T={T} baslik="Döküm" alt="Ünver Döküm, gümüş hariç · 2026: 21 Aralık’a kadar">
+      <YkTablo T={T} kolon={["", "2025", "2026", "Fark"]} satir={[ s3("Dökümden gelen (gr)", g, 0), s3("Geri verilen (gr)", c, 0), s3("Net alınan (gr)", net, 0, { kalin:true, sec:() => ac("Döküm, ay ay") }), s3("İçindeki taş (gr)", t, 0, { sec:() => ac("Döküm, ay ay") }), s3("Taşın has karşılığı", h, 1), { ad:"Taş oranı, net malda", d:["%" + rpF(t[0] / net[0] * 100, 1), "%" + rpF(t[1] / net[1] * 100, 1), ""] }, s3("Döküm işçiliği (has)", o.dokumIsc, 1) ]} />
+      <div style={{ height:12 }} />
+      <YkTablo T={T} kolon={["Ayar", "2025 net gr", "2026 net gr", "2025 taş", "2026 taş"]} satir={["10K", "14K", "18K"].map(a => { const l = d.ay.filter(x => x[1] === a), n = ykYillik(l.map(x => [x[0], x[2] - x[3]]), 1), q = ykYillik(l, 4); return { ad:a, sec:() => ac(a + " döküm, ay ay", a), d:[rpF(n[0]), rpF(n[1]), "%" + rpF(q[0] / n[0] * 100, 1), "%" + rpF(q[1] / n[1] * 100, 1)] }; })} />
+    </YkKart>
+    <YkKart T={T} baslik="Taş geliri" alt="gr has"><YkTablo T={T} kolon={["", "2025", "2026", "Fark"]} satir={o.tasKaynak.map(([ad, q]) => s3(ad, q, 1)).concat([s3("Toplam", [ykTop(o.tasKaynak.map(x => x[1]), 0), ykTop(o.tasKaynak.map(x => x[1]), 1)], 1, { kalin:true })])} /></YkKart>
+    <YkKart T={T} baslik="Hurda ve ocak firesi" alt="Altın Ocak · Taş Dizim’e yazılan dönüşler fire sayıldı">
+      <YkTablo T={T} kolon={["", "2025", "2026", "Fark"]} satir={[ s3("Giden hurda (gr)", gr, 0, { sec:() => ocAc("Ocağa giden hurda", "Giden hurda") }), s3("Giden has", gh, 1), s3("Dönen has", dh, 1, { sec:() => ocAc("Ocaktan dönen has", "Dönen has") }), s3("Dönen ayarlı mal (has)", da, 1, { sec:() => ocAc("Ocaktan dönen ayarlı mal", "Dönen ayarlı") }), s3("Fire (has)", fi, 1, { kalin:true, sec:() => ocAc("Ocak firesi", "Fire") }), { ad:"Fire oranı", d:["%" + rpF(fi[0] / gh[0] * 100, 1), "%" + rpF(fi[1] / gh[1] * 100, 1), ""] } ]} />
+    </YkKart>
+  </>);
+}
+function MskYilKars({ T }) {
+  const [o, setO] = useState(YK_ONB.ozet || undefined); const [hata, setHata] = useState(""); const [sek, setSek] = useState("ozet"); const [mesaj, setMesaj] = useState(""); const [mesgul, setMesgul] = useState(false); const [tur, setTur] = useState(0);
+  useEffect(() => { let i = false; ykOku("ozet").then(d => { if (!i) setO(d); }).catch(e => { if (!i) setHata(e.message); }); return () => { i = true; }; }, [tur]);
+  const admin = adminOturum();
+  const yukle = async (f) => {
+    if (!f) return; setMesgul(true); setMesaj("");
+    try {
+      const v = JSON.parse(await f.text()); if (!v || v.tur !== "msk_yil_kars") throw new Error("Bu dosya yıl karşılaştırma dosyası değil");
+      const { error } = await supabase.rpc("msk_yk_yaz", { p_veri: v }); if (error) throw new Error(/yetkisiz/.test(error.message) ? "Yüklemeyi yalnızca yönetici yapabilir" : error.message);
+      Object.keys(YK_ONB).forEach(k => delete YK_ONB[k]); setO(undefined); setHata(""); setTur(x => x + 1); setMesaj("Rapor yüklendi.");
+    } catch (e) { setMesaj("Yüklenemedi: " + (e instanceof SyntaxError ? "dosya okunamadı" : e.message)); }
+    setMesgul(false);
+  };
+  const acGider = (sec, b) => rpDetayAc(b, () => <YkGiderDetay T={T} sec={sec} />);
+  const yukDug = admin && <label style={{ border:"1px solid " + T.border, borderRadius:8, padding:"8px 14px", fontSize:13, cursor: mesgul ? "default" : "pointer", color:T.text, whiteSpace:"nowrap" }}>{mesgul ? "Yükleniyor…" : o ? "Raporu güncelle" : "Rapor dosyasını seç"}<input type="file" accept=".json" disabled={mesgul} style={{ display:"none" }} onChange={e => { const f = e.target.files[0]; e.target.value = ""; yukle(f); }} /></label>;
+  const k = o && [["Net satış", o.net, 0, "gr"], ["Gelir", o.gelirToplam, 1, "gr has"], ["Gider", o.giderMizan, 1, "gr has"], ["Net kâr", o.kar, 1, "gr has"]];
+  return (
+    <div className="yk-root" style={{ color:T.text }}>
+      <style>{`@media(max-width:640px){.yk-dar{display:none!important}.yk-root .yk-tab,[role=dialog] .yk-tab{min-width:0!important}.yk-tab td,.yk-tab th{padding-left:6px!important;padding-right:6px!important;font-size:12px!important}.yk-tab th{white-space:normal!important}.yk-root section{padding:14px 12px!important}}.yk-sat:hover td{background:rgba(var(--vurgu-rgb),0.07)}.yk-sat:focus-visible{outline:2px solid ${T.text};outline-offset:-2px}`}</style>
+      <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start", gap:12, flexWrap:"wrap", marginBottom:14 }}>
+        <div><h2 style={{ margin:0, fontSize:20, fontWeight:700 }}>Yıl Karşılaştırma</h2>{o && <div style={{ fontSize:12.5, color:T.sub, marginTop:4 }}>{o.donem.join(" · ")}</div>}</div>{yukDug}
+      </div>
+      {mesaj && <div role="status" style={{ fontSize:13, marginBottom:12, color: mesaj.startsWith("Yüklenemedi") ? (T.danger || "#e85a4f") : T.text }}>{mesaj}</div>}
+      {!o && <YkKart T={T}>{hata || o === undefined ? <YkDurum T={T} v={o} hata={hata} /> : <div style={{ fontSize:13, color:T.sub, lineHeight:1.6 }}>Henüz rapor yüklenmedi. {admin ? "Claude’un verdiği yil-karsilastirma dosyasını yukarıdaki düğmeden seç." : "Yönetici rapor dosyasını yüklediğinde burada görünür."}</div>}</YkKart>}
+      {o && (<>
+        <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))", gap:10, marginBottom:14 }}>{k.map(([ad, d, n, b]) => <div key={ad} style={{ background:T.card, border:"1px solid " + T.border, borderRadius:12, padding:"12px 14px" }}><div style={{ fontSize:12, color:T.sub }}>{ad}</div><div style={{ fontSize:21, fontWeight:700, fontVariantNumeric:"tabular-nums", margin:"3px 0" }}>{rpF(d[1], n)} <span style={{ fontSize:12, fontWeight:500, color:T.sub }}>{b}</span></div><div style={{ fontSize:12, color:T.sub }}>2025: {rpF(d[0], n)}</div></div>)}</div>
+        <div style={{ marginBottom:14 }}><YkSec T={T} sec={sek} onSec={setSek} liste={[["ozet", "Gelir ve gider"], ["satis", "Satış ve iade"], ["gider", "Giderler"], ["dokum", "Döküm, taş, ocak"]]} /></div>
+        {sek === "ozet" && <YkOzet T={T} o={o} acGider={acGider} />}
+        {sek === "satis" && <YkSatis T={T} o={o} />}
+        {sek === "gider" && <YkGider T={T} acGider={acGider} />}
+        {sek === "dokum" && <YkDokum T={T} o={o} />}
+      </>)}
+    </div>
+  );
+}
+
 // Satış detayı: kime ne sattık (müşteri / ürün grubu / ayar / ay / evrak). Kâr sütunları sadece Karlılık şifresi açıkken.
 function DetaySatisIc({ T, satislar, f0 }) {
   const [f, setF] = useState(f0 || {});
@@ -20376,7 +20623,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
           const KIN   = { ...IS, padding:"5px 8px", fontSize:12, marginBottom:6, width:"100%" };
 
           // MSK: net durum / öz sermaye / bilanço ekranları "ozsermaye" izni ister, karlılık "karlilik" izni ister
-          const kmGizli = AKTIF_SIRKET_ONEK==="" && ((!izinHassas("ozsermaye") && (kasaSayfa==="g_genel" || kasaSayfa==="ozet" || kasaSayfa==="panel" || kasaSayfa==="bilanco" || kasaSayfa==="raporlar" || (kasaSayfa==="g_stok" && stokSub==="oz"))) || (!izinHassas("karlilik") && kasaSayfa==="karlilik"));
+          const kmGizli = AKTIF_SIRKET_ONEK==="" && ((!izinHassas("ozsermaye") && (kasaSayfa==="g_genel" || kasaSayfa==="ozet" || kasaSayfa==="panel" || kasaSayfa==="bilanco" || kasaSayfa==="raporlar" || (kasaSayfa==="g_stok" && stokSub==="oz"))) || (!izinHassas("karlilik") && (kasaSayfa==="karlilik" || kasaSayfa==="yilkars")));
           return (
             <div className="km-root" style={{ animation:"fadein .3s" }}>
               {(() => {
@@ -20391,7 +20638,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                   ["KASA & BANKA", [["Nakit Hareketleri","g_muh","nakit"],["Hesaplar"]]],
                   ["STOK & ÜRETİM", [["Konum Bakiyeleri","g_muh","konum"],["Tezgah Hareketleri","g_muh","hareket"],["Altın & Gümüş Stok","g_stok","altin"],["Sayım & Stok Kayıtları","g_stok","kayit"],["Fason Takibi"]]],
                   ["GİDERLER", [["Gider Kayıtları","g_muh","giderler"]]],
-                  ["RAPORLAR", [["İç Bilanço","raporlar","bilanco","oz"],["Öz Sermaye","g_stok","oz","oz"],["Karlılık","karlilik",null,"kar"],["Mizan"]]],
+                  ["RAPORLAR", [["İç Bilanço","raporlar","bilanco","oz"],["Öz Sermaye","g_stok","oz","oz"],["Karlılık","karlilik",null,"kar"],["Yıl Karşılaştırma","yilkars",null,"kar"],["Mizan"]]],
                   ["VERİ", [["Rhino'dan Aktar","g_muh","aktar"],["Mizan Yükleme & Kapsam","raporlar","yukle","oz"],["Denetim (Rapor Kontrolü)","denetim",null,"oz"],["Hesap Planı"]]],
                   ["İŞLEMLER", [["Yeni İşlem","g_muh","islem"],["Fiş Listesi"]]],
                 ];
@@ -21113,6 +21360,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
               {/* BSP: eski tek parça Muhasebe ekranı artık sol menülü modülün içinde açılır (yukarıda) */}
               {kasaSayfa==="g_muh" && AKTIF_SIRKET_ONEK==="" && <MskMuhasebeSayfa T={T} GH={GH} disSek={mskMuhSek} onDisSek={setMskMuhSek} menuGizle />}
               {kasaSayfa==="karlilik" && !kmGizli && <RpKapi T={T} GH={GH}><RaporKarlilik T={T} GH={GH}/></RpKapi>}
+              {kasaSayfa==="yilkars" && AKTIF_SIRKET_ONEK==="" && !kmGizli && <RpKapi T={T} GH={GH}><MskYilKars T={T}/></RpKapi>}
               {kasaSayfa==="ayrapor" && AKTIF_SIRKET_ONEK==="" && <MskAylikRaporlar T={T} setRhinoMizan={setRhinoMizan} />}
               {kasaSayfa==="denetim" && AKTIF_SIRKET_ONEK==="" && <MskDenetim T={T} GH={GH} />}
 
