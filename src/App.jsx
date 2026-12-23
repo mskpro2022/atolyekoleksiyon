@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "23 Ara 18:45"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "23 Ara 19:10"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -6044,6 +6044,7 @@ function DetayKpi({ T, l, x, alt, renk }) {
 // ═══ YIL KARŞILAŞTIRMA (MSK · Karlılık yetkisi) — 2025 / 2026, satıra tıklayınca fişe kadar iner ═══
 // Veri genel "storage" tablosunda DEĞİL, yetki kontrollü msk_yil_kars tablosunda durur (msk_yk_oku / msk_yk_yaz). Bölümler yalnızca açılınca okunur.
 const YK_ONB = {};
+const YAPISTIR_IPUCU = (() => { try { return window.matchMedia("(hover:hover) and (pointer:fine)").matches; } catch { return false; } })(); // klavyeli bilgisayar
 async function ykOku(bolum) {
   if (YK_ONB[bolum]) return YK_ONB[bolum];
   const { data, error } = await supabase.rpc("msk_yk_oku", { p_bolum: bolum });
@@ -16768,6 +16769,33 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
   const [koruModal, setKoruModal] = useState(false);
   const [fGeriVar, setFGeriVar] = useState(0);
   const fotoDegistir = (yeni) => { _fotoGecmis.push(fFoto); setFGeriVar(_fotoGecmis.length); fotoTemizTasi(fFoto, yeni); setFFoto(yeni); };
+  // Model formu açıkken Ctrl/⌘+V: panodaki görsel fotoğraf olur (MSK + BSP). Önceki fotoğraf ↩ ile geri gelir; yazı yapıştırmaya karışmaz.
+  const yapistirRef = useRef({}); yapistirRef.current = { acik: showMM, id: editM ? editM.id : "", foto: fFoto, kat: fKategori, mesgul: !!(fotoDurum || kirpModal || koruModal) };
+  useEffect(() => {
+    if (!showMM) return;
+    let isleniyor = false;
+    const yapistir = async (e) => {
+      const d = e.clipboardData; if (!d) return;
+      const f = [...(d.files || [])].find(x => /^image\//.test(x.type)) || [...(d.items || [])].filter(x => x.kind === "file" && /^image\//.test(x.type)).map(x => x.getAsFile()).find(Boolean);
+      if (!f) return;
+      const h = e.target; if (h && (/^(INPUT|TEXTAREA)$/.test(h.tagName) || h.isContentEditable) && d.getData("text/plain")) return; // Excel vb. hem yazı hem görsel koyar: kutuda yazı önceliklidir
+      e.preventDefault();
+      const b = yapistirRef.current; if (isleniyor) return;
+      if (b.mesgul) { toastGoster("hata", "Önce açık olan fotoğraf işlemi bitsin"); return; }
+      isleniyor = true;
+      try {
+        const genis = b.kat === "bileklik" || b.kat === "kolye";
+        const yeni = await Promise.race([resizeImg(f, genis ? 4000 : 2000, genis ? 0.98 : 0.94), new Promise((_, red) => setTimeout(() => red(new Error("görsel okunamadı")), 15000))]);
+        const s = yapistirRef.current; if (!yeni || !s.acik || s.id !== b.id) return; // bu arada form kapandı / başka model açıldı
+        if (_sonYuklemeSaydam) _temizFotolar.add(yeni);
+        if (s.foto) _fotoGecmis.push(s.foto); _koruMaske = null; setFGeriVar(_fotoGecmis.length);
+        setFFoto(yeni); toastGoster("ok", "Fotoğraf yapıştırıldı" + (s.id ? " — kaydetmeyi unutmayın" : ""));
+      } catch (er) { toastGoster("hata", "Fotoğraf yapıştırılamadı: " + (er && er.message ? er.message : er)); }
+      finally { isleniyor = false; }
+    };
+    window.addEventListener("paste", yapistir);
+    return () => window.removeEventListener("paste", yapistir);
+  }, [showMM]);
   const fotoGeriAl = () => { const o = _fotoGecmis.pop(); if (o !== undefined) setFFoto(o); setFGeriVar(_fotoGecmis.length); };
   const fotoAI = async () => {
     if (!fFoto || fotoDurum) return;
@@ -24996,7 +25024,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
               })}
               <div style={{ position:"absolute", bottom:8, right:8, display:"flex", gap:6 }}>
                 {fFoto && <div onClick={e=>{ e.stopPropagation(); setKirpModal(fFoto); }} style={{ background:"rgba(0,0,0,0.6)", color:"#fff", fontSize:10, fontWeight:600, padding:"5px 11px", borderRadius:7, display:"flex", alignItems:"center", gap:5, cursor:"pointer" }}>✂️ Kırp</div>}
-                <div style={{ background:"rgba(0,0,0,0.6)", color:"#fff", fontSize:10, fontWeight:600, padding:"5px 11px", borderRadius:7, display:"flex", alignItems:"center", gap:5 }}>📷 Fotoğrafı değiştir</div>
+                <div style={{ background:"rgba(0,0,0,0.6)", color:"#fff", fontSize:10, fontWeight:600, padding:"5px 11px", borderRadius:7, display:"flex", alignItems:"center", gap:5 }}>📷 Fotoğrafı değiştir{YAPISTIR_IPUCU ? " · Ctrl+V" : ""}</div>
               </div>
             </div>
             {fotoAracCubugu}
@@ -25022,7 +25050,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
         {!editM && (
         <div style={{ marginBottom:10 }}>
           <div onClick={()=>fileRef.current&&fileRef.current.click()} style={{ width:"100%", height:120, borderRadius:10, overflow:"hidden", cursor:"pointer", background:fFoto?"transparent":"rgba(var(--vurgu-rgb),0.04)", border:"2px dashed "+(fFoto?"rgba(var(--vurgu-rgb),0.2)":"rgba(var(--vurgu-rgb),0.13)"), display:"flex", alignItems:"center", justifyContent:"center", position:"relative" }}>
-            {fFoto ? <img src={fFoto} alt="" style={{ width:"100%", height:"100%", objectFit:"cover", ...fotoYStil({ fotoS:fFotoS, fotoY:fFotoY }) }}/> : <div style={{ textAlign:"center", color:"#7a6f5a" }}><div style={{ fontSize:20 }}>+</div><div style={{ fontSize:9 }}>Fotograf yukleyin</div></div>}
+            {fFoto ? <img src={fFoto} alt="" style={{ width:"100%", height:"100%", objectFit:"cover", ...fotoYStil({ fotoS:fFotoS, fotoY:fFotoY }) }}/> : <div style={{ textAlign:"center", color:"#7a6f5a" }}><div style={{ fontSize:20 }}>+</div><div style={{ fontSize:9 }}>{YAPISTIR_IPUCU ? "Fotoğraf yükleyin veya Ctrl+V ile yapıştırın" : "Fotoğraf yükleyin"}</div></div>}
             {fFoto && <button onClick={e=>{e.stopPropagation();setFFoto("");}} style={{ position:"absolute", top:4, right:4, background:"rgba(0,0,0,0.6)", border:"none", borderRadius:4, width:18, height:18, color:"#fff", fontSize:9, cursor:"pointer" }}>X</button>}
             {fFoto && <div onClick={e=>{ e.stopPropagation(); setKirpModal(fFoto); }} style={{ position:"absolute", bottom:4, right:4, background:"rgba(0,0,0,0.6)", color:"#fff", fontSize:9, fontWeight:600, padding:"3px 8px", borderRadius:5, cursor:"pointer" }}>✂️ Kırp</div>}
           </div>
