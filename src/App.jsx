@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "23 Ara 19:10"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "23 Ara 19:35"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -2952,6 +2952,7 @@ function rpGiderAyristir(rows){
   for(let n=i+1;n<rows.length;n++){
     const r=rows[n]; const t=rpTarih(r[h["TARİH"]]); const tur=String(g(r,"GİDER")).trim();
     if(!t||!tur) continue;
+    if(r.some(c=>typeof c==="string" && c.trim()==="FYN")) continue; // aylık kapama fişi gider değildir (sayılırsa döküm ve taş düşümünü siler)
     satirlar.push([t, tur, String(g(r,"SATIR AÇIKLAMA")).trim(), String(g(r,"EVRAK NO")).trim(), Math.round(rpSayi(r[tutarIdx])*100)/100, Math.round(rpSayi(r[dvzTutarIdx])*10000)/10000, String(g(r,"EVRAK AÇIKLAMA")).trim(), String(g(r,"SATICI FİRMA")).trim()]);
   }
   return { satirlar };
@@ -7970,7 +7971,22 @@ function HaftaDevri({ T, siparisler, altinKgUSD, madenCarpan, kar }) {
   );
 }
 
+// Aylık taş / mine / yay geliri ve işçilik iadesi (has). Temel tablo korumalı msk_yil_kars'ta; daha yeni mizan yüklenince o ay mizandan hesaplanır (yıl içi toplam − önceki aylar).
+function ayGelirBirlestir(tablo, mizanlar) {
+  const out = {}; Object.entries((tablo && tablo.aylar) || {}).forEach(([k, x]) => { out[k] = { ...x }; });
+  const gun = (b) => { const m = String(b || "").match(/(\d\d)\/(\d\d)\/(\d\d)/); return m ? "20" + m[3] + "-" + m[2] + "-" + m[1] : ""; };
+  const KOD = { tas: ["602 001 04", 4], mine: ["602 001 06", 4], yay: ["602 001 07", 4], iade: ["610 001", 3] };
+  (mizanlar || []).map(m => [gun(m.bit), m]).filter(([d, m]) => d && d > ((tablo && tablo.son) || "9999") && /^01\/01\//.test(String(m.bas || ""))).sort((a, b) => a[0].localeCompare(b[0])).forEach(([d, m]) => {
+    const ay = d.slice(0, 7), y = d.slice(0, 4), yeni = {};
+    Object.entries(KOD).forEach(([k, [kod, ix]]) => { const sat = (m.satirlar || []).find(q => String(q[0]).trim() === kod); const top = sat ? Number(sat[ix]) || 0 : 0;
+      yeni[k] = Math.max(0, top - Object.entries(out).filter(([a]) => a.startsWith(y) && a < ay).reduce((t, [, x]) => t + (x[k] || 0), 0)); });
+    out[ay] = yeni;
+  });
+  return out;
+}
 function MskAylikOzet({ T, vDis, ayDis }) {
+  const [agT, setAgT] = useState(YK_ONB.aygelir || null);
+  useEffect(() => { let i = false; ykOku("aygelir").then(d => { if (!i) setAgT(d || null); }).catch(() => {}); return () => { i = true; }; }, []);
   const [vH] = useRpVeri(); const v = vDis || vH;
   const [ayS, setAyS] = useState(null);
   useEffect(() => { setAyS(null); }, [ayDis]);
@@ -7978,13 +7994,18 @@ function MskAylikOzet({ T, vDis, ayDis }) {
   const aylar = rpAyListe(v.giderler, v.satislar);
   const ay = ayS !== null ? ayS : (ayDis !== undefined ? ayDis : (aylar[aylar.length-1] || ""));
   const ozA = (a, brut) => rpOzet(v.giderler, v.satislar, a, brut);
+  const agA = agT ? ayGelirBirlestir(agT, v.mizanlar) : null;
+  const ag = (a) => { if (!agA) return null; const l = (a ? [a] : aylar).map(x => agA[x]).filter(Boolean); return l.length ? l.reduce((t, x) => ({ tas:t.tas+(x.tas||0), mine:t.mine+(x.mine||0), yay:t.yay+(x.yay||0), iade:t.iade+(x.iade||0) }), { tas:0, mine:0, yay:0, iade:0 }) : null; };
+  const zarar = (a) => v.satislar.reduce((t, x) => (!a || String(x[0]).startsWith(a)) && x[6] < 0 ? t + x[6] : t, 0); // yalnız milyem altı satışların kaybı
+  const G = ag(ay), tasG = G ? G.tas + G.mine + G.yay : 0;
   const son = aylar.slice(-6);
   const o = ozA(ay, false), ob = ozA(ay, true);
   const ix = aylar.indexOf(ay), onc = ix > 0 ? ozA(aylar[ix-1], false) : null;
   const dlt = (x, y) => (onc && y > 0) ? ((x-y)/y*100 >= 0 ? "+" : "") + rpF((x-y)/y*100, 0) + "% önceki aya göre" : "";
   const secBtn = (id, l) => <button key={id||"tum"} onClick={()=>setAyS(id)} style={{ border:"1px solid "+T.border, borderRadius:8, padding:"4px 10px", fontSize:12, fontWeight:600, cursor:"pointer", background: ay===id?T.text:"transparent", color: ay===id?(T.id==="beyaz"?"#ffffff":(T.bg2||"#14161a")):T.sub }}>{l}</button>;
-  const seri = [["İşçilik", RP_RENK[0], x=>x.isc], ["Taş", "#e0952f", x=>x.tasGider], ["Masraf", RP_RENK[2], x=>x.gider]];
-  const ver = son.map(a => ({ a, o:ozA(a, false) }));
+  const seri = [["İşçilik", RP_RENK[0], x=>x.isc], ...(agA ? [["Taş geliri", "#e0952f", x=>x.tasGelir]] : []), ["Masraf (taş gideri dahil)", RP_RENK[2], x=>x.gider+x.tasGider]];
+  const ver = son.map(a => { const g = ag(a); return { a, o:{ ...ozA(a, false), tasGelir: g ? g.tas+g.mine+g.yay : 0 } }; });
+  const sonuc = G ? o.isc - G.iade + o.maden + tasG - o.gider - o.tasGider : o.sonuc;
   const mx = Math.max(1e-9, ...ver.flatMap(({o:oo}) => seri.map(sr => Math.abs(sr[2](oo)))));
   const YUK = 110;
   const turler = Object.entries(o.turler || {}).sort((a,b)=>b[1]-a[1]);
@@ -7996,15 +8017,16 @@ function MskAylikOzet({ T, vDis, ayDis }) {
       <div style={{ display:"flex", gap:6, flexWrap:"wrap", marginBottom:10 }}>{secBtn("", "Tümü")}{aylar.slice(-12).map(a=>secBtn(a, rpAyAd(a)))}</div>
       <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))", gap:10, marginBottom:12 }}>
         <RpKpi T={T} ad="SATIŞ (BRÜT GR)" deger={rpF(ob.hasGr,0)} alt={"has "+rpF(o.hasGr,0)+" · "+o.evrak+" evrak"} onClick={()=>rpDetayAc("Satışlar — "+baslikAy, ()=><DetaySatisIc T={T} satislar={v.satislar} f0={{ ay }}/>)}/>
-        <RpKpi T={T} ad="İŞÇİLİK (HAS)" deger={rpF(o.isc,1)} alt={dlt(o.isc, onc && onc.isc)}/>
-        <RpKpi T={T} ad="TAŞ KULLANIMI (HAS)" deger={rpF(o.tasGider,1)} alt={o.isc>0 ? "işçiliğin %"+rpF(o.tasGider/o.isc*100,0)+"'i" : "Taş Stoğu/Düşümü/Malzeme"}/>
+        <RpKpi T={T} ad="İŞÇİLİK (HAS)" deger={rpF(o.isc,1)} alt={G ? "iade −"+rpF(G.iade,1)+(ay && agT && ay<=(agT.tahminSon||"") ? " (tahmin)" : "")+" · milyem altı "+rpF(o.maden,1) : dlt(o.isc, onc && onc.isc)}/>
+        {agA && <RpKpi T={T} ad="TAŞ GELİRİ (HAS)" deger={G ? rpF(tasG,1) : "—"} alt={G ? "milyem altı düşülünce "+rpF(tasG+zarar(ay),1) : "bu ayın mizanı yüklenince görünür"} onClick={G ? ()=>rpDetayAc("Taş geliri — "+baslikAy, ()=><DetayTablo T={T} kolonlar={["Ay","Taş","Mine","Yay","Toplam","Milyem altı kaybı","Kalan"]} satirlar={(ay?[ay]:[...aylar].reverse()).filter(a=>agA[a]).map(a=>{ const g=ag(a), t=g.tas+g.mine+g.yay, z=zarar(a); return { h:[rpAyAd(a), rpF(g.tas,1), rpF(g.mine,1), rpF(g.yay,1), rpF(t,1), rpF(z,1), rpF(t+z,1)] }; })} toplam={ay?null:["Toplam", rpF(G.tas,1), rpF(G.mine,1), rpF(G.yay,1), rpF(tasG,1), rpF(zarar(""),1), rpF(tasG+zarar(""),1)]}/>) : undefined}/>}
         <RpKpi T={T} ad="MASRAF (HAS)" deger={rpF(o.gider,1)} alt="detay ›" onClick={gider}/>
-        <RpKpi T={T} ad="KABA FARK (HAS)" deger={rpF(o.sonuc,1)} renk={o.sonuc<0?(T.danger||"#e85a4f"):undefined} alt="işçilik + maden − masraf"/>
+        <RpKpi T={T} ad="TAŞ GİDERİ (HAS)" deger={rpF(o.tasGider,1)} alt="taş alımı + taş düşümü"/>
+        <RpKpi T={T} ad={G ? "KABA FARK (TAŞ DAHİL)" : "KABA FARK (TAŞ HARİÇ)"} deger={rpF(sonuc,1)} renk={sonuc<0?(T.danger||"#e85a4f"):undefined} alt={G ? "işçilik − iade + maden + taş geliri − giderler" : "işçilik + maden − masraf"}/>
       </div>
       <RpKart T={T} baslik="AYLIK SATIŞ (BRÜT GR) — aya dokun, seç">
         <RpSutun T={T} veri={son.map(a=>({ e:rpAyAd(a).split(" ")[0], v:ozA(a,true).hasGr }))} onSec={(i)=>setAyS(son[i])}/>
       </RpKart>
-      <RpKart T={T} baslik="İŞÇİLİK · TAŞ KULLANIMI · MASRAF (HAS)">
+      <RpKart T={T} baslik={agA ? "İŞÇİLİK · TAŞ GELİRİ · MASRAF (HAS)" : "İŞÇİLİK · MASRAF (HAS)"}>
         <div style={{ display:"flex", gap:16, fontSize:11.5, color:T.sub, marginBottom:6 }}>{seri.map(([ad,r])=><span key={ad}><i style={{ display:"inline-block", width:9, height:9, borderRadius:2, background:r, marginRight:6 }}/>{ad}</span>)}</div>
         <div style={{ display:"flex", alignItems:"flex-end", gap:8, height:YUK+36, paddingTop:14 }}>
           {ver.map(({a,o:oo})=>(
@@ -8020,7 +8042,7 @@ function MskAylikOzet({ T, vDis, ayDis }) {
       <RpKart T={T} baslik={"MASRAF DÖKÜMÜ — "+baslikAy.toUpperCase()}>
         {ilk.map(([k,x])=>(<div key={k} onClick={gider} style={{ display:"flex", justifyContent:"space-between", fontSize:12.5, padding:"6px 0", borderTop:"1px solid "+T.border, cursor:"pointer" }}><span style={{ color:T.text }}>{k}</span><b style={{ color:T.text }}>{rpF(x,1)} ›</b></div>))}
         {kalan>0 && <div onClick={gider} style={{ display:"flex", justifyContent:"space-between", fontSize:12.5, padding:"6px 0", borderTop:"1px solid "+T.border, cursor:"pointer" }}><span style={{ color:T.sub }}>Diğer ({turler.length-5} tür)</span><b style={{ color:T.text }}>{rpF(kalan,1)} ›</b></div>}
-        <div style={{ display:"flex", justifyContent:"space-between", fontSize:12.5, padding:"6px 0", borderTop:"1px solid "+T.border }}><span style={{ color:T.sub }}>Taş kullanımı (ayrı)</span><b style={{ color:T.text }}>{rpF(o.tasGider,1)}</b></div>
+        <div style={{ display:"flex", justifyContent:"space-between", fontSize:12.5, padding:"6px 0", borderTop:"1px solid "+T.border }}><span style={{ color:T.sub }}>Taş gideri (alım + düşüm, ayrı)</span><b style={{ color:T.text }}>{rpF(o.tasGider,1)}</b></div>
         {!turler.length && <div style={{ fontSize:12, color:T.sub }}>Bu dönemde masraf kaydı yok.</div>}
       </RpKart>
     </div>
