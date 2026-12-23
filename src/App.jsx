@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "23 Ara 19:35"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "23 Ara 23:45"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -267,6 +267,9 @@ const FOTO_KENAR_SOLUK = (() => { const g = "linear-gradient(to right,transparen
 // Sadece yeni teklif/sipariş hesabında ve kart/form gösteriminde kullanılır — kayıtlı siparişler fiyatı kendi içinde taşıdığı için eskiler değişmez.
 // 10K standardı OTOMATİK: ayar kârı (gram kârı, mly/gr) = 14K gram kârı + puan/1000. Varsayılan işçilik (milyem altı) değişince 10K da kendiliğinden değişir.
 const ISCILIK_STANDART_VARSAYILAN = { "10K": { birim: "oto", puan: 10, dolar: 0 } };
+// MSK (23 Ara 2026): 10K sabit $3,25/gr; bu fiyatla ZARAR eden modelde $4,25/gr. Milyemle fiyatlanan (birimi milyem ya da genel fiyatı eksi) modeller hariç — onlar eski otomatik hesapla kalır.
+const ISCILIK_STANDART_MSK = { "10K": { birim: "dolar", dolar: 3.25, zararDolar: 4.25, milyemHaric: true, puan: 10 } };
+function iscilikStdVarsayilan() { return AKTIF_SIRKET_ONEK === "" ? ISCILIK_STANDART_MSK : ISCILIK_STANDART_VARSAYILAN; }
 let ISCILIK_STANDART = ISCILIK_STANDART_VARSAYILAN;
 let ISCILIK_CTX = { altinKgUSD: 0, mly: 0.03 }; // render sırasında App tarafından güncellenir (otomatik işçilik hesabı için)
 function setIscilikCtx(a, m) { ISCILIK_CTX = { altinKgUSD: Number(a) || 0, mly: Number(m) || 0.03 }; }
@@ -300,16 +303,30 @@ function iscilikKarsilik(deger, birim, altinKgUSD) {
   if (!(d > 0) || !(hg > 0)) return "";
   return birim === "milyem" ? "≈ $" + (d * hg).toFixed(2) + " / gr" : "≈ " + (d / hg).toFixed(5) + " milyem / gr";
 }
-function setIscilikStandart(o) { ISCILIK_STANDART = (o && typeof o === "object") ? o : ISCILIK_STANDART_VARSAYILAN; }
+function setIscilikStandart(o) { ISCILIK_STANDART = (o && typeof o === "object") ? o : iscilikStdVarsayilan(); }
+// Modelin o ayar için standart işçiliği: { dolar, birim, oto?, zarar? } — standart yoksa/hesaplanamazsa null
+function iscilikStdBul(m, ay) {
+  const v = (ISCILIK_STANDART || {})[ay]; if (!v || !m) return null;
+  const milyemli = v.milyemHaric && (m.iscilikBirim === "milyem" || Number(m.iscilikDolar) < 0);
+  if (v.birim === "oto" || milyemli) { const c = iscilikOtoCoz(m, ay, v.puan ?? 10); return c ? { dolar: c.dolar, birim: c.birim, oto: true } : null; }
+  if (v.dolar === "" || v.dolar === undefined) return null;
+  const s = { dolar: Number(v.dolar) || 0, birim: v.birim || "dolar" };
+  const zd = Number(v.zararDolar) || 0;
+  if (zd > s.dolar && s.birim === "dolar" && ISCILIK_CTX.altinKgUSD > 0) {
+    const h = hesapla({ ...m, iscilikAyarlar: { ...(m.iscilikAyarlar || {}), [ay]: s } }, ay, ISCILIK_CTX.altinKgUSD, ISCILIK_CTX.mly);
+    if (h.mamulGram > 0 && h.karHas < 0) return { dolar: zd, birim: "dolar", zarar: true };
+  }
+  return s;
+}
 function iscilikStandartUygula(m) {
   const ek = {};
-  Object.entries(ISCILIK_STANDART || {}).forEach(([ay, v]) => {
-    if ((m.iscilikAyarlar || {})[ay] || !v) return;
-    if (v.birim === "oto") { const c = iscilikOtoCoz(m, ay, v.puan); if (c) ek[ay] = { dolar: c.dolar, birim: c.birim, oto: true }; return; }
-    if (v.dolar !== "" && v.dolar !== undefined) ek[ay] = { dolar: Number(v.dolar) || 0, birim: v.birim || "dolar" };
+  Object.keys(ISCILIK_STANDART || {}).forEach(ay => {
+    if ((m.iscilikAyarlar || {})[ay]) return;
+    const c = iscilikStdBul(m, ay); if (c) ek[ay] = c;
   });
   return Object.keys(ek).length ? { ...m, iscilikAyarlar: { ...(m.iscilikAyarlar || {}), ...ek } } : m;
 }
+function iscilikSabit10K() { const v = (ISCILIK_STANDART || {})["10K"]; return !!(v && v.birim !== "oto"); }
 function iscilikOvrBul(kayit, ayar) {
   if (!kayit || typeof kayit !== "object") return null;
   if (kayit.iscilikDolar !== undefined) return kayit; // eski biçim
@@ -323,9 +340,8 @@ function iscilikCoz(m, ayar, konfKayit, hafizaKayit) {
   if (h) return { dolar: h.iscilikDolar, birim: h.iscilikBirim || "dolar", kaynak: "hafiza" };
   const ma = (m.iscilikAyarlar || {})[ayar];
   if (ma) return { dolar: Number(ma.dolar) || 0, birim: ma.birim || "dolar", kaynak: "model" };
-  const gs = (ISCILIK_STANDART || {})[ayar];
-  if (gs && gs.birim === "oto") { const c = iscilikOtoCoz(m, ayar, gs.puan); if (c) return { dolar: c.dolar, birim: c.birim, kaynak: "standart", oto: true }; }
-  else if (gs && gs.dolar !== "" && gs.dolar !== undefined) return { dolar: Number(gs.dolar) || 0, birim: gs.birim || "dolar", kaynak: "standart" };
+  const gs = iscilikStdBul(m, ayar);
+  if (gs) return { ...gs, kaynak: "standart" };
   return { dolar: m.iscilikDolar, birim: m.iscilikBirim || "dolar", kaynak: "model" };
 }
 // hesapla() ayar bazlı işçiliği (iscilikAyarlar) genel işçiliğe tercih ettiği için, seçilen ayarın çözümlenmiş fiyatı HEM üst alana HEM iscilikAyarlar[ayar]'a yazılır
@@ -475,7 +491,7 @@ function ayarKarsilastir(m0, altinKgUSD, mc, ayarlar) {
     return { ay, h, maden, tl, adetMaden: maden > 0 ? 1000 / maden : 0, adetMamul: h.mamulGram > 0 ? 1000 / h.mamulGram : 0 };
   });
   const ref = rows.find(r => r.ay === "14K");
-  rows.forEach(r => { r.fark = ref ? r.h.karHas - ref.h.karHas : 0; r.kayip = r.fark < -0.0005; });
+  rows.forEach(r => { r.fark = ref ? r.h.karHas - ref.h.karHas : 0; r.kayip = (r.ay === "10K" && iscilikSabit10K()) ? r.h.karHas < 0 : r.fark < -0.0005; }); // 10K sabit fiyattayken 14K ile kıyas yok: yalnız zarar kırmızı
   return rows;
 }
 
@@ -10094,21 +10110,32 @@ function enYakinOlcu(aday, et) {
   const sayi = e => parseFloat(String(e || "").replace(",", ".")); const h = sayi(et); if (!aday.length) return null; if (!isFinite(h)) return aday[0];
   return aday.slice().sort((a, b) => { const da = Math.abs(sayi(olcuEtiket(a)) - h), db = Math.abs(sayi(olcuEtiket(b)) - h); return (isFinite(da) ? da : 1e9) - (isFinite(db) ? db : 1e9) || sayi(olcuEtiket(b)) - sayi(olcuEtiket(a)); })[0];
 }
+// Renk / ölçü grubunda düğmeyle ULAŞILAMAYACAK üyeler (aynı ölçü + aynı renkte ikinci model ya da rengi yazılmamış): bunlar gizlenmez, ayrı kart olur.
+// tasli: kartta taş rengi noktası da varsa taş rengi farkı ayrı sayılır
+function grupFazlalari(uyeler, altinOf, olculu, tasli) {
+  const fazla = new Set(), gor = new Map(), renk = new Map();
+  const et = x => olculu ? olcuEtiket(x) : "";
+  uyeler.forEach(x => { const a = altinOf(x) || ""; if (a) { const e = et(x); if (!renk.has(e)) renk.set(e, true); } });
+  uyeler.forEach(x => { const e = et(x), a = altinOf(x) || "", k = e + "|" + a + "|" + (tasli ? (x.tasRenk || "") : "");
+    if (gor.has(k) || (!a && renk.has(e))) fazla.add(x.id); else gor.set(k, true); });
+  return fazla;
+}
 function katalogGrupla(liste, tum) {
   const altin = x => x.altinRenk || renkKodCoz(x.kod, []).altin;
-  const out = [], gor = new Set();
+  const out = [], gor = new Set(), kartta = new Set(); // kartta: bir grup kutusunda gösterilen modeller
+  let _ids = null; const secilmis = x => (_ids || (_ids = new Set(liste.map(y => y.id)))).has(x.id);
   liste.forEach(m => {
     const ogA = m.olcuGrup ? "o|" + m.olcuGrup + "|" + m.ki : null, rgA = m.renkGrup ? "r|" + m.renkGrup + "|" + m.ki : null;
-    if ((ogA && gor.has(ogA)) || (!ogA && rgA && gor.has(rgA))) return;
-    const ou = ogA ? tum.filter(x => x.olcuGrup === m.olcuGrup && x.ki === m.ki) : [];
-    if (ou.length >= 2) { gor.add(ogA); ou.forEach(x => { if (x.renkGrup) gor.add("r|" + x.renkGrup + "|" + x.ki); });
+    if ((ogA && gor.has(ogA)) || (!ogA && rgA && gor.has(rgA))) { if (!kartta.has(m.id)) out.push(m); return; }
+    const ou0 = ogA ? tum.filter(x => x.olcuGrup === m.olcuGrup && x.ki === m.ki) : [], of = grupFazlalari(ou0, altin, true, false), ou = ou0.filter(x => !of.has(x.id));
+    if (ou.length >= 2) { gor.add(ogA); ou.forEach(x => kartta.add(x.id)); ou.forEach(x => { if (x.renkGrup) gor.add("r|" + x.renkGrup + "|" + x.ki); }); if (of.has(m.id)) { out.push(m); if (!ou.some(secilmis)) return; }
       const sirali = [...ou].sort(olcuSirala), etler = [...new Set(sirali.map(x => olcuEtiket(x)))], orta = etler[Math.floor((etler.length - 1) / 2)];
       const ana = ou.find(x => olcuEtiket(x) === orta && altin(x) === "Y") || ou.find(x => olcuEtiket(x) === orta) || m;
       const olculer = etler.map(e => { const x = ou.find(y => olcuEtiket(y) === e && altin(y) === altin(ana)) || ou.find(y => olcuEtiket(y) === e); return { et: e, gram: Number(x.gram) || 0, ref: x.refAyar || "14K", tas: Number(x.tasGram) || 0 }; });
       const renkler = ALTIN_RENKLER.filter(r => ou.some(x => altin(x) === r.k)).map(r => r.c);
       out.push({ ...ana, kaynakAd: m.kaynakAd, __olculer: olculer, __renkler: renkler.length > 1 ? renkler : null }); return; }
-    const ru = rgA ? tum.filter(x => x.renkGrup === m.renkGrup && x.ki === m.ki) : [];
-    if (ru.length >= 2) { gor.add(rgA); const ana = ru.find(x => altin(x) === "Y") || m; const renkler = ALTIN_RENKLER.filter(r => ru.some(x => altin(x) === r.k)).map(r => r.c);
+    const ru0 = rgA ? tum.filter(x => x.renkGrup === m.renkGrup && x.ki === m.ki) : [], rf = grupFazlalari(ru0, altin, false, false), ru = ru0.filter(x => !rf.has(x.id));
+    if (ru.length >= 2) { gor.add(rgA); ru.forEach(x => kartta.add(x.id)); if (rf.has(m.id)) { out.push(m); if (!ru.some(secilmis)) return; } const ana = ru.find(x => altin(x) === "Y") || (rf.has(m.id) ? ru[0] : m); const renkler = ALTIN_RENKLER.filter(r => ru.some(x => altin(x) === r.k)).map(r => r.c);
       out.push({ ...ana, kaynakAd: m.kaynakAd, __renkler: renkler.length > 1 ? renkler : null }); return; }
     out.push(m); });
   return out;
@@ -12984,17 +13011,17 @@ function VitrinModu({ kod, onizleme }) {
   // ═══ 7 Ara: ÖLÇÜ / RENK GRUBU — ERP'deki gibi tek kart; ölçü çipleri + renk noktaları ═══
   const vGrupBilgi = new Map();
   const vAltin = x => x.altinRenk || renkKodCoz(x.kod, []).altin;
-  const vGrupla = (liste) => { const out = [], gor = new Set();
+  const vGrupla = (liste) => { const out = [], gor = new Set(), kartta = new Set();
     liste.forEach(m => {
       const ogA = m.olcuGrup ? "o|" + m.olcuGrup + "|" + m.ki : null, rgA = m.renkGrup ? "r|" + m.renkGrup + "|" + m.ki : null;
-      if (ogA && gor.has(ogA)) return; if (!ogA && rgA && gor.has(rgA)) return;
-      const ou = ogA ? liste.filter(x => x.olcuGrup === m.olcuGrup && x.ki === m.ki) : [];
-      if (ou.length >= 2) { gor.add(ogA); ou.forEach(x => { if (x.renkGrup) gor.add("r|" + x.renkGrup + "|" + x.ki); });
+      if ((ogA && gor.has(ogA)) || (!ogA && rgA && gor.has(rgA))) { if (!kartta.has(m.id)) out.push(m); return; } // grupta düğmesi olmayan model gizlenmez
+      const ou0 = ogA ? liste.filter(x => x.olcuGrup === m.olcuGrup && x.ki === m.ki) : [], of = grupFazlalari(ou0, vAltin, true, false), ou = ou0.filter(x => !of.has(x.id));
+      if (ou.length >= 2) { gor.add(ogA); ou.forEach(x => kartta.add(x.id)); if (of.has(m.id)) out.push(m); ou.forEach(x => { if (x.renkGrup) gor.add("r|" + x.renkGrup + "|" + x.ki); });
         const etler = [...new Set([...ou].sort(olcuSirala).map(x => olcuEtiket(x)))], orta = etler[Math.floor((etler.length - 1) / 2)];
-        const aktif = ou.find(x => x.id === vGrupAktif[ogA]) || ou.find(x => olcuEtiket(x) === orta && vAltin(x) === "Y") || ou.find(x => olcuEtiket(x) === orta) || m;
+        const aktif = ou.find(x => x.id === vGrupAktif[ogA]) || ou.find(x => olcuEtiket(x) === orta && vAltin(x) === "Y") || ou.find(x => olcuEtiket(x) === orta) || ou[0];
         vGrupBilgi.set(aktif.id, { anahtar: ogA, uye: ou, etler }); out.push(aktif); return; }
-      const ru = rgA ? liste.filter(x => x.renkGrup === m.renkGrup && x.ki === m.ki) : [];
-      if (ru.length >= 2) { gor.add(rgA); const aktif = ru.find(x => x.id === vGrupAktif[rgA]) || ru.find(x => vAltin(x) === "Y") || m;
+      const ru0 = rgA ? liste.filter(x => x.renkGrup === m.renkGrup && x.ki === m.ki) : [], rf = grupFazlalari(ru0, vAltin, false, false), ru = ru0.filter(x => !rf.has(x.id));
+      if (ru.length >= 2) { gor.add(rgA); ru.forEach(x => kartta.add(x.id)); if (rf.has(m.id)) out.push(m); const aktif = ru.find(x => x.id === vGrupAktif[rgA]) || ru.find(x => vAltin(x) === "Y") || (rf.has(m.id) ? ru[0] : m);
         vGrupBilgi.set(aktif.id, { anahtar: rgA, uye: ru, etler: null }); out.push(aktif); return; }
       out.push(m); });
     return out; };
@@ -16069,6 +16096,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
         const ay = k.secilenAyar || k.refAyar;
         const hm = hafiza[mus] && hafiza[mus][k.id]; if (hm && (hm.iscilikDolar !== undefined || hm[ay])) return k; // müşteriye özel fiyat
         const yeni = iscilikCoz(c.yeni, ay, null, null);
+        if (yeni.kaynak === "standart" && !yeni.oto) { const e0 = iscilikCoz(c.eski, ay, null, null); if (esit({ dolar:e0.dolar, birim:e0.birim }, { dolar:yeni.dolar, birim:yeni.birim })) return k; } // 10K sabit fiyat bu düzenlemeyle değişmedi: siparişin kayıtlı fiyatı korunur
         const a = (k.iscilikAyarlar||{})[ay];
         const kal = (a && a.dolar !== "" && a.dolar != null) ? { dolar:a.dolar, birim:a.birim||"dolar" } : { dolar:k.iscilikDolar, birim:k.iscilikBirim||"dolar" };
         if (esit(kal, { dolar:yeni.dolar, birim:yeni.birim })) return k; // zaten model fiyatında
@@ -16760,13 +16788,59 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     const durdu = topluFonDur.current; setTopluFon(null);
     toastGoster(hatali.length ? "hata" : "ok", tamam + " modelin arka planı silindi" + (durdu ? " · durduruldu" : "") + (hatali.length ? " · yapılamayan: " + hatali.join(", ") : ""));
   };
+  // Aynı ürünün başka koleksiyondaki kopyaları: kodu aynı VE bugün aynı fotoğraf dosyasını gösterenler (fotoğrafları birlikte değişir)
+  const ayniFotoKopya = (m) => { const kok = u => String(u || "").split("?")[0]; const f = kok(m.foto); return f && !f.startsWith("data:") ? (modellerRefS.current || []).filter(x => x.id !== m.id && x.kod === m.kod && kok(x.foto) === f) : []; };
+  // 23 Ara: kart açılmadan Ctrl/⌘+V — fare hangi model kartının üstündeyse panodaki görsel onun fotoğrafı olur ve KAYDEDİLİR; karttaki ↩ ile geri alınır (MSK + BSP)
+  const kartFare = useRef(null); const kartYapSira = useRef(Promise.resolve()); const kartYapMesgul = useRef(new Set());
+  const kartFotoYapistir = async (id, dosya) => {
+    const bul = () => (modellerRefS.current || []).find(x => x.id === id);
+    const m0 = bul(); if (!m0) return;
+    if (kartDurum[id] || kartYapMesgul.current.has(id)) { toastGoster("hata", (m0.kod || "Model") + ": önceki fotoğraf işlemi bitsin"); return; }
+    kartYapMesgul.current.add(id); setKartDurum(p => ({ ...p, [id]: "yapistir" }));
+    try {
+      const genis = m0.kategori === "bileklik" || m0.kategori === "kolye"; let saydam = false;
+      const oku = kartYapSira.current.then(async () => { const y = await Promise.race([resizeImg(dosya, genis ? 4000 : 2000, genis ? 0.98 : 0.94), new Promise((_, red) => setTimeout(() => red(new Error("görsel okunamadı")), 15000))]); saydam = !!_sonYuklemeSaydam; return y; });
+      kartYapSira.current = oku.catch(() => {});
+      const yeni = await oku; if (!yeni) throw new Error("görsel okunamadı");
+      let orj = "";
+      if (m0.foto) { if (m0.foto.startsWith("data:")) orj = m0.foto; else { const c = await fetch(m0.foto); if (c.ok) orj = await blobDataUrl(await c.blob()); } }
+      const url = await fotoYukleStorage(yeni, id, AKTIF_SIRKET_ONEK);
+      if (!url || String(url).startsWith("data:")) throw new Error("fotoğraf yüklenemedi");
+      const m = bul(); if (!m) throw new Error("model bu sırada silinmiş");
+      if (saydam) _temizFotolar.add(url);
+      const kopya = m.foto ? ayniFotoKopya(m) : [];
+      const s = await svMUpsert([m, ...kopya].map(x => ({ ...x, foto: url, fotoTemiz: saydam })));
+      if (s && s.ok === false) throw new Error(s.hata || "kaydedilemedi");
+      if (orj) setKartGeri(p => ({ ...p, [id]: [...(p[id] || []), { foto: orj, temiz: !!m0.fotoTemiz }] }));
+      islemKaydet(AKTIF_SIRKET_ONEK, "düzenle", "model", (m.kod || "") + " · fotoğraf karttan yapıştırıldı");
+      toastGoster("ok", (m.kod || "Model") + ": fotoğraf güncellendi" + (kopya.length ? " (+" + kopya.length + " kopya)" : "") + (orj ? " · geri almak için ↩" : ""));
+    } catch (e) { console.error("karta yapıştırma:", e); toastGoster("hata", (m0.kod || "Model") + ": fotoğraf değiştirilemedi — " + (e && e.message ? e.message : e)); }
+    finally { kartYapMesgul.current.delete(id); setKartDurum(p => { const n = { ...p }; delete n[id]; return n; }); }
+  };
+  const kartYapRef = useRef(null); kartYapRef.current = kartFotoYapistir;
+  useEffect(() => {
+    if (showMM || sayfa !== "modeller") return; // form açıkken formun kendi yapıştırması çalışır
+    const gez = e => { kartFare.current = { x: e.clientX, y: e.clientY }; };
+    const unut = () => { kartFare.current = null; }; // başka programa geçilince eski fare yeri geçersiz: yanlış karta yapışmasın
+    const yapistir = (e) => {
+      const d = e.clipboardData; if (!d) return;
+      const f = [...(d.files || [])].find(x => /^image\//.test(x.type)) || [...(d.items || [])].filter(x => x.kind === "file" && /^image\//.test(x.type)).map(x => x.getAsFile()).find(Boolean);
+      if (!f) return;
+      const h = e.target; if (h && (/^(INPUT|TEXTAREA)$/.test(h.tagName) || h.isContentEditable) && d.getData("text/plain")) return;
+      const k = kartFare.current, el = k && document.elementFromPoint(k.x, k.y), kart = el && el.closest && el.closest("[data-mk-id]");
+      if (!kart) { if (document.querySelector("[data-mk-id]")) toastGoster("hata", "Fareyi değişecek modelin kartına getirip tekrar Ctrl+V yapın"); return; }
+      e.preventDefault(); kartYapRef.current(kart.getAttribute("data-mk-id"), f);
+    };
+    window.addEventListener("mousemove", gez, { passive: true }); window.addEventListener("blur", unut); document.documentElement.addEventListener("mouseleave", unut); window.addEventListener("paste", yapistir);
+    return () => { window.removeEventListener("mousemove", gez); window.removeEventListener("blur", unut); document.documentElement.removeEventListener("mouseleave", unut); window.removeEventListener("paste", yapistir); };
+  }, [showMM, sayfa]);
   const kartFotoGeriAl = async (m) => {
     const st = kartGeri[m.id]; if (!st || !st.length || kartDurum[m.id]) return;
     const g = st[st.length - 1];
     setKartDurum(p => ({ ...p, [m.id]: true }));
     try {
       const url = await fotoYukleStorage(g.foto, m.id, AKTIF_SIRKET_ONEK);
-      svMUpsert([{ ...m, foto: url, fotoTemiz: g.temiz }]);
+      svMUpsert([m, ...ayniFotoKopya(m)].map(x => ({ ...x, foto: url, fotoTemiz: g.temiz })));
       setKartGeri(p => ({ ...p, [m.id]: st.slice(0, -1) }));
     } catch (e) { toastGoster("hata", "Geri alınamadı"); }
     finally { setKartDurum(p => { const n = { ...p }; delete n[m.id]; return n; }); }
@@ -17962,7 +18036,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                 const katSut = katSutSayisi;
                 const genisKart = bilMi && katSut >= 3; // ızgara 3×sütun ince sütun: normal = 3, bileklik/kolye = sütun sayısı → satırda 3 bileklik
                 return (
-                  <div key={m.id} style={{ background:psTemaAcik(T)?(ik?"#e6e4dc":"#ececee"):(ik?"rgba(var(--vurgu-rgb),0.07)":"rgba(var(--vurgu-rgb),0.02)"), border:"1px solid", borderColor:ik?"rgba(var(--vurgu-rgb),0.28)":(psTemaAcik(T)?"#e0e0e3":"rgba(var(--vurgu-rgb),0.07)"), borderRadius:11, overflow:"hidden", animation:"cardin .3s ease "+(i*.03)+"s both", gridColumn:"span "+(genisKart ? katSut : 3), display:"flex", flexDirection:"column", position:"relative" }} className="mk-kart"
+                  <div key={m.id} style={{ background:psTemaAcik(T)?(ik?"#e6e4dc":"#ececee"):(ik?"rgba(var(--vurgu-rgb),0.07)":"rgba(var(--vurgu-rgb),0.02)"), border:"1px solid", borderColor:ik?"rgba(var(--vurgu-rgb),0.28)":(psTemaAcik(T)?"#e0e0e3":"rgba(var(--vurgu-rgb),0.07)"), borderRadius:11, overflow:"hidden", animation:"cardin .3s ease "+(i*.03)+"s both", gridColumn:"span "+(genisKart ? katSut : 3), display:"flex", flexDirection:"column", position:"relative" }} className="mk-kart" data-mk-id={m.id}
                     onClickCapture={e => { // 22 Ara: Ctrl (Mac: ⌘) + tık = modeli seç / bırak — kartın neresine basılırsa basılsın, düzenleme açılmaz
                       if (!(e.ctrlKey || e.metaKey) || !e.currentTarget.contains(e.target) || e.target.tagName === "INPUT") return;
                       e.preventDefault(); e.stopPropagation(); modelSecTik(m.id);
@@ -17989,6 +18063,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                         return <div title={"Gizli: "+adlar.join(", ")} style={{ position:"absolute", bottom:4, left:4, right:26, background:"rgba(232,90,79,0.85)", color:"#fff", padding:"2px 6px", borderRadius:4, fontSize:7, fontWeight:800, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>🚫 {gosterilen}</div>;
                       })()}
                       <button onClick={()=>togKonf(m)} style={{ position:"absolute", top:4, right:4, width:20, height:20, borderRadius:5, background:ik?"rgba(var(--vurgu-rgb),0.9)":"rgba(0,0,0,0.55)", border:"2px solid rgba(var(--vurgu-rgb),0.45)", color:ik?DARK:"transparent", fontSize:9, fontWeight:800, cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center" }}>V</button>
+                      {kartDurum[m.id]==="yapistir" && <div style={{ position:"absolute", inset:0, display:"flex", alignItems:"center", justifyContent:"center", background:"rgba(255,255,255,0.72)", color:"#333", fontSize:12, fontWeight:600, zIndex:7, pointerEvents:"none" }}>Fotoğraf yükleniyor…</div>}
                       {seciliModeller.has(m.id) && <div style={{ position:"absolute", inset:0, background:"rgba(91,155,213,0.15)", border:"2px solid rgba(91,155,213,0.5)", pointerEvents:"none" }}/>}
                       {h&&h.karUyari&&!h.gumusMu&&AKTIF_SIRKET_ONEK !== "bsp2_" && <div style={{ position:"absolute", bottom:3, left:3, background:"rgba(232,90,79,0.88)", color:"#fff", padding:"1px 5px", borderRadius:3, fontSize:6, fontWeight:800 }}>⚠ {fN(h.karMly,3)} mly/gr</div>}
                       {(m.satisSayisi||0)>0 && <div style={{ position:"absolute", top:4, left:4, background:"rgba(106,191,105,0.85)", color:"#fff", padding:"1px 5px", borderRadius:3, fontSize:6, fontWeight:800 }}>{m.satisSayisi}x</div>}
@@ -18009,6 +18084,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                           <button onClick={()=>fotoBuyut(m, -0.03)} title="Küçült — ortadan (foto değişmez)" style={ib}>⊖</button>
                           {(Number(m.fotoY) || (Number(m.fotoS) && Number(m.fotoS) !== 1)) ? <button onClick={()=>{ const g = modeller.find(x => x.id === m.id) || m; svMUpsert([{ ...g, fotoY: 0, fotoS: 1 }]); }} title="Sıfırla (kaydırma + büyütme)" style={ib}>⊙</button> : null}
                           {gecmis > 0 && <button onClick={()=>kartFotoGeriAl(m)} disabled={mesgul} title="Son işlemi geri al" style={ib}>↩</button>}
+                          {YAPISTIR_IPUCU && <span title="Panodaki görsel bu modelin fotoğrafı olur" style={{ fontSize:9.5, color:T.dim, padding:"0 4px", whiteSpace:"nowrap" }}>Ctrl+V</span>}
                         </div>
                       );
                     })()}
@@ -18217,19 +18293,22 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
               const mkCss = <style key="mkcss">{`.mk-kart .mk-arac{opacity:0;pointer-events:none;transition:opacity .15s}.mk-kart:hover .mk-arac{opacity:1;pointer-events:auto}@media (hover:none){.mk-kart .mk-arac{display:none}}.st-slot .st-z{transition:transform .35s ease}.st-slot:hover .st-z{transform:scale(2.2)}.st-slot:has(.st-arac:hover) .st-z{transform:none}.st-slot .st-arac{opacity:0;transition:opacity .15s}.st-slot:hover .st-arac{opacity:1}@media (hover:none){.st-slot:hover .st-z{transform:none}.st-slot .st-arac{opacity:1}}`}</style>;
               // Klasör sistemi gruplama işini yapıyor → burada hep düz liste
               // Renk grubu: aynı koleksiyondaki renk versiyonları TEK kart (seçili renk gösterilir); gorunen'in kendisi değişmez
-              const kartListe = []; const gGor = new Set();
+              const kartListe = []; const gGor = new Set(), kartta = new Set(); const altinK = x => x.altinRenk || renkKodCoz(x.kod, tasKlar).altin; let _gi = null; const gorunenIdler = () => _gi || (_gi = new Set(gorunen.map(x => x.id)));
               gorunen.forEach(m => {
                 if (m.olcuGrup) { // ölçü versiyonları (6/8/10 mm) TEK kart; varsayılan ortadaki ölçü, aramada bulunan görünür
                   const oa = "og|" + m.olcuGrup + "|" + m.ki;
-                  if (gGor.has(oa)) return;
-                  const ou = modeller.filter(x => x.olcuGrup === m.olcuGrup && x.ki === m.ki).sort(olcuSirala);
+                  if (gGor.has(oa)) { if (!kartta.has(m.id)) kartListe.push({ m }); return; }
+                  const ou0 = modeller.filter(x => x.olcuGrup === m.olcuGrup && x.ki === m.ki).sort(olcuSirala);
+                  const of = ou0.some(x => x.renkGrup) ? grupFazlalari(ou0, altinK, true, true) : new Set(); // renksiz ölçü grubunda her modelin kendi düğmesi var
+                  const ou = ou0.filter(x => !of.has(x.id));
+                  if (ou.length >= 2) { ou.forEach(x => kartta.add(x.id)); if (of.has(m.id)) kartListe.push({ m }); }
                   if (ou.length >= 2 && ou.some(x => x.renkGrup)) {
                     // 6 Ara: ÖLÇÜ + RENK birlikte — kartta iki sıra seçim (ölçü çipleri + renk noktaları), seçili kombinasyon gösterilir
                     gGor.add(oa); ou.forEach(x => { if (x.renkGrup) gGor.add(x.renkGrup + "|" + x.ki); });
                     const altinOf = x => x.altinRenk || renkKodCoz(x.kod, tasKlar).altin;
                     const etler = [...new Set(ou.map(x => olcuEtiket(x)))];
                     const ortaEt = etler[Math.floor((etler.length - 1) / 2)];
-                    const aktif = ou.find(x => x.id === renkAktif[oa]) || (arama.trim() ? m : (ou.find(x => olcuEtiket(x) === ortaEt && altinOf(x) === "Y") || ou.find(x => olcuEtiket(x) === ortaEt) || m));
+                    const aktif = ou.find(x => x.id === renkAktif[oa]) || (arama.trim() && !of.has(m.id) ? m : (ou.find(x => olcuEtiket(x) === ortaEt && altinOf(x) === "Y") || ou.find(x => olcuEtiket(x) === ortaEt) || ou[0]));
                     const ogU = etler.map(e => ou.find(x => olcuEtiket(x) === e && altinOf(x) === altinOf(aktif) && (x.tasRenk || "") === (aktif.tasRenk || "")) || ou.find(x => olcuEtiket(x) === e && altinOf(x) === altinOf(aktif)) || ou.find(x => olcuEtiket(x) === e));
                     // 7 Ara: seçili ölçüde olmayan renkler de noktada görünsün (tıklayınca o rengin en yakın ölçüsü açılır) — aksi halde tek renkli ölçüye geçince diğer renklere dönülemiyordu
                     // 7 Ara: noktalar sadece seçili ölçüde VAR olan renkler; ölçü tek renkliyse o tek nokta görünür (grupta başka renk varsa)
@@ -18240,10 +18319,12 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                   if (ou.length >= 2) { gGor.add(oa); const aktif = ou.find(x => x.id === renkAktif[oa]) || (arama.trim() ? m : ou[Math.floor((ou.length - 1) / 2)]); kartListe.push({ m: aktif, og: { uyeler: ou, anahtar: oa } }); return; }
                 }
                 if (!m.renkGrup) { kartListe.push({ m }); return; }
-                const anahtar = m.renkGrup + "|" + m.ki; if (gGor.has(anahtar)) return; gGor.add(anahtar);
-                const uyeler = modeller.filter(x => x.renkGrup === m.renkGrup && x.ki === m.ki);
+                const anahtar = m.renkGrup + "|" + m.ki; if (gGor.has(anahtar)) { if (!kartta.has(m.id)) kartListe.push({ m }); return; } gGor.add(anahtar);
+                const uyeler0 = modeller.filter(x => x.renkGrup === m.renkGrup && x.ki === m.ki);
+                const rf = grupFazlalari(uyeler0, altinK, false, true), uyeler = uyeler0.filter(x => !rf.has(x.id)); // aynı renkte ikinci model gizlenmez → ayrı kart
                 if (uyeler.length < 2) { kartListe.push({ m }); return; }
-                const aktif = uyeler.find(x => x.id === renkAktif[anahtar]) || m;
+                uyeler.forEach(x => kartta.add(x.id)); if (rf.has(m.id)) { kartListe.push({ m }); if (!uyeler.some(x => gorunenIdler().has(x.id))) return; }
+                const aktif = uyeler.find(x => x.id === renkAktif[anahtar]) || (rf.has(m.id) ? uyeler[0] : m);
                 kartListe.push({ m: aktif, rg: { uyeler, anahtar } });
               });
               // SET KOLEKSİYONU: aynı koleksiyon ailesindeki (aynı ana koleksiyon) bağlı setler TEK kartta hizalı gösterilir
@@ -22438,11 +22519,11 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
             <div style={{ background:T.card, border:"1px solid "+T.border, borderRadius:14, padding:"15px 16px" }}>
               {(() => {
                 const kayitli = ISCILIK_STANDART["10K"] || { dolar:"", birim:"dolar" };
-                const deger = stdIscGirdi ?? (kayitli.birim==="oto" ? { dolar: String(kayitli.puan ?? 10), birim:"oto" } : { dolar: String(kayitli.dolar ?? ""), birim: kayitli.birim || "dolar" });
+                const deger = stdIscGirdi ?? (kayitli.birim==="oto" ? { dolar: String(kayitli.puan ?? 10), birim:"oto" } : { dolar: String(kayitli.dolar ?? ""), birim: kayitli.birim || "dolar", zarar: String(kayitli.zararDolar ?? "") });
                 const degisti = stdIscGirdi !== null;
                 return (
                   <div>
-                    <div style={{ fontSize:9, color:T.sub, marginBottom:8 }}>{deger.birim==="oto" ? "Otomatik: 10K işçiliği, her modelde 14K gram kârının (mly/gr) PUAN kadar üstünde kâr kalacak şekilde hesaplanır (1 puan = 0,001 mly/gr). Varsayılan işçilik (milyem altı) değişince 10K da değişir. " : ""}10K için kendi ayrı fiyatı girilmemiş TÜM modellerde bu işçilik geçerli olur (kart, model formu, Konfirmasyon). Modelde 10K fiyatı ayrıca girilmişse o kullanılır. Kayıtlı siparişler değişmez.</div>
+                    <div style={{ fontSize:9, color:T.sub, marginBottom:8 }}>{deger.birim==="oto" ? "Otomatik: 10K işçiliği, her modelde 14K gram kârının (mly/gr) PUAN kadar üstünde kâr kalacak şekilde hesaplanır (1 puan = 0,001 mly/gr). Varsayılan işçilik (milyem altı) değişince 10K da değişir. " : ""}{deger.birim==="dolar" && AKTIF_SIRKET_ONEK==="" ? "Bu fiyatla zarar eden modelde ikinci fiyat geçerli olur (boş bırakırsan tek fiyat). Milyemle fiyatlanan modeller hariçtir. " : ""}10K için kendi ayrı fiyatı girilmemiş TÜM modellerde bu işçilik geçerli olur (kart, model formu, Konfirmasyon). Modelde 10K fiyatı ayrıca girilmişse o kullanılır. Kayıtlı siparişler değişmez.</div>
                     <div style={{ display:"flex", gap:6, alignItems:"center" }}>
                       <span style={{ fontSize:11, fontWeight:800, color:GOLD, width:32 }}>10K</span>
                       <select value={deger.birim} onChange={e=>setStdIscGirdi({ ...deger, birim:e.target.value })} style={{ ...IS, width:110, padding:"5px 6px", fontSize:11 }}>
@@ -22452,8 +22533,14 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                       </select>
                       <input type="number" step={deger.birim==="oto"?1:0.01} value={deger.dolar} onChange={e=>setStdIscGirdi({ ...deger, dolar:e.target.value })} placeholder={deger.birim==="oto"?"10":"3.25"} style={{ ...IS, flex:1, padding:"5px 8px", fontSize:12, fontWeight:700 }}/>
                     </div>
+                    {deger.birim==="dolar" && AKTIF_SIRKET_ONEK==="" && (
+                      <div style={{ display:"flex", gap:6, alignItems:"center", marginTop:6 }}>
+                        <span style={{ fontSize:11, color:T.sub, width:148 }}>Zarar eden modelde $ / gr</span>
+                        <input type="number" step={0.01} value={deger.zarar ?? ""} onChange={e=>setStdIscGirdi({ ...deger, zarar:e.target.value })} placeholder="4.25" style={{ ...IS, flex:1, padding:"5px 8px", fontSize:12, fontWeight:700 }}/>
+                      </div>
+                    )}
                     <div style={{ display:"flex", gap:6, marginTop:8 }}>
-                      <button disabled={!degisti} onClick={()=>{ const yeni = { ...(kasa.iscilikStandart ?? ISCILIK_STANDART_VARSAYILAN) }; if (String(deger.dolar).trim()==="") delete yeni["10K"]; else yeni["10K"] = deger.birim==="oto" ? { birim:"oto", puan:Number(deger.dolar)||0, dolar:0 } : { dolar:Number(deger.dolar)||0, birim:deger.birim }; svKasa({ ...kasa, iscilikStandart: yeni }); setStdIscGirdi(null); toastGoster("ok","💰 10K standart işçilik kaydedildi"); }} style={{ ...BG, padding:"6px 14px", fontSize:10, opacity:degisti?1:0.4 }}>Kaydet</button>
+                      <button disabled={!degisti} onClick={()=>{ const yeni = { ...(kasa.iscilikStandart ?? iscilikStdVarsayilan()) }; if (String(deger.dolar).trim()==="") delete yeni["10K"]; else yeni["10K"] = deger.birim==="oto" ? { birim:"oto", puan:Number(deger.dolar)||0, dolar:0 } : { dolar:Number(deger.dolar)||0, birim:deger.birim, ...(AKTIF_SIRKET_ONEK==="" ? { milyemHaric:true, puan:10 } : {}), ...(deger.birim==="dolar" && Number(deger.zarar)>0 ? { zararDolar:Number(deger.zarar) } : {}) }; svKasa({ ...kasa, iscilikStandart: yeni }); setStdIscGirdi(null); toastGoster("ok","💰 10K standart işçilik kaydedildi"); }} style={{ ...BG, padding:"6px 14px", fontSize:10, opacity:degisti?1:0.4 }}>Kaydet</button>
                       {degisti && <button onClick={()=>setStdIscGirdi(null)} style={{ ...GH, fontSize:10, padding:"6px 12px" }}>Vazgeç</button>}
                     </div>
                   </div>
@@ -25549,10 +25636,10 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
               const KUTU = ["10K","14K","18K"];
               const stdMevcut = (ISCILIK_STANDART||{})["10K"];
               const varsayilan = (ay) => {
-                if (ay==="10K" && stdMevcut && stdMevcut.birim==="oto") {
-                  const x = iscilikOtoCoz({ gram:Number(fGram), refAyar:fRefAyar, tasGram:tlForm, tasKarDus:fTaslar.reduce((a,t)=>a+(Number(t.kd)||0),0), madenCarpan:Number(fMadenC)||0, iscilikDolar:Number(fIscilikDolar)||0, iscilikBirim:fIscilikBirim, iscilikAyarlar:fIscilikAyarlar, ekMaliyet:Number(fEkMaliyet)||0 }, "10K", stdMevcut.puan);
-                  if (x) return { dolar:String(x.dolar), birim:x.birim, std:true, oto:true };
-                } else if (ay==="10K" && stdMevcut && stdMevcut.dolar!==""&&stdMevcut.dolar!==undefined) return { dolar:String(stdMevcut.dolar), birim:stdMevcut.birim||"dolar", std:true };
+                if (ay==="10K" && stdMevcut) {
+                  const x = iscilikStdBul({ gram:Number(fGram), refAyar:fRefAyar, tasGram:tlForm, tasKarDus:fTaslar.reduce((a,t)=>a+(Number(t.kd)||0),0), madenCarpan:Number(fMadenC)||0, iscilikDolar:Number(fIscilikDolar)||0, iscilikBirim:fIscilikBirim, iscilikAyarlar:fIscilikAyarlar, ekMaliyet:Number(fEkMaliyet)||0 }, "10K");
+                  if (x) return { dolar:String(x.dolar), birim:x.birim, std:true, oto:!!x.oto, zarar:!!x.zarar };
+                }
                 return { dolar: fIscilikDolar!=="" ? String(fIscilikDolar) : (fIscilikBirim==="milyem"?"0.30":"2.75"), birim:fIscilikBirim, std:false };
               };
               const tlForm = (() => { const tl = fTaslar.reduce((acc,t)=>{const gr=tasGramHesapla(t.sekil,t.tur,isNaN(Number(t.boyut))?t.boyut:Number(t.boyut),Number(t.adet)||1,ozelTaslar,tasGramOverride);return acc+(gr>0?gr:(Number(t.gram)||0));},0); return (fTaslar.length>0&&tl>0)?tl:(Number(fTasGram)||0); })();
@@ -25586,7 +25673,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                       <div key={ay} style={{ border:"1px solid "+(ozel?"rgba(232,131,58,0.55)":"rgba(var(--vurgu-rgb),0.15)"), borderRadius:8, padding:"5px 7px", background: ozel?"rgba(232,131,58,0.08)":"transparent" }}>
                         <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:3 }}>
                           <span style={{ fontSize:10, fontWeight:800, color:GOLD }}>{ay}</span>
-                          <span style={{ fontSize:7, fontWeight:700, color: ozel?"#e8833a":"#8a7d64" }}>{ozel?"ÖZEL":(vr.oto?"OTOMATİK":(vr.std?"STANDART":"VARSAYILAN"))}</span>
+                          <span style={{ fontSize:7, fontWeight:700, color: ozel?"#e8833a":"#8a7d64" }}>{ozel?"ÖZEL":(vr.oto?"OTOMATİK":(vr.zarar?"ZARAR FİYATI":(vr.std?"STANDART":"VARSAYILAN")))}</span>
                         </div>
                         <input type="number" value={ozel?val.dolar:""} onChange={e=>kutuYaz(ay,e.target.value)} placeholder={vr.dolar} style={{ ...IS, width:"100%", boxSizing:"border-box", padding:"5px 6px", fontSize:12, fontWeight:700 }}/>
                         <div onClick={()=>{ if (!ozel) return; const yb = birim==="milyem" ? "dolar" : "milyem"; const y = iscilikBirimDonustur(val.dolar, birim, yb, altinKgUSD); if (y === null) { toastGoster("hata","Altın fiyatı yok: birim çevrilemedi"); return; } setFIscilikAyarlar(p=>({ ...p, [ay]:{ ...p[ay], birim: yb, dolar: y } })); }} title={ozel ? "Birimi değiştir ($ / gr ↔ milyem / gr)" : "Değer girince birim değiştirilebilir"} style={{ fontSize:7, color: ozel ? "#e8833a" : "#8a7d64", marginTop:2, cursor: ozel ? "pointer" : "default", textDecoration: ozel ? "underline dotted" : "none" }}>{birim==="milyem"?"milyem / gr":"$ / gr"}{ozel && " ⇄"}</div>
@@ -25598,10 +25685,11 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                 {["10K","18K"].map(ay => {
                   const kb = karBilgiHesapla(ay, fIscilikAyarlar[ay]);
                   if (!kb || AKTIF_SIRKET_ONEK === "bsp2_") return null;
+                  const dusuk = (ay==="10K" && iscilikSabit10K()) ? kb.kar < 0 : kb.kar < kb.kar14 - 0.0005; // 10K sabit fiyatta: yalnız zarar uyarılır
                   return (
-                    <div key={ay} style={{ fontSize:8, color: kb.kar < kb.kar14 - 0.0005 ? "#e85a4f" : "#6abf69", fontWeight:600, display:"flex", gap:8, alignItems:"center", flexWrap:"wrap", marginBottom:4 }}>
+                    <div key={ay} style={{ fontSize:8, color: dusuk ? "#e85a4f" : "#6abf69", fontWeight:600, display:"flex", gap:8, alignItems:"center", flexWrap:"wrap", marginBottom:4 }}>
                       <span>{ay} kârı: {fN(kb.kar,3)} has · 14K kârı: {fN(kb.kar14,3)} has</span>
-                      {kb.oneri && kb.kar < kb.kar14 - 0.0005 && (
+                      {kb.oneri && dusuk && (
                         <button type="button" onClick={()=>kutuYaz(ay,String(kb.oneri.deger))}
                           style={{ background:"rgba(106,191,105,0.12)", border:"1px solid rgba(106,191,105,0.35)", borderRadius:5, padding:"2px 7px", color:"#6abf69", fontSize:8, fontWeight:700, cursor:"pointer" }}>
                           14K kârını koru → {kb.oneri.birim==="milyem" ? fN(kb.oneri.deger,3)+" mly" : fUSD(kb.oneri.deger)+"/gr"}
