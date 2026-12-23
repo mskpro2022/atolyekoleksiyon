@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "23 Ara 23:45"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "24 Ara 00:10"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -3022,8 +3022,16 @@ function rpDefter(oz, ay, satislar, brut){
       const e = fm[f] || (fm[f]={ sat:0, iade:0, net:0 }); e.sat+=sv_; e.iade+=iv_; e.net+=sv_-iv_; sat+=sv_; iade+=iv_;
     });
   });
-  return { sat, iade, net:sat-iade, firmalar:fm, aylar };
+  // Defter özeti (satış+iade) oz.sonKayit gününe kadar. Sonraki satışlar satış raporundan eklenir (gümüş hariç); o günden sonraki iadeler henüz bilinmez.
+  const ek = rpDefterSonrasi(oz, aylar, satislar);
+  ek.forEach(s=>{ const g = brut ? rpBrutGr(s).gr : (s[3]||0), f = s[8]||s[7]||"?"; const e = fm[f] || (fm[f]={ sat:0, iade:0, net:0 }); e.sat+=g; e.net+=g; sat+=g; });
+  return { sat, iade, net:sat-iade, firmalar:fm, aylar, ek };
 }
+function rpDefterSonrasi(oz, aylar, satislar){ const son = oz && oz.sonKayit; if (!son) return []; const a = new Set(aylar); const l=(satislar||[]).filter(s=>a.has(String(s[0]).slice(0,7)) && rpBrutGr(s)), ay=son.slice(0,7), out=l.filter(s=>String(s[0])>son);
+  // Özet günün ortasında alınmış olabilir: o günün sonradan kesilen fişleri, müşterinin raporla defter arasındaki farkına birebir denk geliyorsa eklenir
+  if (a.has(ay)) { const f={}; l.forEach(s=>{ if (String(s[0]).slice(0,7)!==ay || String(s[0])>son) return; const e=f[s[8]||s[7]||"?"]||(f[s[8]||s[7]||"?"]={ t:0, g:[] }); e.t+=rpBrutGr(s).gr; if (String(s[0])===son) e.g.push(s); });
+    Object.keys(f).forEach(k=>{ const d=((oz.cariGr||{})[k]||{})[ay], fark=f[k].t-((d&&d[0])||0); if (fark<1) return; let t=0; const g=f[k].g.slice().sort((x,y)=>(Number(y[1])||0)-(Number(x[1])||0)); for (let i=0;i<g.length;i++) { t+=rpBrutGr(g[i]).gr; if (Math.abs(t-fark)<1) { out.push(...g.slice(0,i+1)); break; } if (t>fark+1) break; } }); }
+  return out; }
 function rpOzet(giderler,satislar,ay,brut,oz){ // ay: "2026-03" | "" (tümü)
   const kap=rpKapanisTurleri(giderler);
   const donem=giderler.filter(s=>(!ay||s[0].startsWith(ay)) && !kap.has(s[1]));
@@ -3042,10 +3050,11 @@ function rpOzet(giderler,satislar,ay,brut,oz){ // ay: "2026-03" | "" (tümü)
     hasGr2 = defter.net;
     musteri2 = {};
     Object.keys(defter.firmalar).forEach(f=>{ const e=defter.firmalar[f]; if (Math.abs(e.net)<0.005 && !e.sat) return; const eski = Object.values(musteri).find(m=>m.ad===f) || {};
-      musteri2[f] = { ad:f, hasGr:e.net, isc:eski.isc||0, usd:eski.usd||0, maden:eski.maden||0, adet:eski.adet||0 }; });
+      musteri2[f] = { ad:f, hasGr:e.net, sat:e.sat, iade:e.iade, isc:eski.isc||0, usd:eski.usd||0, maden:eski.maden||0, adet:eski.adet||0 }; });
     if (brut && oz.ayarGr) {
       ayar2 = {};
       defter.aylar.forEach(m=>{ const d=oz.ayarGr[m]; if (!d) return; Object.keys(d).forEach(k=>{ const e=ayar2[k]||(ayar2[k]={ hasGr:0, isc:(ayar[k]&&ayar[k].isc)||0, maden:(ayar[k]&&ayar[k].maden)||0, adet:(ayar[k]&&ayar[k].adet)||0 }); e.hasGr+=d[k]; }); });
+      defter.ek.forEach(q=>{ const k=q[2], e=ayar2[k]||(ayar2[k]={ hasGr:0, isc:(ayar[k]&&ayar[k].isc)||0, maden:(ayar[k]&&ayar[k].maden)||0, adet:(ayar[k]&&ayar[k].adet)||0 }); e.hasGr+=rpBrutGr(q).gr; });
     }
   }
   return { gider, tasGider, hasGr:hasGr2, isc, usd, maden, adet:ss.length, evrak:new Set(ss.map(s=>s[1])).size, turler, musteri:musteri2, ayar:ayar2, defter, sonuc: isc+maden-gider };
@@ -3337,7 +3346,7 @@ function MskDefterEkranlari({ sek, T, rpc, st, YESIL, KIRMIZI, onIslem }) {
         <div style={{ overflowX: "auto" }}><table style={{ width: "100%", borderCollapse: "collapse" }}>
           <thead><tr><th style={{ ...st.th, textAlign: "left" }}>Cari</th><th style={{ ...st.th, textAlign: "left" }}>Tür</th><th style={st.th}>Kod</th>{pbler.map(pb => <th key={pb} style={st.th}>{pb}</th>)}<th style={st.th}>Son hareket</th></tr></thead>
           <tbody>{!cariler ? <tr><td colSpan={4 + pbler.length} style={{ ...st.td, textAlign: "left", color: T.sub }}>Yükleniyor…</td></tr> : !liste.length ? <tr><td colSpan={4 + pbler.length} style={{ ...st.td, textAlign: "left", color: T.sub }}>Cari yok — önce "Rhino'dan Aktar" ekranından mizanı yükleyin</td></tr> : liste.map(c => (
-            <tr key={c.id} onClick={() => setSecCari(secCari && secCari.id === c.id ? null : c)} style={{ cursor: "pointer", background: secCari && secCari.id === c.id ? "rgba(184,146,58,0.10)" : "transparent" }}>
+            <tr key={c.id} onClick={() => setSecCari(secCari && secCari.id === c.id ? null : c)} style={{ cursor: "pointer", background: secCari && secCari.id === c.id ? kmR(T, "rgba(184,146,58,0.10)") : "transparent" }}>
               <td style={{ ...st.td, textAlign: "left", fontWeight: 600 }}>{c.ad}</td><td style={{ ...st.td, textAlign: "left", color: T.sub }}>{MSK_TUR_AD[c.tur]}</td><td style={{ ...st.td, color: T.sub }}>{c.rhino_no}</td>
               {pbler.map(pb => { const v = Number((c.bakiye || {})[pb] || 0); return <td key={pb} style={{ ...st.td, color: renkS(v) }}>{Math.abs(v) < 0.005 ? "–" : fN(v)}</td>; })}
               <td style={{ ...st.td, color: T.sub }}>{c.son || "—"}</td>
@@ -3380,7 +3389,7 @@ function MskDefterEkranlari({ sek, T, rpc, st, YESIL, KIRMIZI, onIslem }) {
         <div style={{ overflowX: "auto" }}><table style={{ width: "100%", borderCollapse: "collapse" }}>
           <thead><tr><th style={{ ...st.th, textAlign: "left" }}>Kod</th><th style={{ ...st.th, textAlign: "left" }}>Gider kalemi</th><th style={st.th}>Döviz</th><th style={st.th}>Tutar</th><th style={st.th}>Hareket</th></tr></thead>
           <tbody>{!hesaplar ? <tr><td colSpan={5} style={{ ...st.td, textAlign: "left", color: T.sub }}>Yükleniyor…</td></tr> : !gorunen.length ? <tr><td colSpan={5} style={{ ...st.td, textAlign: "left", color: T.sub }}>Gider kaydı yok — önce "Rhino'dan Aktar" ekranından mizanı yükleyin</td></tr> : gorunen.map(h => (
-            <tr key={h.kod} onClick={() => setSecHesap(secHesap && secHesap.kod === h.kod ? null : h)} style={{ cursor: "pointer", background: secHesap && secHesap.kod === h.kod ? "rgba(184,146,58,0.10)" : "transparent" }}>
+            <tr key={h.kod} onClick={() => setSecHesap(secHesap && secHesap.kod === h.kod ? null : h)} style={{ cursor: "pointer", background: secHesap && secHesap.kod === h.kod ? kmR(T, "rgba(184,146,58,0.10)") : "transparent" }}>
               <td style={{ ...st.td, textAlign: "left", color: T.sub }}>{h.kod}</td><td style={{ ...st.td, textAlign: "left", fontWeight: 600 }}>{h.ad}</td><td style={st.td}>{h.pb}</td><td style={{ ...st.td, color: renkS(Number(h.bakiye)) }}>{fN(h.bakiye)}</td><td style={{ ...st.td, color: T.sub }}>{h.adet}</td>
             </tr>))}
             {gorunen.length > 0 && Object.entries(pbTop).map(([pb, v]) => <tr key={pb}><td style={st.td}></td><td style={{ ...st.td, textAlign: "left", fontWeight: 700 }}>Toplam ({pb})</td><td style={st.td}>{pb}</td><td style={{ ...st.td, fontWeight: 700 }}>{fN(v)}</td><td style={st.td}></td></tr>)}
@@ -3615,7 +3624,7 @@ function MskIslemEkrani({ T, rpc, st, oz, urunler, onKayit, YESIL, KIRMIZI, TURU
     <div>
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 14 }}>
         {MSK_TIPLER.map(t => t.acik
-          ? <button key={t.k} onClick={() => tipSec(t.k)} style={{ ...st.dugme, borderRadius: 99, borderColor: tip === t.k ? T.gold : T.border, color: tip === t.k ? T.gold : T.text, background: tip === t.k ? "rgba(184,146,58,0.12)" : "transparent" }}>{t.l}</button>
+          ? <button key={t.k} onClick={() => tipSec(t.k)} style={{ ...st.dugme, borderRadius: 99, borderColor: tip === t.k ? T.gold : T.border, color: tip === t.k ? T.gold : T.text, background: tip === t.k ? kmR(T, "rgba(184,146,58,0.12)") : "transparent" }}>{t.l}</button>
           : <span key={t.l} title="Sonraki adımda açılacak" style={{ ...st.dugme, borderRadius: 99, opacity: 0.4, cursor: "default", border: "1px solid " + T.border, color: T.sub }}>{t.l}</span>)}
       </div>
 
@@ -3725,7 +3734,7 @@ function MskIslemEkrani({ T, rpc, st, oz, urunler, onKayit, YESIL, KIRMIZI, TURU
 }
 
 function MskMuhasebeSayfa({ T, GH, disSek, onDisSek, menuGizle }) {
-  const KIRMIZI = "#d9675d", YESIL = "#6abf8f";
+  const KIRMIZI = T.cam ? T.danger : "#d9675d", YESIL = T.cam ? T.text : "#6abf8f";
   const [sifre, setSifre] = useState(() => mskMuhOturum() ? "admin-oturumu" : ""); const [giris, setGiris] = useState(""); const [hata, setHata] = useState(""); const [kontrol, setKontrol] = useState(false);
   const [sek0, setSek0] = useState(disSek || "konum"); const [bilgi, setBilgi] = useState("");
   const sek = disSek || sek0; const setSek = (k) => { setSek0(k); if (onDisSek) onDisSek(k); }; // sol menüden (Kasa & Muhasebe) yönetilebilir
@@ -3781,13 +3790,13 @@ function MskMuhasebeSayfa({ T, GH, disSek, onDisSek, menuGizle }) {
   const fN = (n, k = 2) => (Number(n) || 0).toLocaleString("tr-TR", { minimumFractionDigits: k, maximumFractionDigits: k });
   const rpc = async (ad, args = {}) => { const { data, error } = await supabase.rpc(ad, { p_sifre: sifre, ...args }); if (error) throw new Error(error.message === "yetkisiz" ? "Şifre geçersiz" : error.message); return data; };
   const kart = { background: T.card, border: "1px solid " + T.border, borderRadius: 14, marginBottom: 14, overflow: "hidden" };
-  const baslik = { padding: "11px 16px", fontSize: 12, letterSpacing: 0.6, textTransform: "uppercase", color: T.sub, borderBottom: "1px solid " + T.border, fontWeight: 600 };
+  const baslik = T.cam ? { padding: "16px 16px 8px", fontSize: 15.5, color: T.text, fontWeight: 700 } : { padding: "11px 16px", fontSize: 12, letterSpacing: 0.6, textTransform: "uppercase", color: T.sub, borderBottom: "1px solid " + T.border, fontWeight: 600 };
   const dugme = { ...GH, fontSize: 12, padding: "7px 14px" };
   const dugmeAna = { ...dugme, background: T.btnBg || "transparent", color: T.gold, borderColor: T.btnBorder || T.gold };
   const acikT = (() => { const h = String(T.bg2 || "").replace("#", ""); return h.length >= 6 && (parseInt(h.slice(0, 2), 16) + parseInt(h.slice(2, 4), 16) + parseInt(h.slice(4, 6), 16)) / 3 > 150; })();
   const girdiS = { background: "transparent", border: "1px solid " + T.border, borderRadius: 8, padding: "8px 10px", color: T.text, fontSize: 13, outline: "none", boxSizing: "border-box", colorScheme: acikT ? "light" : "dark" };
-  const th = { padding: "8px 12px", fontSize: 11, color: T.sub, textTransform: "uppercase", letterSpacing: 0.5, fontWeight: 600, textAlign: "right", borderBottom: "1px solid " + T.border, whiteSpace: "nowrap" };
-  const td = { padding: "8px 12px", fontSize: 13, textAlign: "right", borderBottom: "1px solid " + T.border, whiteSpace: "nowrap" };
+  const th = { padding: "8px 12px", fontSize: T.cam ? 12.5 : 11, color: T.sub, textTransform: T.cam ? "none" : "uppercase", letterSpacing: T.cam ? 0 : 0.5, fontWeight: 600, textAlign: "right", borderBottom: "1px solid " + T.border, whiteSpace: "nowrap" };
+  const td = { padding: T.cam ? "10px 12px" : "8px 12px", fontSize: T.cam ? 13.5 : 13, textAlign: "right", borderBottom: "1px solid " + T.border, whiteSpace: "nowrap" };
 
   const ac = async () => {
     setKontrol(true); setHata("");
@@ -3886,7 +3895,7 @@ function MskMuhasebeSayfa({ T, GH, disSek, onDisSek, menuGizle }) {
       </nav>
       <div style={{ flex: "4 1 420px", minWidth: 0 }}>
         <div style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 14, flexWrap: "wrap" }}>
-          <div style={{ fontSize: 16, fontWeight: 700, marginRight: 12 }}>MSK · Muhasebe</div>
+          {T.cam ? <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800, letterSpacing: "-.02em" }}>{{ konum: "Konumlar", hareket: "Tezgah hareketleri", islem: "Yeni işlem", cariler: "Cari hesaplar", nakit: "Nakit hareketleri", giderler: "Gider kayıtları", aktar: "Rhino’dan aktar" }[sek] || "Muhasebe"}</h1> : <div style={{ fontSize: 16, fontWeight: 700, marginRight: 12 }}>MSK · Muhasebe</div>}
           {bilgi && <span style={{ fontSize: 12, color: bilgi.startsWith("Hata") ? KIRMIZI : YESIL, marginLeft: 10 }}>{bilgi}</span>}
         </div>
 
@@ -6023,7 +6032,7 @@ function DetayHost({ T }) {
     return () => { if (_detayAc===setD) _detayAc = null; window.removeEventListener("keydown", k); };
   }, []);
   if (!d) return null;
-  const zemin = T.id==="beyaz" ? "#ffffff" : (T.bg2 || "#15171b");
+  const zemin = T.id==="beyaz" && !T.cam ? "#ffffff" : (T.bg2 || "#15171b");
   return (
     <div onClick={()=>setD(null)} style={{ position:"fixed", inset:0, zIndex:100000, background:"rgba(0,0,0,0.38)", display:"flex", justifyContent:"flex-end" }}>
       <div onClick={e=>e.stopPropagation()} role="dialog" aria-label={d.baslik} style={{ width:"min(780px,100vw)", height:"100%", overflowY:"auto", background:zemin, color:T.text, borderLeft:"1px solid "+T.border, boxShadow:"-8px 0 30px rgba(0,0,0,0.25)", padding:"18px 22px 40px", boxSizing:"border-box" }}>
@@ -6203,7 +6212,7 @@ function YkOzet({ T, o, acGider }) {
     mil:() => ayarAc("Milyem altı satış · satış raporu, ayar bazında (gr has)", 5), tas:() => tabloAc("Taş geliri nereden geliyor (gr has)", ["Kaynak", "2025", "2026", "Fark"], o.tasKaynak.map(([ad, d]) => ({ ad, d:[rpF(d[0], 1), rpF(d[1], 1), rpF(d[1] - d[0], 1)] })).concat([{ ad:"Toplam", kalin:true, d:[rpF(ykTop(o.tasKaynak.map(x => x[1]), 0), 1), rpF(ykTop(o.tasKaynak.map(x => x[1]), 1), 1), rpF(ykTop(o.tasKaynak.map(x => x[1]), 1) - ykTop(o.tasKaynak.map(x => x[1]), 0), 1)] }])) };
   const brut = [0, 1].map(i => o.gelirToplam[i] - ur[1][i]);
   const etki = [...o.gelir.map(([ad, d]) => [ad, d[1] - d[0]]), ["Giderler", o.giderMizan[0] - o.giderMizan[1]]].sort((a, b) => b[1] - a[1]);
-  const YES = T.id === "beyaz" ? "#1f7a4d" : "#6abf8f", KIR = T.danger || "#d9675d";
+  const YES = T.id === "beyaz" ? kmR(T, "#1f7a4d") : kmR(T, "#6abf8f"), KIR = T.danger || kmR(T, "#d9675d");
   const mx = Math.max(...etki.map(x => Math.abs(x[1])));
   return (<>
     <YkKart T={T} baslik="Gelir, maliyet, gider" alt="gr has · milyem, iadesi düşülmüş net satış gramına göre">
@@ -6380,7 +6389,7 @@ function DetayDepoIc({ T, a }) {
     <div>
       <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))", gap:8, marginBottom:14 }}>
         <DetayKpi T={T} l="Sayım (gr)" x={rpF(a.genel,1)}/><DetayKpi T={T} l="Has" x={rpF(a.has,1)}/>
-        <DetayKpi T={T} l="Mizan has" x={a.mizan==null?"—":rpF(a.mizan,1)}/><DetayKpi T={T} l="Fark" x={a.fark==null?"—":rpF(a.fark,1)} renk={a.fark!=null&&Math.abs(a.fark)>=10?"#b3392f":undefined}/>
+        <DetayKpi T={T} l="Mizan has" x={a.mizan==null?"—":rpF(a.mizan,1)}/><DetayKpi T={T} l="Fark" x={a.fark==null?"—":rpF(a.fark,1)} renk={a.fark!=null&&Math.abs(a.fark)>=10?kmR(T, "#b3392f"):undefined}/>
       </div>
       <DetayTablo T={T} kolonlar={["Konum","Gram","Pay"]} satirlar={satir}/>
     </div>
@@ -6444,7 +6453,7 @@ function DetayDokumIc({ T, x }) {
     <div>
       <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))", gap:8, marginBottom:14 }}>
         <DetayKpi T={T} l="Borç (has)" x={rpF(x.borc,2)}/><DetayKpi T={T} l="Alacak (has)" x={rpF(x.alacak,2)}/>
-        <DetayKpi T={T} l="Bakiye (has)" x={rpF(x.bak,2)} renk={x.bak<-0.005?"#b3392f":undefined} alt={x.bak<-0.005?"biz borçluyuz":x.bak>0.005?"bize borçlu":"kapalı"}/>
+        <DetayKpi T={T} l="Bakiye (has)" x={rpF(x.bak,2)} renk={x.bak<-0.005?kmR(T, "#b3392f"):undefined} alt={x.bak<-0.005?"biz borçluyuz":x.bak>0.005?"bize borçlu":"kapalı"}/>
       </div>
       {govde}
     </div>
@@ -6503,7 +6512,7 @@ function ManuelStokKarti({ T, veri, onGit }) {
   const son = veri.tum[0], onc = veri.tum[1];
   const net = (r)=>r ? MANUEL_AK.filter(f=>f.k!=="hurda"&&f.k!=="toz").reduce((t,f)=>t+n(r[f.k]),0) : 0;
   const d = onc ? net(son)-net(onc) : null;
-  const kart = { background:(T.id==="beyaz"?"#ffffff":T.card), border:"1px solid "+T.border, borderRadius:14, padding:"18px 20px", marginBottom:14 };
+  const kart = { background:(T.id==="beyaz"&&!T.cam?"#ffffff":T.card), border:"1px solid "+T.border, borderRadius:14, padding:"18px 20px", marginBottom:14 };
   const kutu = { flex:"1 1 180px", border:"1px solid "+T.border, borderRadius:10, padding:"10px 12px", cursor:"pointer" };
   return (
     <div style={kart}>
@@ -6594,7 +6603,7 @@ function RpMizanDenge({ T, v, miz }) {
     ["İşçilik iadeleri (has)", null, mIade, "610 borç · gelirden düşülür"],
     ["Yıl sonucu (has)", rIsc + rGumIscHas + rMaden + mTas - mIade - rGider - rTasGider, mSonuc, "570 bakiye + açık dönem"],
   ];
-  const YESIL = T.id==="beyaz" ? "#1f7a4d" : "#6abf69", TUR = T.id==="beyaz" ? "#b8641c" : "#e0954a";
+  const YESIL = T.id==="beyaz" ? kmR(T, "#1f7a4d") : kmR(T, "#6abf69"), TUR = T.id==="beyaz" ? kmR(T, "#b8641c") : kmR(T, "#e0954a");
   const th = { textAlign:"right", fontSize:11, color:T.sub, fontWeight:600, padding:"7px 10px", borderBottom:"1px solid "+T.border, whiteSpace:"nowrap" };
   const td = { textAlign:"right", fontSize:13, padding:"9px 10px", borderBottom:"1px solid "+T.border, fontVariantNumeric:"tabular-nums", whiteSpace:"nowrap" };
   return (
@@ -6618,6 +6627,7 @@ function RpMizanDenge({ T, v, miz }) {
   );
 }
 function RpSutun({ T, veri, renk=RP_RENK[0], birim="", yuk=130, onSec, renk2, ad, ad2 }) {
+  if (T.cam) { renk = T.sut; renk2 = T.sut2; }
   const cift = veri.some(x=>x.v2!==undefined && x.v2!==null); // çift sütun: v2 = gelir, v = gider
   const mx = Math.max(1e-9, ...veri.map(x=>Math.max(Math.abs(x.v), cift ? Math.abs(x.v2||0) : 0)));
   const r2 = renk2 || (T.id==="beyaz" ? "#1f7a4d" : "#6aa57f");
@@ -6643,6 +6653,7 @@ function RpSutun({ T, veri, renk=RP_RENK[0], birim="", yuk=130, onSec, renk2, ad
 }
 function RpYatay({ T, satirlar, renk=RP_RENK[0], fmt=(v)=>rpF(v,1), bos="Veri yok", onSec }) {
   if (!satirlar.length) return <div style={{ fontSize:12, color:T.sub }}>{bos}</div>;
+  if (T.cam) renk = T.sut;
   const mx = Math.max(1e-9, ...satirlar.map(x=>Math.abs(x.v)));
   return (
     <div>
@@ -6662,8 +6673,8 @@ function RpYatay({ T, satirlar, renk=RP_RENK[0], fmt=(v)=>rpF(v,1), bos="Veri yo
 }
 function RpKart({ T, baslik, children, genis }) {
   return (
-    <div style={{ background:T.card, border:"1px solid "+T.border, borderRadius:12, padding:"12px 14px", marginBottom:12, gridColumn: genis?"1 / -1":undefined }}>
-      {baslik && <div style={{ fontSize:12, fontWeight:800, color:T.gold, letterSpacing:".04em", marginBottom:8 }}>{baslik}</div>}
+    <div style={{ background:T.card, border:"1px solid "+T.border, borderRadius:12, padding:T.cam?"18px 18px":"12px 14px", marginBottom:T.cam?16:12, gridColumn: genis?"1 / -1":undefined }}>
+      {baslik && <div style={{ fontSize:T.cam?15.5:12, fontWeight:T.cam?700:800, color:T.gold, letterSpacing:T.cam?0:".04em", marginBottom:T.cam?12:8 }}>{kmBas(T, baslik)}</div>}
       {children}
     </div>
   );
@@ -6671,8 +6682,8 @@ function RpKart({ T, baslik, children, genis }) {
 function RpKpi({ T, ad, deger, alt, renk, onClick }) {
   return (
     <div onClick={onClick} style={{ background:T.card, border:"1px solid "+T.border, borderRadius:12, padding:"10px 14px", cursor:onClick?"pointer":"default" }}>
-      <div style={{ fontSize:11, color:T.sub, fontWeight:700, marginBottom:4 }}>{ad}</div>
-      <div style={{ fontSize:20, fontWeight:800, color:renk||T.text, lineHeight:1.1 }}>{deger}</div>
+      <div style={{ fontSize:T.cam?12.5:11, color:T.sub, fontWeight:T.cam?600:700, marginBottom:4 }}>{kmBas(T, ad)}</div>
+      <div style={{ fontSize:T.cam?25:20, fontWeight:800, color:renk||T.text, lineHeight:1.1 }}>{deger}</div>
       {alt && <div style={{ fontSize:11, color:T.sub, marginTop:4 }}>{alt}</div>}
     </div>
   );
@@ -7081,9 +7092,9 @@ function RaporPanel({ T, GH, onRapor }) {
 
 // ── Gelir tablosu (mizandan) ──
 function RpGelirTablosu({ T, hes, kayit }) {
-  const kart = { background:(T.id==="beyaz"?"#ffffff":T.card), border:"1px solid "+T.border, borderRadius:12, padding:"12px 14px", marginBottom:12 };
+  const kart = { background:(T.id==="beyaz"&&!T.cam?"#ffffff":T.card), border:"1px solid "+T.border, borderRadius:12, padding:"12px 14px", marginBottom:12 };
   const f2 = (v) => rpF(v,2);
-  const renk = (v) => v<0 ? (T.danger||"#e85a4f") : T.text;
+  const renk = (v) => v<0 ? (T.danger||kmR(T, "#e85a4f")) : T.text;
   const h = (k) => (hes[k]?.has||0);
   const gelir = (k) => -h(k);
   const brutSatis = gelir("600") + gelir("602");
@@ -7126,12 +7137,17 @@ function RpGelirTablosu({ T, hes, kayit }) {
 // ── Karlılık (şifreli) ──
 // ── Brüt / iade / net satış (gram, ayar bazında) — MSK ──
 function rpBrutGr(s){ const m=String(s[2]).match(/^(\d{3})-(\d{1,2})K$/); return m ? { ayar:m[2]+"K", gr:s[3]/(Number(m[1])/1000) } : null; }
-function BrutSatisKarti({ T, satislar, aylik }) {
+function BrutSatisKarti({ T, satislar, aylik, oz }) {
   const [yil, setYil] = useState("");
   const [ay, setAy] = useState("");
   const brut = {}; // ay -> ayar -> gr
   satislar.forEach(s=>{ const b=rpBrutGr(s); if(!b) return; const a=s[0].slice(0,7); ((brut[a]||(brut[a]={}))[b.ayar]=(brut[a][b.ayar]||0)+b.gr); });
   const aylar = [...new Set([...Object.keys(brut), ...Object.keys(aylik||{})])].sort();
+  // Net rapor ay ortasına kadarsa (ör. 5 Kasım) iade, yalnız o güne kadarki satışla karşılaştırılır; yoksa sonraki satışlar iade gibi görünür
+  const son = (oz && oz.sonKayit) || "", yarim = son.slice(0,7);
+  const yT = (o) => Object.values(o||{}).reduce((t,x)=>t+(Number(x && typeof x==="object" ? x.gr : x)||0),0);
+  const yarimMi = !!(yarim && aylik && aylik[yarim] && oz.ayarGr && Math.abs(yT(aylik[yarim])-yT(oz.ayarGr[yarim]))<1), brutY = {};
+  if (yarimMi) satislar.forEach(s=>{ if (s[0].slice(0,7)!==yarim || s[0]>son) return; const b=rpBrutGr(s); if (b) brutY[b.ayar]=(brutY[b.ayar]||0)+b.gr; });
   const yillar = [...new Set(aylar.map(a=>a.slice(0,4)))];
   const secAylar = aylar.filter(a=>(!yil||a.startsWith(yil)) && (!ay||a.slice(5,7)===ay));
   const netVar = (a) => !!(aylik && aylik[a]);
@@ -7141,7 +7157,8 @@ function BrutSatisKarti({ T, satislar, aylik }) {
   const netAy = (a,k)=> (aylik&&aylik[a]&&aylik[a][k]) ? aylik[a][k].gr : 0;
   const tBrut = (k)=>secAylar.reduce((t,a)=>t+brutAy(a,k),0);
   const tNet = (k)=>secAylar.filter(netVar).reduce((t,a)=>t+netAy(a,k),0);
-  const tBrutNetli = (k)=>secAylar.filter(netVar).reduce((t,a)=>t+brutAy(a,k),0);
+  const brutN = (a,k)=> yarimMi && a===yarim ? (brutY[k]||0) : brutAy(a,k);
+  const tBrutNetli = (k)=>secAylar.filter(netVar).reduce((t,a)=>t+brutN(a,k),0);
   const topBrut = ayarlar.reduce((t,k)=>t+tBrut(k),0), topNet = ayarlar.reduce((t,k)=>t+tNet(k),0), topBrutNetli = ayarlar.reduce((t,k)=>t+tBrutNetli(k),0);
   const eksikAy = secAylar.filter(a=>!netVar(a));
   const th = { fontSize:11, color:T.sub, fontWeight:700, textAlign:"right", padding:"4px 6px" };
@@ -7149,7 +7166,7 @@ function BrutSatisKarti({ T, satislar, aylik }) {
   const dugme = (a) => ({ border:"1px solid "+(a?T.gold:T.border), background:a?"rgba(var(--vurgu-rgb),0.12)":"transparent", color:T.text, borderRadius:8, padding:"4px 10px", fontSize:12, fontWeight:a?700:500, cursor:"pointer", whiteSpace:"nowrap" });
   const AYK = ["Oca","Şub","Mar","Nis","May","Haz","Tem","Ağu","Eyl","Eki","Kas","Ara"];
   const gr0 = (x)=>rpF(x,0);
-  const iadeRenk = T.danger||"#e85a4f";
+  const iadeRenk = T.danger||kmR(T, "#e85a4f");
   if (!aylar.length) return null;
   return (
     <RpKart T={T} baslik="SATIŞ (BRÜT GRAM) — AYAR BAZINDA, İADELER DÜŞÜLMÜŞ">
@@ -7175,6 +7192,7 @@ function BrutSatisKarti({ T, satislar, aylik }) {
           </tbody>
         </table>
       </div>
+      {yarimMi && secAylar.includes(yarim) && <div style={{ fontSize:12, color:T.sub, marginTop:8 }}>{rpAyAd(yarim)}: net ve iade {son.slice(8,10)}.{son.slice(5,7)} gününe kadar, brüt sütunu bütün satışları gösterir.</div>}
       {secAylar.length>1 && (
         <div style={{ overflowX:"auto", marginTop:12 }}>
           <div style={{ fontSize:11, color:T.sub, fontWeight:700, marginBottom:4 }}>AYLIK NET SATIŞ (GR)</div>
@@ -7182,7 +7200,7 @@ function BrutSatisKarti({ T, satislar, aylik }) {
             <thead><tr><th style={{ ...th, textAlign:"left" }}>Ay</th>{ayarlar.map(k=><th key={k} style={th}>{k}</th>)}<th style={th}>Net</th><th style={th}>Brüt</th><th style={th}>İade</th></tr></thead>
             <tbody>
               {secAylar.map(a=>{ const nv=netVar(a); const n=ayarlar.reduce((t,k)=>t+netAy(a,k),0), b=ayarlar.reduce((t,k)=>t+brutAy(a,k),0); return (
-                <tr key={a} onClick={()=>rpDetayAc("Satışlar — "+rpAyAd(a), ()=><DetaySatisIc T={T} satislar={satislar} f0={{ ay:a }}/>)} style={{ cursor:"pointer" }}><td style={{ ...td, textAlign:"left" }}>{rpAyAd(a)}</td>{ayarlar.map(k=><td key={k} style={td}>{nv?gr0(netAy(a,k)):"—"}</td>)}<td style={{ ...td, fontWeight:700 }}>{nv?gr0(n):"—"}</td><td style={td}>{gr0(b)}</td><td style={{ ...td, color:iadeRenk }}>{nv?gr0(b-n):"—"}</td></tr>
+                <tr key={a} onClick={()=>rpDetayAc("Satışlar — "+rpAyAd(a), ()=><DetaySatisIc T={T} satislar={satislar} f0={{ ay:a }}/>)} style={{ cursor:"pointer" }}><td style={{ ...td, textAlign:"left" }}>{rpAyAd(a)}</td>{ayarlar.map(k=><td key={k} style={td}>{nv?gr0(netAy(a,k)):"—"}</td>)}<td style={{ ...td, fontWeight:700 }}>{nv?gr0(n):"—"}</td><td style={td}>{gr0(b)}</td><td style={{ ...td, color:iadeRenk }}>{nv?gr0(ayarlar.reduce((t,k)=>t+brutN(a,k),0)-n):"—"}</td></tr>
               ); })}
             </tbody>
           </table>
@@ -7224,7 +7242,7 @@ function IscAnaliz({ T, satislar }) {
   const dugme = (a) => ({ border:"1px solid "+(a?T.gold:T.border), background:a?"rgba(var(--vurgu-rgb),0.12)":"transparent", color:T.text, borderRadius:8, padding:"4px 10px", fontSize:12, fontWeight:a?700:500, cursor:"pointer", whiteSpace:"nowrap" });
   const AYK = ["Oca","Şub","Mar","Nis","May","Haz","Tem","Ağu","Eyl","Eki","Kas","Ara"];
   const inp = { background:T.card, border:"1px solid "+T.border, borderRadius:8, padding:"4px 8px", color:T.text, fontSize:12 };
-  const uyari = T.danger||"#e85a4f";
+  const uyari = T.danger||kmR(T, "#e85a4f");
   return (
     <RpKart T={T} baslik="İŞÇİLİK ANALİZİ — AYAR VE MÜŞTERİ (HAS)">
       <div style={{ display:"flex", gap:6, flexWrap:"wrap", marginBottom:8 }}>
@@ -7275,7 +7293,7 @@ function IscAnaliz({ T, satislar }) {
           </tbody>
         </table>
       </div>
-      <div style={{ fontSize:11, color:T.dim||T.sub, marginTop:8, lineHeight:1.5 }}>İşçilik % = işçilik HAS ÷ satılan HAS. ▼ işaretli satırlar dönem ortalamasının %20'den fazla altında. Ortalama ve müşteri tablosu yalnız altın satışlardır; gümüş ve taş kalemleri ayar tablosunda ayrı gösterilir, oranı karşılaştırmaya girmez. Ayar, ürün adındaki "10K/14K…" ifadesinden alınır.</div>
+      <div style={{ fontSize:11, color:T.dim||T.sub, marginTop:8, lineHeight:1.5 }}>İşçilik % = işçilik HAS ÷ satılan HAS. ▼ işaretli satırlar dönem ortalamasının %20'den fazla altında. Ortalama ve müşteri tablosu yalnız altın satışlardır; gümüş ve taş kalemleri ayar tablosunda ayrı gösterilir, oranı karşılaştırmaya girmez. Ayar, ürün adındaki "10K/14K…" ifadesinden alınır. Oran, satış fişlerindeki orandır; iadeler düşülmemiştir.</div>
     </RpKart>
   );
 }
@@ -7301,7 +7319,7 @@ function VerimlilikPaneli({ T, depo }) {
   const th = { fontSize:11, color:T.sub, fontWeight:700, textAlign:"right", padding:"4px 6px" };
   const td = { fontSize:12, color:T.text, textAlign:"right", padding:"5px 6px", borderTop:"1px solid "+T.border };
   const dugme = (a) => ({ border:"1px solid "+(a?T.gold:T.border), background:a?"rgba(var(--vurgu-rgb),0.12)":"transparent", color:T.text, borderRadius:8, padding:"4px 10px", fontSize:12, fontWeight:a?700:500, cursor:"pointer", whiteSpace:"nowrap" });
-  const kirmizi = T.danger||"#e85a4f";
+  const kirmizi = T.danger||kmR(T, "#e85a4f");
   const f0 = (x)=>rpF(x,0), f1 = (x)=>rpF(x,1);
   const yuzde = (a,b)=> b>0 ? "%"+rpF(a/b*100,1) : "—";
   const donem = (
@@ -8119,7 +8137,7 @@ function MizanBirebir({ T, kayit, v }) {
     </RpKart>
   );
 }
-function RaporKarlilik({ T, GH }) {
+function RaporKarlilik({ T, GH, bol }) { // bol verilirse yalnız o bölüm (MSK cam menüsü); verilmezse hepsi
   const [v] = useRpVeri();
   const [mid, setMid] = useState("");
   if (!v) return <div style={{ fontSize:12, color:T.sub }}>Yükleniyor…</div>;
@@ -8152,22 +8170,24 @@ function RaporKarlilik({ T, GH }) {
     </td>);
   };
   const aktifPasif = hes ? Object.keys(hes).filter(k=>/^[1345]\d$/.test(k)).reduce((t,k)=>t+hes[k].has,0) : null;
+  const G = (x) => !bol || bol === x;
   return (
     <div>
-      {kayit && kayit.kur && kayit.kur.HAS && <MizanBirebir T={T} kayit={kayit} v={v}/>}
-      {(v.satislar.length>0 || v.giderler.length>0) && <MskAylikOzet T={T} vDis={v}/>}
+      {bol === "kar" && <KmKar T={T}/>}{bol === "satis" && <KmSatis T={T}/>}{bol === "gider" && <KmGider T={T}/>}
+      {G("mizan") && kayit && kayit.kur && kayit.kur.HAS && <MizanBirebir T={T} kayit={kayit} v={v}/>}
+      {!bol && (v.satislar.length>0 || v.giderler.length>0) && <MskAylikOzet T={T} vDis={v}/>}
       {!hes && !v.satislar.length && <RpKart T={T} baslik="KARLILIK"><div style={{ fontSize:11, color:T.text }}>Karlılık için Raporlar sekmesinden mizan, giderler ve satış dosyalarını yükle.</div></RpKart>}
       {v.satislar.length>0 && v.giderler.length>0 && (
         <div>
-          <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))", gap:10, marginBottom:12 }}>
+          {G("mizan") && <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))", gap:10, marginBottom:12 }}>
             <RpKpi T={T} ad="İŞÇİLİK GELİRİ (HAS)" deger={rpF(tum.isc,1)} alt="Satış raporu · İSÇ.MLT"/>
             <RpKpi T={T} ad="MADEN KÂR/ZARAR (HAS)" deger={rpF(tum.maden,1)} renk={renk(tum.maden)} alt="Satış raporu"/>
             <RpKpi T={T} ad="MASRAF (HAS)" deger={rpF(tum.gider,1)} alt="Kapanış aktarımları ve taş kalemleri hariç"/>
             <RpKpi T={T} ad="NET TAŞ SONUCU (HAS)" deger={hes?rpF(netTas,1):"—"} renk={hes?renk(netTas):undefined} alt={hes?"Taş geliri − taş giderleri":"Mizan yüklenince görünür"}/>
             <RpKpi T={T} ad="KABA FARK (HAS)" deger={rpF(tum.sonuc,1)} renk={renk(tum.sonuc)} alt="İşçilik + maden − masraf"/>
-          </div>
-          <RpMizanDenge T={T} v={v} miz={kayit}/>
-          <RpKart T={T} baslik="AYLIK TABLO (satış brüt gr · diğer sütunlar HAS)">
+          </div>}
+          {G("mizan") && <RpMizanDenge T={T} v={v} miz={kayit}/>}
+          {G("mizan") && <RpKart T={T} baslik="AYLIK TABLO (satış brüt gr · diğer sütunlar HAS)">
             <div style={{ overflowX:"auto" }}>
               <table style={{ width:"100%", borderCollapse:"collapse", minWidth:480 }}>
                 <thead><tr><th style={{ ...th, textAlign:"left" }}>Ay</th><th style={th}>Satış (brüt gr)</th><th style={th}>İşçilik</th><th style={th}>Maden</th><th style={th}>Masraf</th><th style={th}>Kaba fark</th></tr></thead>
@@ -8190,19 +8210,19 @@ function RaporKarlilik({ T, GH }) {
               </div>
             )}
             <div style={{ fontSize:11, color:T.dim||T.sub, marginTop:8, lineHeight:1.5 }}>"Kaba fark" yönetim hesabıdır, muhasebe sonucu değildir. Muhasebe sonucu için aşağıdaki mizan tabanlı gelir tablosuna bak.</div>
-          </RpKart>
-          <BrutSatisKarti T={T} satislar={v.satislar} aylik={v.aylik}/>
-          {AKTIF_SIRKET_ONEK==="" && <VerimlilikPaneli T={T} depo={v.depo}/>}
-          <IscAnaliz T={T} satislar={v.satislar}/>
-          <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(300px,1fr))", gap:12 }}>
+          </RpKart>}
+          {!bol && <BrutSatisKarti T={T} satislar={v.satislar} aylik={v.aylik} oz={v.ozet}/>}
+          {G("verim") && AKTIF_SIRKET_ONEK==="" && <VerimlilikPaneli T={T} depo={v.depo}/>}
+          {G("satis") && <IscAnaliz T={T} satislar={v.satislar}/>}
+          {G("mizan") && <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(300px,1fr))", gap:12 }}>
             <RpKart T={T} baslik="AYLIK KABA FARK (HAS)"><RpSutun T={T} renk={RP_RENK[2]} veri={aylik.map(x=>({ e:rpAyAd(x.a).split(" ")[0], v:x.o.sonuc }))}/></RpKart>
             <RpKart T={T} baslik="MÜŞTERİ BAZINDA İŞÇİLİK (HAS)">
               <RpYatay T={T} renk={RP_RENK[1]} satirlar={musteri.map(m=>({ ad:m.ad, v:m.isc, alt:(m.hasGr>0?"%"+rpF(m.isc/m.hasGr*100,1)+" işç.":"") + (m.maden<0?" · maden "+rpF(m.maden,1):"") }))} fmt={(x)=>rpF(x,1)}/>
             </RpKart>
-          </div>
+          </div>}
         </div>
       )}
-      {v.mizanlar.length>0 && (
+      {G("mizan") && v.mizanlar.length>0 && (
         <div style={{ marginTop:6 }}>
           <div style={{ display:"flex", gap:8, alignItems:"center", marginBottom:8 }}>
             <span style={{ fontSize:12, color:T.sub, fontWeight:700 }}>Mizan:</span>
@@ -8342,7 +8362,7 @@ function BspMuhEk({ T, GH, sek, usdTry, onGit }) {
   const hesaplar = (kasa && kasa.hesaplar) || [];
   useEffect(() => { if (!kasa && sek !== "guncel" && sek !== "kasa") dene(() => bspRpc("muh_hesap_hareket", { p_hesap: null, p_limit: 1 }), setKasa, { hesaplar: [], hareketler: [] }); }, [sek]);
 
-  const kart = { background: T.id === "beyaz" ? "#fff" : T.card, border: "1px solid " + T.border, borderRadius: 14, overflow: "hidden" };
+  const kart = { background: T.id === "beyaz" && !T.cam ? "#fff" : T.card, border: "1px solid " + T.border, borderRadius: 14, overflow: "hidden" };
   const kBas = { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, padding: "15px 20px 8px", fontSize: 15, fontWeight: 700 };
   const altB = { fontSize: 12, color: T.sub, fontWeight: 500 };
   const dug = { background: "transparent", border: "1px solid " + T.border, borderRadius: 10, padding: "7px 13px", fontSize: 13, fontWeight: 600, color: T.text, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" };
@@ -8687,6 +8707,285 @@ function mskDenetimHesapla(d) {
   }
   return sonuc;
 }
+// ═══ MSK · KASA & MUHASEBE — "cam" tasarımı (23 Ara 2026) ═══
+// Yalnız MSK Kasa & Muhasebe ekranı bu temayı alır; BSP ve diğer sayfalar kendi temasında kalır. Renkler nötr gri, kırmızı yalnız eksi değerlerde.
+function kmTema(T) {
+  const a = psTemaAcik(T); const k = a ? "rgba(24,25,27,0.11)" : "rgba(255,255,255,0.13)", y = a ? "#18191b" : "#f0f0f1";
+  return { ...T, cam:true, id: a ? "beyaz" : "cam", bg2: a ? "#f4f4f5" : "#1b1c1e", gold:y, text:y, sub: a ? "#595b60" : "#a6a8ad", dim: a ? "#66686d" : "#989a9f", card:"var(--kmc)", border:k, header:"var(--kmc2)", headerBorder:k,
+    btnBg:"var(--kmc2)", btnBorder:k, accent:y, danger: a ? "#b3271e" : "#ff9488", success:y, info:y, sut: a ? "#3b3d42" : "#d3d5d9", sut2: a ? "#a9abb0" : "#6d7076" };
+}
+// Eski ekranlardaki sabit renkleri cam temasında nötre çevirir: kırmızı/uyarı → tek kırmızı, yeşil → yazı rengi, diğerleri gri tonlar. Diğer temalarda rengi aynen döndürür.
+const KM_KIR = /^#(e85a4f|b3392f|c0392b|d0584b|ef5a4f|b3382c|e0776c|c8261b|d9675d|e0952f|b8641c|e0954a|e8a33a|c9a24a)$/i, KM_YES = /^#(1f7a4d|6abf69|2e7d32|2e9d6a|6aa57f|6abf8f|5fbf8f|4a9a4a|4cc27a)$/i;
+const KM_TON = { "6b7a8f":0, "7d8aa0":0, "2f7fb8":1, "5b9bd5":1, "5b7fa6":1, "7c6abf":2, "6b5fb5":2, "b9739b":2, "c27ba0":2, "a78bfa":3, "e8833a":3, "8f8a7c":4, "b8b09a":4, "b86a3a":4, "d08a4a":2, "7a6fb0":3, "4f9aa8":4 };
+function kmR(T, x) {
+  if (!T || !T.cam || typeof x !== "string") return x;
+  if (KM_KIR.test(x)) return T.danger; if (KM_YES.test(x)) return T.text;
+  if (/^#/.test(x)) { const i = KM_TON[x.slice(1).toLowerCase()]; return (T.id === "beyaz" ? ["#54575d","#6a6d74","#a3a6ac","#85888f","#bcbec3"] : ["#c3c6cb","#9a9da4","#6c6f76","#aeb1b7","#565960"])[i === undefined ? 1 : i]; }
+  return x.replace(/rgba\((\d+), ?(\d+), ?(\d+), ?([\d.]+)\)/g, (t, q, g, b, a) => (q > 170 && g < 100 && b < 100) || (q === g && g === b) ? t : "rgba(128,128,128," + a + ")");
+}
+// "AYLIK TABLO (HAS)" → "Aylık tablo (has)"
+function kmBas(T, b) { if (!T.cam || typeof b !== "string") return b; const x = b.replace(/^[^\p{L}\p{N}(]+/u, "").replace(/[A-ZÇĞİÖŞÜÂ]{3,}/g, k => /^(TL|USD|EUR|MSK|BSP)$/.test(k) ? k : k.toLocaleLowerCase("tr")).replace(/(^|[ /(])(VE|İL|YE)(?=[ /)])/g, (m) => m.toLocaleLowerCase("tr")); return x.charAt(0).toLocaleUpperCase("tr") + x.slice(1); }
+function kmZemin(a) { // buzlu camın arkasındaki sade yüzeyler (tek sefer çizilen arka plan görseli)
+  const R = a ? [["#ffffff",.85,"#d5d7d9",.5],["#c9cbce",.75,"#f4f5f5",.3],["#bfc2c5",.62,"#f7f7f8",.4]] : [["#303236",.85,"#17181a",.5],["#3a3c40",.75,"#141517",.3],["#26282b",.62,"#2e3034",.4]];
+  const Y = [["0","0","1","1"],["1","0","0","1"],["0","1","1","0"]], P = ["bM640-40 980-60 830 210z","aM980-60 1260 120 830 210z","cM1260 120 1240 470 830 210z","bM830 210 1240 470 900 610z","aM830 210 900 610 560 420z","cM640-40 830 210 560 420 480 130z","cM900 610 1240 470 1160 860 820 880z","aM-40 520 210 440 330 700 90 860z","bM210 440 480 620 330 700z","cM330 700 480 620 520 860 90 860z"];
+  const s = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMid slice"><rect width="1200" height="800" fill="' + (a ? "#eceded" : "#131415") + '"/><defs>' + R.map((r, i) => '<linearGradient id="' + "abc"[i] + '" x1="' + Y[i][0] + '" y1="' + Y[i][1] + '" x2="' + Y[i][2] + '" y2="' + Y[i][3] + '"><stop offset="0" stop-color="' + r[0] + '" stop-opacity="' + r[1] + '"/><stop offset="1" stop-color="' + r[2] + '" stop-opacity="' + r[3] + '"/></linearGradient>').join("") + '</defs><g stroke="#fff" stroke-opacity="' + (a ? .85 : .08) + '" stroke-width="1.2">' + P.map(p => '<path fill="url(#' + p[0] + ')" d="' + p.slice(1) + '"/>').join("") + "</g></svg>";
+  return "url(\"data:image/svg+xml," + encodeURIComponent(s) + "\")";
+}
+const KM_ZEMIN = {};
+function kmStil(T) {
+  const a = T.id === "beyaz"; const z = KM_ZEMIN[a] || (KM_ZEMIN[a] = kmZemin(a));
+  return `.km-cam{--vurgu:${T.text};--vurgu-rgb:${a ? "24,25,27" : "240,240,241"};--kmc:linear-gradient(155deg,${a ? "rgba(255,255,255,.86),rgba(255,255,255,.6) 45%" : "rgba(58,60,64,.8),rgba(38,40,43,.68) 45%"});--kmc2:${a ? "rgba(255,255,255,.72)" : "rgba(255,255,255,.09)"};--kmk:${a ? "rgba(255,255,255,.92)" : "rgba(255,255,255,.14)"};--kmg:${a ? "rgba(24,25,32,.12)" : "rgba(0,0,0,.45)"};--kms:${T.sut};color:${T.text};font-family:"Hanken Grotesk",system-ui,-apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;font-size:15px;line-height:1.5;color-scheme:${a ? "light" : "dark"}}
+.km-cam::before{content:"";position:fixed;top:var(--am-h,0px);left:0;right:0;bottom:0;background:${z} center/cover no-repeat ${a ? "#eceded" : "#131415"};pointer-events:none}
+.km-cam>*{position:relative}
+.km-cam input,.km-cam select,.km-cam textarea,.km-cam button{font-family:inherit}
+.km-cam [style*="--kmc)"]:not(input):not(select):not(textarea):not(button):not(label){border-radius:18px!important;border-color:var(--kmk)!important;box-shadow:inset 0 1px 0 var(--kmk),0 16px 34px -20px var(--kmg)!important}
+.km-p,.km-yan{background:var(--kmc);border:1px solid var(--kmk);box-shadow:inset 0 1px 0 var(--kmk),0 18px 40px -18px var(--kmg),0 2px 6px -2px var(--kmg);border-radius:20px}
+.km-p{padding:22px;min-width:0}.km-say{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;align-content:start}.km-say>*{min-width:0}.km-say *{box-sizing:border-box}
+.km-say button{color:inherit;background:none;border:0;padding:0;text-align:left;cursor:pointer;font:inherit}
+.km-cam :focus-visible,.km-say :focus-visible{outline:2px solid ${T.text};outline-offset:2px}
+.km-ust{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.km-ust h1{margin:0;font-size:24px;font-weight:800;letter-spacing:-.02em}
+.km-ay{display:flex;align-items:center;background:var(--kmc);border:1px solid var(--kmk);border-radius:14px}.km-ay button{width:44px;height:44px;text-align:center;font-size:20px}.km-ay button:disabled{opacity:.3;cursor:default}.km-ay span{min-width:112px;text-align:center;font-weight:700}
+.km-dev{margin:0;font-size:clamp(44px,7vw,76px);font-weight:800;letter-spacing:-.045em;line-height:1}.km-dev.k{font-size:clamp(30px,4.4vw,42px)}.km-dev small{font-size:17px;font-weight:600;letter-spacing:0;color:${T.sub}}
+.km-cam>:not(.km-yan):not(.km-cip):not(.km-say):not([style*="fixed"]):not(:has(.km-say)){zoom:1.05}
+.km-uy{margin:14px 0 0;padding:12px 14px;border-radius:12px;border:1px dashed ${T.danger};font-size:14.5px;max-width:80ch}
+.km-iki{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:20px;align-items:start}
+.km-pb{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:12px;flex-wrap:wrap}.km-pb h2{margin:0;font-size:17px;font-weight:700}.km-sub{margin:0;color:${T.sub};font-size:14px}.km-eks{color:${T.danger}}
+.km-akis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin-top:26px}.km-say .km-akis button{display:grid;grid-template-rows:20px 170px auto;gap:6px;text-align:center;border-radius:12px;padding:4px 2px}.km-say .km-akis button:hover,.km-say .km-graf button:hover,.km-say button.km-sat:hover{background:var(--kmc2)}
+.km-akis .t{position:relative}.km-akis i{position:absolute;left:10%;right:10%;border-radius:7px;min-height:3px;background:var(--kms)}.km-akis .n i{opacity:.28}.km-akis .z i{background:${T.danger}}.km-akis b{font-size:14px}.km-akis span{font-size:13px;color:${T.sub};line-height:1.25}
+.km-graf{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:5px}.km-say .km-graf>*{display:grid;text-align:center;border-radius:10px;padding:4px 0}.km-graf .y{height:var(--h,96px);display:grid;align-content:end;border-bottom:1px solid ${T.border}}.km-graf .a{height:62px}.km-graf i{display:block;width:68%;margin:0 auto;border-radius:5px;background:var(--kms);opacity:.3}.km-graf .a i{background:${T.danger}}.km-graf .on i{opacity:1}.km-graf span{font-size:13px;color:${T.sub};padding-top:3px}.km-graf .on span{color:${T.text};font-weight:700}.km-graf .bos{opacity:.45}
+.km-sat,.km-say button.km-sat{display:grid;grid-template-columns:minmax(0,1fr) auto 12px;gap:12px;align-items:center;width:100%;min-height:54px;padding:9px 4px;border-top:1px solid ${T.border}}.km-sat:first-child{border-top:0!important}.km-say button.km-sat:hover{border-radius:10px}.km-sat b{font-weight:700;white-space:nowrap;text-align:right;min-width:92px}.km-sat small{display:block;color:${T.sub};font-size:13.5px;font-weight:400;white-space:normal}.km-sat .ok{color:${T.sub};font-size:18px}.km-sat.top>span:first-child{font-weight:800}.km-sat.top b{font-size:19px;font-weight:800}
+.km-tah{display:inline-block;font-size:13px;font-weight:600;border:1px dashed ${T.sub};border-radius:6px;padding:0 6px;margin-left:6px;color:${T.sub}}.km-cub{height:5px;border-radius:6px;background:${T.border};margin-top:6px;overflow:hidden}.km-cub i{display:block;height:100%;border-radius:6px;background:var(--kms)}.km-cub i.e{background:${T.danger}}
+.km-cip{display:flex;gap:4px;overflow-x:auto;padding:5px;border-radius:16px;background:var(--kmc);border:1px solid var(--kmk);margin-bottom:18px;scrollbar-width:none;box-shadow:inset 0 1px 0 var(--kmk),0 12px 28px -20px var(--kmg)}.km-cip::-webkit-scrollbar{display:none}.km-say .km-cip{margin-bottom:0}.km-cip button,.km-say .km-cip button{flex:none;border:0;background:none;cursor:pointer;border-radius:12px;padding:10px 14px;font-size:15px;font-weight:600;color:${T.sub}}.km-cip button:hover{color:${T.text}}.km-cip button[aria-pressed=true],.km-say .km-cip button[aria-pressed=true]{background:var(--kmc2);color:${T.text};box-shadow:inset 0 1px 0 var(--kmk),0 4px 12px -5px var(--kmg)}
+.km-tabk{overflow-x:auto}.km-tab{width:100%;border-collapse:collapse}.km-tab th,.km-tab td{padding:10px 8px;text-align:right;white-space:nowrap;border-top:1px solid ${T.border};font-size:15px}.km-tab thead th{border:0;color:${T.sub};font-size:13.5px;font-weight:600}.km-tab th:first-child,.km-tab td:first-child{text-align:left;white-space:normal;padding-left:4px}.km-tab tfoot td{font-weight:800}.km-say .km-tab button{text-decoration:underline;font-weight:600;min-height:32px}
+.km-gir{width:100%;border:1px solid var(--kmk);background:var(--kmc2);color:${T.text};border-radius:12px;padding:12px 14px;font-size:16px;margin-bottom:8px}
+.km-say button.km-dug,.km-dug{background:${T.text};color:${T.bg2};border:0;border-radius:12px;padding:12px 18px;font-weight:700;font-size:15px;cursor:pointer}
+.km-yan{padding:12px}.km-yan>b{display:block;font-size:20px;font-weight:800;padding:8px 12px 12px;letter-spacing:-.02em}.km-yan button{display:block;width:100%;text-align:left;background:none;border:0;cursor:pointer;padding:12px;border-radius:12px;font-size:15px;font-weight:600;color:${T.sub}}.km-yan button:hover{color:${T.text};background:var(--kmc2)}.km-yan button[aria-current=page]{color:${T.text};background:var(--kmc2);box-shadow:inset 0 1px 0 var(--kmk),0 4px 12px -5px var(--kmg)}
+@media(min-width:901px){.km-cam{display:grid;grid-template-columns:196px minmax(0,1240px);column-gap:22px;align-items:start;justify-content:center}.km-cam>.km-yan{grid-column:1;grid-row:1 / span 400;position:sticky;top:calc(var(--am-h,0px) + 14px)}.km-cam>:not(.km-yan){grid-column:2;min-width:0}.km-p,.km-yan{backdrop-filter:blur(20px) saturate(1.4);-webkit-backdrop-filter:blur(20px) saturate(1.4)}}
+@media(max-width:900px){.km-cam>.km-yan{position:sticky;top:calc(var(--am-h,0px) + 6px);z-index:5;display:flex;gap:2px;overflow-x:auto;padding:5px;margin-bottom:14px;border-radius:16px;scrollbar-width:none;background:${a ? "rgba(247,247,248,.96)" : "rgba(38,40,43,.97)"}}.km-yan::-webkit-scrollbar{display:none}.km-yan>b{display:none}.km-yan button{width:auto;flex:none;padding:10px 11px;font-size:14.5px;white-space:nowrap}.km-p{padding:17px 15px}.km-say{gap:16px}.km-iki{gap:16px}}
+@media(max-width:600px){.km-akis{gap:2px}.km-akis b{font-size:13px;letter-spacing:-.02em}}
+@media(prefers-reduced-transparency:reduce){.km-p,.km-yan{background:${T.bg2};backdrop-filter:none;-webkit-backdrop-filter:none}}`;
+}
+let KM_FONT = false;
+function KmStil({ T }) {
+  useEffect(() => { if (KM_FONT) return; KM_FONT = true; try { const l = document.createElement("link"); l.rel = "stylesheet"; l.href = "https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&display=swap"; document.head.appendChild(l); } catch {} }, []);
+  return <style>{kmStil(T)}</style>;
+}
+// Kasa sayfasına verilecek tema ve düğme stilleri — BSP'de aynen eskisi döner
+function kmGiydir(T0, GH, BG, RD, IS) {
+  if (AKTIF_SIRKET_ONEK !== "") return [T0, GH, BG, RD, IS];
+  const T = kmTema(T0), d = { borderRadius:12, padding:"9px 15px", fontSize:14, fontWeight:600, cursor:"pointer" };
+  return [T, { ...d, background:"var(--kmc2)", border:"1px solid " + T.border, color:T.text }, { ...d, background:T.text, border:"none", color:T.bg2, fontWeight:700 }, { ...d, background:"transparent", border:"1px solid " + T.border, color:T.danger }, { ...IS, background:"var(--kmc2)", border:"1px solid " + T.border, borderRadius:12, color:T.text, fontSize:15, fontFamily:"inherit" }];
+}
+// ── küçük parçalar ──
+const kmF = (x, d = 1) => rpF(x, d).replace("-", "−"), kmI = (x, d = 1) => (x > 0 && kmF(x, d) !== kmF(0, d) ? "+" : "") + kmF(x, d);
+const kmTop = (l, g) => l.reduce((t, x) => t + (Number(g(x)) || 0), 0);
+const KM_AD = ["Ocak","Şubat","Mart","Nisan","Mayıs","Haziran","Temmuz","Ağustos","Eylül","Ekim","Kasım","Aralık"];
+const kmAyUzun = (a) => a ? KM_AD[Number(a.slice(5, 7)) - 1] + " " + a.slice(0, 4) : "";
+function KmP({ baslik, alt, children }) { return <section className="km-p">{baslik && <div className="km-pb"><h2>{baslik}</h2>{alt && <span className="km-sub">{alt}</span>}</div>}{children}</section>; }
+function KmSat({ ad, d, d2, alt, c, eks, top, tah, onClick }) {
+  const K = onClick ? "button" : "div";
+  return (<K className={"km-sat" + (top ? " top" : "")} onClick={onClick}>
+    <span>{ad}{tah && <span className="km-tah">tahmin</span>}{alt && <small>{alt}</small>}{c != null && <span className="km-cub" style={{ display:"block" }}><i className={eks ? "e" : ""} style={{ width:Math.max(1, Math.min(100, c)) + "%" }}/></span>}</span>
+    <b className={eks ? "km-eks" : ""}>{d}{d2 && <small>{d2}</small>}</b><span className="ok" aria-hidden="true">{onClick ? "›" : ""}</span></K>);
+}
+function KmAySec({ aylar, ay, onSec, baslik }) {
+  const i = aylar.indexOf(ay);
+  return (<div className="km-ust"><h1>{baslik}</h1>{aylar.length > 0 && <div className="km-ay"><button aria-label="Önceki ay" disabled={i <= 0} onClick={() => onSec(aylar[i - 1])}>‹</button><span>{kmAyUzun(ay)}</span><button aria-label="Sonraki ay" disabled={i >= aylar.length - 1} onClick={() => onSec(aylar[i + 1])}>›</button></div>}</div>);
+}
+// l: [[ay, değer]] — seçili ayın yılı, 12 sütun; verisi olmayan ay soluk
+function KmGraf({ l, ay, onSec, h = 96, birim = "" }) {
+  const yil = (ay || (l.length ? l[l.length - 1][0] : "")).slice(0, 4), m = Object.fromEntries(l), d = KM_AD.map((_, i) => { const a = yil + "-" + String(i + 1).padStart(2, "0"); return [a, m[a]]; });
+  const mx = Math.max(1e-9, ...d.map(x => Math.abs(x[1] || 0))), ek = d.some(x => x[1] < 0);
+  return (<div className="km-graf" style={{ "--h":h + "px" }}>{d.map(([a, x], i) => { const var_ = x !== undefined, K = onSec && var_ ? "button" : "div"; return (
+    <K key={a} className={(a === ay ? "on" : "") + (var_ ? "" : " bos")} title={KM_AD[i] + (var_ ? ": " + kmF(x) + birim : ": veri yok")} aria-label={onSec && var_ ? KM_AD[i] + " " + kmF(x) + birim : undefined} onClick={onSec && var_ ? () => onSec(a) : undefined}>
+      <div className="y">{x > 0 && <i style={{ height:Math.max(3, x / mx * (h - 4)) }}/>}</div>{ek && <div className="a">{x < 0 && <i style={{ height:Math.min(60, Math.max(3, -x / mx * (h - 4))) }}/>}</div>}<span>{KM_AD[i].slice(0, 3)}</span></K>); })}</div>);
+}
+function KmTablo({ kolon, satir, toplam }) {
+  return (<div className="km-tabk"><table className="km-tab"><thead><tr>{kolon.map(k => <th key={k}>{k}</th>)}</tr></thead><tbody>{satir.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>)}</tbody>{toplam && <tfoot><tr>{toplam.map((c, j) => <td key={j}>{c}</td>)}</tr></tfoot>}</table></div>);
+}
+// ── AYLIK HESAP: satış + gider raporu + mizan gelirleri (MskAylikOzet "kaba fark (taş dahil)" ile aynı formül) ──
+function kmHesap(v, agT) {
+  if (!v) return null;
+  const ag = agT ? ayGelirBirlestir(agT, v.mizanlar) : {}, kap = rpKapanisTurleri(v.giderler), tasT = {};
+  v.giderler.forEach(s => { if (kap.has(s[1]) || !rpTasTuru(s[1])) return; const a = s[0].slice(0, 7), m = tasT[a] || (tasT[a] = {}); m[s[1]] = (m[s[1]] || 0) + s[5]; });
+  return rpAyListe(v.giderler, v.satislar).map(ay => {
+    const o = rpOzet(v.giderler, v.satislar, ay, false), b = rpOzet(v.giderler, v.satislar, ay, true, v.ozet), G = ag[ay] || null;
+    const x = { ay, isc:o.isc, mil:o.maden, iade:G ? -(G.iade || 0) : 0, tas:G ? (G.tas || 0) + (G.mine || 0) + (G.yay || 0) : 0, G, gider:-(o.gider + o.tasGider), gr:b.hasGr, sat:b.defter ? b.defter.sat : b.hasGr, iadeGr:b.defter ? b.defter.iade : null, iadeSon:kmIadeSon(v.ozet, ay),
+      kalem:Object.entries({ ...o.turler, ...(tasT[ay] || {}) }).filter(k => Math.abs(k[1]) > 0.005).sort((p, q) => q[1] - p[1]), mus:Object.values(b.musteri).sort((p, q) => q.hasGr - p.hasGr), ayar:Object.entries(b.ayar).sort((p, q) => q[1].hasGr - p[1].hasGr),
+      tahmin:!!(agT && G && ay <= (agT.tahminSon || "")) };
+    // Yüklenen "Aylık Karşılaştırmalı Satışlar" defter özetinden yeniyse net gram ondan alınır
+    const an = kmTop(Object.values((v.aylik || {})[ay] || {}).filter(q => q && typeof q === "object"), q => q.gr), dn = kmTop(Object.values(((v.ozet || {}).ayarGr || {})[ay] || {}), q => q);
+    if (x.iadeSon !== "" && an > dn + 1) { x.gr = an; x.iadeGr = x.sat > an ? x.sat - an : null; x.iadeSon = ""; }
+    // İade işçiliği müşteri ve ayar bazında kayıtlı değil: iade gramına göre paylaştırılır (tahmin)
+    x.payIade = (g) => x.iadeGr > 0 && g > 0 ? x.iade * Math.min(1, g / x.iadeGr) : 0;
+    x.net = x.isc + x.iade + x.mil; x.kar = x.net + x.tas + x.gider; return x;
+  });
+}
+// "" = ayın iadeleri tam; "2026-11-05" = o güne kadar; "yok" = bu ay için iade verisi yok
+function kmIadeSon(oz, ay) { const s = oz && oz.sonKayit; if (!s) return "yok"; const sg = new Date(Number(ay.slice(0, 4)), Number(ay.slice(5, 7)), 0).getDate(); return s.slice(0, 7) > ay || s >= ay + "-" + sg ? "" : s.slice(0, 7) === ay ? s : "yok"; }
+function KmIadeNot({ x }) { if (!x.iadeSon) return null; return <p className="km-uy">{x.iadeSon === "yok" ? "Bu ayın iadeleri henüz yüklenmedi, satış iadesiz görünüyor." : "İadeler yalnız " + Number(x.iadeSon.slice(8)) + " " + kmAyUzun(x.ay).split(" ")[0] + "’a kadar biliniyor. Sonraki iadeler düşülmedi, net satış burada görünenden düşük olacak."}</p>; }
+function useKm() { // rapor verisi + taş geliri tablosu (Karlılık yetkisi yoksa taş geliri boş kalır)
+  const [v] = useRpVeri(); const [ag, setAg] = useState(YK_ONB.aygelir || null); const [hazir, setHazir] = useState(!!YK_ONB.aygelir);
+  useEffect(() => { let i = false; if (!izinHassas("karlilik")) { setHazir(true); return; } ykOku("aygelir").then(d => { if (!i) setAg(d || null); }).catch(() => {}).finally(() => { if (!i) setHazir(true); }); return () => { i = true; }; }, []);
+  const l = useMemo(() => (v && hazir) ? kmHesap(v, ag) : null, [v, ag, hazir]);
+  return [v, l];
+}
+let KM_AY = ""; // seçili ay: sekmeler arasında korunur
+function useKmAy(l) { const [s, setS] = useState(KM_AY); const son = l && l.length ? l[l.length - 1].ay : ""; const ay = l && l.some(x => x.ay === s) ? s : son; return [ay, (a) => { KM_AY = a; setS(a); }]; }
+function KmAciklama({ T, n, k, g }) { return (<div style={{ border:"1px solid " + T.border, borderRadius:14, padding:"14px 16px", marginTop:18 }}><b style={{ fontSize:15 }}>Nasıl hesaplandı?</b><div style={{ fontSize:14.5, marginTop:5 }}>{n}</div><div style={{ fontSize:14, color:T.sub, marginTop:8 }}>Kaynak: {k}{g ? " · " + g : ""}</div></div>); }
+// Rakama dokununca açılan paneller
+function kmAc(T, v, l, a, ne) {
+  const x = l.find(q => q.ay === a), B = kmAyUzun(a), sar = (c) => <div className="km-say" style={{ gap:0 }}>{c}</div>; if (!x) return;
+  if (ne === "isc") rpDetayAc("İşçilik, " + B, () => sar(<><KmSat ad="Satış işçiliği" d={kmF(x.isc)}/><KmSat ad="İşçilik iadesi" d={kmF(x.iade)} tah={x.tahmin} eks={x.iade < 0}/><KmSat ad="Milyem altı satış" d={kmF(x.mil)} eks={x.mil < 0}/><KmSat ad="Net işçilik" d={kmF(x.net)} top eks={x.net < 0}/>
+    <div style={{ margin:"18px 0" }}><DetaySatisIc T={T} satislar={v.satislar} f0={{ ay:a }}/></div><KmAciklama T={T} n="Satış işçiliğinden iade edilen işçilik ve milyem altı satış kaybı düşülür." k="satış raporu, iade için mizan 610" g={x.tahmin ? "iadenin aylara dağılımı tahmin, yıl toplamı kesin" : ""}/></>));
+  else if (ne === "tas") rpDetayAc("Taş geliri, " + B, () => sar(<>{x.G ? <><KmSat ad="Taş" d={kmF(x.G.tas || 0)}/><KmSat ad="Mine" d={kmF(x.G.mine || 0)}/><KmSat ad="Yay" d={kmF(x.G.yay || 0)}/><KmSat ad="Toplam" d={kmF(x.tas)} top/><KmSat ad="Milyem altı düşülünce" d={kmF(x.tas + x.mil)}/></> : <p className="km-sub">Bu ayın mizanı yüklenince taş geliri görünür.</p>}
+    <div style={{ marginTop:22 }}><KmGraf l={l.filter(q => q.G).map(q => [q.ay, q.tas])} ay={a}/></div><KmAciklama T={T} n="Taşın ve minenin gramı malın ayarıyla hasa çevrilir ve satışta altın gibi geri alınır." k={x.tahmin ? "döküm ekstresi ve tezgah defteri" : "mizan 602"}/></>));
+  else if (ne === "gider") rpDetayAc("Giderler, " + B, () => sar(<><KmGiderListe T={T} v={v} l={l} a={a}/><KmAciklama T={T} n="Aylık kapama fişleri çıkarılmış bütün gider fişleri, kendi günündeki has karşılığıyla toplanır. Taş alımı ve taş düşümü dahildir." k="masraf raporu"/></>));
+  else rpDetayAc("Kâr, " + B, () => sar(<><KmHesapSat T={T} v={v} l={l} a={a}/><KmAciklama T={T} n={kmF(x.net) + " + " + kmF(x.tas) + " − " + kmF(-x.gider) + " = " + kmF(x.kar)} k="satış raporu, masraf raporu, mizan" g={!x.G ? "taş geliri henüz yok" : x.tahmin ? "iade dağılımı tahmin" : ""}/></>));
+}
+function kmKalemAc(T, v, l, a, ad) {
+  const seri = l.map(q => [q.ay, (q.kalem.find(k => k[0] === ad) || [0, 0])[1]]), t = (seri.find(q => q[0] === a) || [0, 0])[1];
+  const fis = v.giderler.filter(s => s[1] === ad && s[0].startsWith(a)).sort((p, q) => q[5] - p[5]);
+  rpDetayAc(ad + ", " + kmAyUzun(a), () => (<div className="km-say" style={{ gap:0 }}><p className="km-dev k">{kmF(t)} <small>gr has</small></p><p className="km-sub" style={{ margin:"8px 0 18px" }}>Aylık ortalama {kmF(kmTop(seri, q => q[1]) / Math.max(1, seri.length))}</p>
+    <KmGraf l={seri} ay={a}/><h2 style={{ fontSize:17, margin:"24px 0 6px" }}>{fis.length} fiş</h2>{fis.slice(0, 80).map((s, i) => <KmSat key={i} ad={String([s[2], s[3], s[4]].find(q => typeof q === "string" && q.trim()) || ad)} alt={new Date(s[0]).toLocaleDateString("tr-TR")} d={kmF(s[5], 2)}/>)}{fis.length > 80 && <p className="km-sub">En büyük 80 fiş gösteriliyor.</p>}</div>));
+}
+function KmGiderListe({ T, v, l, a }) {
+  const x = l.find(q => q.ay === a); const mx = x.kalem.length ? x.kalem[0][1] : 1;
+  const ort = (ad) => { const d = l.filter(q => q.ay !== a); return d.length ? kmTop(d, q => (q.kalem.find(k => k[0] === ad) || [0, 0])[1]) / d.length : 0; };
+  if (!x.kalem.length) return <p className="km-sub">Bu ay için gider kaydı yok.</p>;
+  return <>{x.kalem.map(([ad, d]) => { const o = ort(ad); return <KmSat key={ad} ad={ad} d={kmF(d)} alt={"diğer ayların ortalaması " + kmF(o)} c={d / mx * 100} onClick={() => kmKalemAc(T, v, l, a, ad)}/>; })}</>;
+}
+function KmHesapSat({ T, v, l, a }) {
+  const x = l.find(q => q.ay === a);
+  return (<><KmSat ad="İşçilik" d={kmF(x.net)} alt="iade ve milyem altı düşülmüş" tah={x.tahmin} eks={x.net < 0} onClick={() => kmAc(T, v, l, a, "isc")}/><KmSat ad="Taş, mine, yay" d={x.G ? kmF(x.tas) : "—"} alt={x.G ? "" : "bu ayın mizanı yüklenince eklenir"} onClick={() => kmAc(T, v, l, a, "tas")}/><KmSat ad="Giderler" d={kmF(x.gider)} alt="taş gideri dahil" onClick={() => kmAc(T, v, l, a, "gider")}/><KmSat ad={x.G ? "Kâr" : "Kâr (taş geliri hariç)"} d={kmI(x.kar)} top eks={x.kar < 0} onClick={() => kmAc(T, v, l, a, "kar")}/></>);
+}
+function KmAkis({ T, v, l, a }) {
+  const x = l.find(q => q.ay === a); const s = [["İşçilik", x.isc, "isc"], ["İade", x.iade, "isc"], ["Milyem altı", x.mil, "isc"], ["Taş, mine, yay", x.tas, "tas"], ["Giderler", x.gider, "gider"]]; let y = 0, mx = 0, mn = 0;
+  const g = s.map(q => { const o = y; y += q[1]; mx = Math.max(mx, o, y); mn = Math.min(mn, o, y); return [...q, o, y]; }); g.push(["Kâr", x.kar, "kar", 0, x.kar]); const k = 166 / (mx - mn || 1);
+  return (<div className="km-akis">{g.map(q => { const u = Math.max(q[3], q[4]), d = Math.min(q[3], q[4]); return (<button key={q[0]} onClick={() => kmAc(T, v, l, a, q[2])} className={q[2] === "kar" ? (q[1] < 0 ? "z" : "") : q[1] < 0 ? "n" : ""}><b>{kmF(q[1], 0)}</b><span className="t"><i style={{ top:(mx - u) * k, height:Math.max(3, (u - d) * k) }}/></span><span>{q[0]}</span></button>); })}</div>);
+}
+// Mizandaki yıl kârı (570 + açık 6xx/7xx) ve gider (622 + açık 7xx); aylık rapor toplamıyla karşılaştırmak için
+function kmMizanYil(miz) {
+  if (!miz || !miz.kur || !miz.kur.HAS) return null; const h = rpHesapla(miz.satirlar, miz.kur), k6 = miz.satirlar.find(r => String(r[0]).trim() === "622"), m = String(miz.bit).match(/(\d\d)\/(\d\d)\/(\d\d)/);
+  const g = (kod) => h[kod] ? h[kod].has : 0, cev = (r) => { const t = Number(r[3]) || 0; return r[2] === "HAS" ? t : r[2] === "TL" ? t / miz.kur.HAS : t * (miz.kur[r[2]] || 0) / miz.kur.HAS; };
+  return { son:m ? "20" + m[3] + "-" + m[2] : "", bit:miz.bit, kar:-g("570") - Object.keys(h).filter(k => /^[67]\d\d$/.test(k)).reduce((t, k) => t + g(k), 0), gider:(k6 ? cev(k6) : 0) + Object.keys(h).filter(k => /^7\d\d$/.test(k)).reduce((t, k) => t + g(k), 0) };
+}
+function KmUyari({ T, v, l, a }) {
+  const m = kmMizanYil(rpSonMizan(v.mizanlar)); if (!m || !m.son || m.son.slice(0, 4) !== a.slice(0, 4)) return null;
+  const y = l.filter(q => q.ay.slice(0, 4) === m.son.slice(0, 4) && q.ay <= m.son), rk = kmTop(y, q => q.kar), rg = -kmTop(y, q => q.gider); if (Math.abs(rk - m.kar) < Math.max(50, Math.abs(m.kar) * 0.1)) return null;
+  return (<div className="km-uy"><b>Aylık kârlar mizanla tutmuyor.</b> Raporların yıl toplamı {kmF(rk)}, {m.bit} mizanındaki yıl kârı {kmF(m.kar)} gr has.{m.gider - rg > m.gider * 0.05 ? " Giderler mizanda " + kmF(m.gider) + ", yüklü gider raporunda " + kmF(rg) + ": rapor eksik, gerçek kâr burada görünenden düşük." : ""}</div>);
+}
+function KmKahraman({ T, v, l, a }) {
+  const x = l.find(q => q.ay === a), sonG = v.satislar.concat(v.giderler).filter(s => s[0].startsWith(a)).map(s => s[0]).sort().pop();
+  return (<section className="km-p"><p className={"km-dev" + (x.kar < 0 ? " km-eks" : "")}>{kmI(x.kar)} <small>gr has kâr{x.G ? "" : ", taş geliri hariç"}</small></p>
+    <p style={{ margin:"12px 0 0", fontSize:16, maxWidth:"62ch" }}>{sonG ? Number(sonG.slice(8, 10)) + " " + kmAyUzun(a) + " tarihine kadar" : kmAyUzun(a)} gelir {kmF(x.net + x.tas)}, gider {kmF(-x.gider)} gr has.{x.gr > 0 ? " Net satılan her gramdan " + kmF(x.kar / x.gr * 1000) + " milyem kaldı." : ""}</p><KmUyari T={T} v={v} l={l} a={a}/><KmAkis T={T} v={v} l={l} a={a}/></section>);
+}
+function KmNeden({ T, v, l, a }) {
+  const i = l.findIndex(q => q.ay === a); if (i < 1) return <p className="km-sub">Karşılaştırılacak önceki ay yok.</p>;
+  const x = l[i], o = l[i - 1], r = [["İşçilik (net)", x.net - o.net, "isc"], ["Taş, mine, yay", x.tas - o.tas, "tas"], ["Giderler", x.gider - o.gider, "gider"]].sort((p, q) => Math.abs(q[1]) - Math.abs(p[1])), mx = Math.max(1, ...r.map(q => Math.abs(q[1])));
+  return <>{r.map(q => <KmSat key={q[0]} ad={q[0]} d={kmI(q[1])} eks={q[1] < 0} c={Math.abs(q[1]) / mx * 100} onClick={() => kmAc(T, v, l, a, q[2])}/>)}<KmSat ad="Kâr farkı" d={kmI(x.kar - o.kar)} top eks={x.kar < o.kar}/></>;
+}
+function KmBak({ T, v, l, a, karGor, onGit }) {
+  const x = l.find(q => q.ay === a), diger = l.filter(q => q.ay !== a), r = [];
+  x.kalem.map(([ad, d]) => [ad, d, diger.length ? kmTop(diger, q => (q.kalem.find(k => k[0] === ad) || [0, 0])[1]) / diger.length : d]).filter(k => k[1] - k[2] > 12 && k[1] > k[2] * 1.3).sort((p, q) => (q[1] - q[2]) - (p[1] - p[2])).slice(0, 3).forEach(k => r.push([k[0] + " yüksek", k[2] < 1 ? "Diğer aylarda bu kalem yok gibi" : "Diğer ayların ortalaması " + kmF(k[2]), kmI(k[1] - k[2]), false, () => kmKalemAc(T, v, l, a, k[0])]));
+  if (karGor) { x.mus.filter(m => m.isc + m.maden < -0.05 && m.hasGr > 1).slice(0, 4).forEach(m => r.push([m.ad + " işçilikten zararda", kmF(m.hasGr, 0) + " gr net satış, taş geliri hariç", kmF(m.isc + m.maden), true, () => rpDetayAc("Satışlar, " + m.ad, () => <DetaySatisIc T={T} satislar={v.satislar} f0={{ ay:a, mus:m.ad }}/>)])); if (x.net < 0) r.push(["İşçilik eksiye düştü", "İade ve milyem altı kaybı işçilikten fazla", kmF(x.net), true, () => kmAc(T, v, l, a, "isc")]); }
+  const depo = v.depo.length ? v.depo[v.depo.length - 1] : null, mz = rpHasToplam(rpSonMizan(v.mizanlar));
+  rpAltinSatirlari(depo, mz ? mz.h : null).forEach(q => { if (q.fark != null && Math.abs(q.fark) >= 10) r.push([q.ad + " sayım farkı", "Mizan " + kmF(q.mizan) + ", sayım " + kmF(q.has), kmI(q.fark), q.fark < 0, () => rpDetayAc(q.ad + ", depo sayımı", () => <DetayDepoIc T={T} a={q}/>)]); });
+  const son = l[l.length - 1].ay, bu = new Date(), buAy = bu.getFullYear() + "-" + String(bu.getMonth() + 1).padStart(2, "0"); if (son < buAy) r.unshift(["Son rapor ayı " + kmAyUzun(son), "Yeni satış, gider ve mizan dosyalarını yükleyin", "", false, () => onGit("ayrapor")]);
+  return r.length ? <>{r.map((q, i) => <KmSat key={i} ad={q[0]} alt={q[1]} d={q[2]} eks={q[3]} onClick={q[4]}/>)}</> : <p className="km-sub">Bu ay ortalamanın çok dışına çıkan bir şey yok.</p>;
+}
+// Mizandaki cariler: ad başına tek satır, para birimleri yan yana. + bize borçlu, − biz borçluyuz
+function kmCariler(miz) {
+  if (!miz) return []; const m = {}, PB = { "01":"TL", "02":"USD", "03":"EUR", "10":"HAS", "11":"SLV" };
+  miz.satirlar.forEach(r => { const q = String(r[0]).match(/^(120|320) 001 (\d\d)\\/); if (!q || !r[1]) return; const pb = PB[q[2]] || r[2], ad = String(r[1]).replace(/^'+/, "").trim(), tur = q[1] === "120" ? "Müşteri" : /DÖKÜM|DOKUM|OCAK|RAMAT|EUROCAST/.test(rpUpper(ad)) ? "Dökümcü" : "Satıcı";
+    const c = m[tur + ad] || (m[tur + ad] = { ad, tur, b:{}, h:[] }); c.b[pb] = (c.b[pb] || 0) + (Number(r[5]) || 0); c.h.push({ kod:r[0], pb, borc:r[3] || 0, alacak:r[4] || 0, bak:r[5] || 0 }); });
+  return Object.values(m).filter(c => Object.values(c.b).some(x => Math.abs(x) > 0.05));
+}
+const KM_PB = { HAS:"gr has", USD:"$", EUR:"€", TL:"TL", SLV:"gr gümüş" }, kmPb = (c) => Object.keys(KM_PB).filter(p => Math.abs(c.b[p] || 0) > 0.05);
+function kmCariAc(T, c, onGit) {
+  const p = kmPb(c), has = c.h.find(q => q.pb === "HAS");
+  rpDetayAc(c.ad, () => (<div className="km-say" style={{ gap:18 }}><div>{p.map(q => <p key={q} className={"km-dev k" + (c.b[q] < 0 ? " km-eks" : "")} style={{ marginBottom:6 }}>{kmF(c.b[q], q === "HAS" ? 1 : 0)} <small>{KM_PB[q]}, {c.b[q] < 0 ? "biz borçluyuz" : "bize borçlu"}</small></p>)}</div>
+    {c.tur === "Dökümcü" && has ? <DetayDokumIc T={T} x={{ ad:c.ad, kod:has.kod, borc:has.borc, alacak:has.alacak, bak:has.bak }}/> : <DetayTablo T={T} kolonlar={["Para birimi", "Borç", "Alacak", "Bakiye"]} satirlar={c.h.filter(q => Math.abs(q.borc) + Math.abs(q.alacak) + Math.abs(q.bak) > 0.004).map(q => ({ h:[KM_PB[q.pb] || q.pb, kmF(q.borc, 2), kmF(q.alacak, 2), kmF(q.bak, 2)] }))}/>}
+    <p className="km-sub">Rhino mizanındaki bakiye. Hareketleri ve ekstresi Cari hesaplar sekmesindedir.</p></div>));
+}
+function KmCariler({ T }) {
+  const [v] = useRpVeri(); const [f, setF] = useState("Hepsi"), [q, setQ] = useState(""), [n, setN] = useState(40);
+  if (!v) return <p className="km-sub">Yükleniyor…</p>;
+  const miz = rpSonMizan(v.mizanlar), C = kmCariler(miz); if (!miz) return <div className="km-say"><KmP><p className="km-sub">Cari bakiyeler için önce mizan yükleyin.</p></KmP></div>;
+  const kur = miz.kur || {}, hs = (c) => kmTop(kmPb(c), p => Math.abs(c.b[p] || 0) * (p === "HAS" ? 1 : kur.HAS ? (p === "TL" ? 1 : kur[p] || 0) / kur.HAS : 0));
+  const l = C.filter(c => (f === "Hepsi" || c.tur === f) && c.ad.toLocaleLowerCase("tr").includes(q.toLocaleLowerCase("tr"))).sort((a, b) => hs(b) - hs(a)), mx = Math.max(1, ...C.map(c => Math.abs(c.b.HAS || 0)));
+  const T1 = (t, p) => kmTop(C.filter(c => c.tur === t), c => c.b[p]), kutu = (t, b) => { const h = T1(t, "HAS"), u = T1(t, "USD"), e = T1(t, "EUR"); return (<KmP key={t}><p className={"km-dev k" + (h < 0 ? " km-eks" : "")}>{kmF(h)} <small>gr has</small></p><p className="km-sub" style={{ marginTop:6 }}>{b}{Math.abs(u) > 1 ? ", ayrıca " + kmF(u, 0) + " $" : ""}{Math.abs(e) > 1 ? " ve " + kmF(e, 0) + " €" : ""}</p></KmP>); };
+  return (<div className="km-say"><div className="km-ust"><h1>Cariler</h1><span className="km-sub">{miz.bit} mizanı, eksi: biz borçluyuz</span></div><div className="km-iki">{kutu("Müşteri", "Müşteriler")}{kutu("Dökümcü", "Dökümcü, ocak, ramat")}{kutu("Satıcı", "Satıcılar")}</div>
+    <div className="km-cip">{["Hepsi", "Müşteri", "Dökümcü", "Satıcı"].map(x => <button key={x} aria-pressed={f === x} onClick={() => { setF(x); setN(40); }}>{x}</button>)}</div>
+    <KmP><input className="km-gir" aria-label="Cari ara" placeholder="Cari ara" value={q} onChange={e => { setQ(e.target.value); setN(40); }}/>{l.slice(0, n).map(c => { const p = kmPb(c); return <KmSat key={c.tur + c.ad} ad={c.ad} alt={c.tur} d={kmF(c.b[p[0]], p[0] === "HAS" ? 1 : 0) + " " + (p[0] === "HAS" ? "gr" : KM_PB[p[0]])} d2={p.slice(1).map(z => kmF(c.b[z], 0) + " " + KM_PB[z]).join(" · ")} eks={c.b[p[0]] < 0} c={c.b.HAS ? Math.abs(c.b.HAS) / mx * 100 : null} onClick={() => kmCariAc(T, c)}/>; })}
+      {!l.length && <p className="km-sub">Bu isimde cari yok.</p>}{l.length > n && <button className="km-dug" style={{ marginTop:14 }} onClick={() => setN(n + 100)}>Devamını göster ({l.length - n})</button>}</KmP></div>);
+}
+function KmAltin({ T, v, onGit }) {
+  const miz = rpSonMizan(v.mizanlar), mz = rpHasToplam(miz); if (!mz) return <p className="km-sub">Mizan yüklenince altının nerede olduğu görünür.</p>;
+  const C = kmCariler(miz), al = kmTop(C.filter(c => c.tur === "Müşteri"), c => c.b.HAS), dk = C.filter(c => c.tur === "Dökümcü" && c.b.HAS).sort((a, b) => a.b.HAS - b.b.HAS), db = kmTop(dk, c => c.b.HAS), mx = Math.max(mz.stok, Math.abs(al), Math.abs(db), 1);
+  const ad4 = C.filter(c => c.tur === "Müşteri" && c.b.HAS > 1).sort((a, b) => b.b.HAS - a.b.HAS).slice(0, 4).map(c => c.ad + " " + kmF(c.b.HAS)).join(" · "); const hes = (b, on, t) => () => rpDetayAc(b, () => <DetayMizanIc T={T} miz={miz} onek={on} ters={t}/>);
+  return (<><KmSat ad="Stok (mal ve taş)" d={kmF(mz.stok)} c={mz.stok / mx * 100} eks={mz.stok < 0} onClick={hes("Stok, hesaplar", "153")}/><KmSat ad="Müşterilerde" d={kmF(al)} alt={ad4} c={Math.abs(al) / mx * 100} eks={al < 0} onClick={() => onGit("cari_tum")}/><KmSat ad="Dökümcü, ocak, ramat" d={kmF(db)} alt={dk.length ? "en büyüğü " + dk[0].ad + " " + kmF(dk[0].b.HAS) : ""} c={Math.abs(db) / mx * 100} eks={db < 0} onClick={() => onGit("cari_tum")}/><KmSat ad="Kasa" d={kmF(mz.kasa)} alt="nakit ve altın, has karşılığı" eks={mz.kasa < 0} onClick={hes("Kasa, hesaplar", "100")}/></>);
+}
+function KmOzet({ T, onGit }) {
+  const [v, l] = useKm(); const [ay, setAy] = useKmAy(l); const karIzin = izinHassas("karlilik"), karGor = RP_ACIK && karIzin;
+  if (!v || !l) return <p className="km-sub">Yükleniyor…</p>;
+  const miz = rpSonMizan(v.mizanlar), mz = rpHasToplam(miz);
+  const altin = <KmP baslik="Altın nerede?" alt={miz ? "gr has, " + miz.bit + " mizanı" : ""}><KmAltin T={T} v={v} onGit={onGit}/></KmP>;
+  if (!l.length) return <div className="km-say"><KmAySec aylar={[]} baslik="Özet"/>{altin}<KmP><p className="km-sub">Satış ve gider raporu yüklenince kâr ve gider özeti burada görünür.</p><button className="km-dug" style={{ marginTop:14 }} onClick={() => onGit("ayrapor")}>Rapor yükle</button></KmP></div>;
+  const x = l.find(q => q.ay === ay);
+  return (<div className="km-say"><KmAySec aylar={l.map(q => q.ay)} ay={ay} onSec={setAy} baslik="Özet"/>
+    {karGor ? <KmKahraman T={T} v={v} l={l} a={ay}/> : <KmP><p className="km-dev">{mz ? kmF(mz.stok + mz.alacak + mz.kasa - mz.borc) : "—"} <small>gr has net durum</small></p><p className="km-sub" style={{ marginTop:12, fontSize:16 }}>{kmAyUzun(ay)} net satışı {kmF(x.gr, 0)} gr, gideri {kmF(-x.gider)} gr has.</p>{karIzin && <button className="km-dug" style={{ marginTop:18 }} onClick={() => onGit("karlilik")}>Kârı göster (şifre ister)</button>}</KmP>}
+    <div className="km-iki"><KmP baslik="Bakılması gerekenler" alt={kmAyUzun(ay)}><KmBak T={T} v={v} l={l} a={ay} karGor={karGor} onGit={onGit}/></KmP>{karGor ? <KmP baslik="Önceki aya göre neden değişti?" alt="gr has"><KmNeden T={T} v={v} l={l} a={ay}/></KmP> : altin}</div>
+    <KmP baslik={karGor ? "Aylık kâr" : "Aylık gider"} alt="aya dokunun, seçin"><KmGraf l={l.map(q => [q.ay, karGor ? q.kar : -q.gider])} ay={ay} onSec={setAy} birim=" gr has"/></KmP>{karGor && altin}</div>);
+}
+function KmKar({ T }) {
+  const [v, l] = useKm(); const [ay, setAy] = useKmAy(l); if (!v || !l) return <p className="km-sub">Yükleniyor…</p>;
+  if (!l.length) return <KmP><p className="km-sub">Kâr için satış, gider ve mizan dosyalarını yükleyin.</p></KmP>;
+  const y = l.filter(q => q.ay.slice(0, 4) === ay.slice(0, 4)), T3 = (k) => kmTop(y, q => q[k]);
+  return (<div className="km-say" style={{ marginBottom:20 }}><KmAySec aylar={l.map(q => q.ay)} ay={ay} onSec={setAy} baslik="Kâr"/><KmKahraman T={T} v={v} l={l} a={ay}/><div className="km-iki"><KmP baslik="Hesap" alt={kmAyUzun(ay) + ", gr has"}><KmHesapSat T={T} v={v} l={l} a={ay}/></KmP><KmP baslik="Önceki aya göre neden değişti?" alt="gr has"><KmNeden T={T} v={v} l={l} a={ay}/></KmP></div>
+    <KmP baslik="Aylık kâr" alt="aya dokunun, seçin"><KmGraf l={l.map(q => [q.ay, q.kar])} ay={ay} onSec={setAy} birim=" gr has"/></KmP>
+    <KmP baslik={ay.slice(0, 4) + ", ay ay"} alt="gr has"><KmTablo kolon={["Ay", "Net satış, gr", "Net işçilik", "Taş geliri", "Giderler", "Kâr"]} satir={y.map(q => [kmAyUzun(q.ay).split(" ")[0], kmF(q.gr, 0), kmF(q.net), q.G ? kmF(q.tas) : "—", kmF(q.gider), <span key="k" className={q.kar < 0 ? "km-eks" : ""}>{kmF(q.kar)}</span>])} toplam={["Toplam", kmF(T3("gr"), 0), kmF(T3("net")), kmF(T3("tas")), kmF(T3("gider")), kmF(T3("kar"))]}/></KmP></div>);
+}
+function KmSatis({ T }) {
+  const [v, l] = useKm(); const [ay, setAy] = useKmAy(l); if (!v || !l || !l.length) return <p className="km-sub">{l ? "Satış raporu yüklenmemiş." : "Yükleniyor…"}</p>;
+  const x = l.find(q => q.ay === ay), ac = (b, f0) => () => rpDetayAc(b, () => <DetaySatisIc T={T} satislar={v.satislar} f0={f0}/>);
+  const y = l.filter(q => q.ay.slice(0, 4) === ay.slice(0, 4)), T3 = (k) => kmTop(y, q => q[k]), yz = (a, b) => b > 0 ? "%" + kmF(a / b * 100) : "—";
+  // r: [ad, satış, iade, net, kalan has, tıklama]
+  const tb = (b, r) => { const t = (i) => kmTop(r, q => q[i]); return <KmTablo kolon={[b, "Satış", "İade", "Net gram", "Kalan has", "Milyem"]} satir={r.map(q => [q[5] ? <button key="a" onClick={q[5]}>{q[0]}</button> : q[0], q[1] == null ? "—" : kmF(q[1], 0), q[2] > 0.5 ? <span key="i" className="km-eks">{kmF(-q[2], 0)}</span> : "—", <b key="n">{kmF(q[3], 0)}</b>, <span key="k" className={q[4] < 0 ? "km-eks" : ""}>{kmF(q[4])}</span>, q[3] > 0 ? kmF(q[4] / q[3] * 1000) : ""])} toplam={["Toplam", r.some(q => q[1] != null) ? kmF(t(1), 0) : "—", t(2) > 0.5 ? kmF(-t(2), 0) : "—", kmF(t(3), 0), kmF(t(4)), t(3) > 0 ? kmF(t(4) / t(3) * 1000) : ""]}/>; };
+  const sG = {}; v.satislar.forEach(q => { if (!q[0].startsWith(ay)) return; const b = rpBrutGr(q); if (b) sG[q[2]] = (sG[q[2]] || 0) + b.gr; });
+  const gumus = kmTop(v.satislar.filter(q => q[0].startsWith(ay) && /GÜMÜŞ|GUMUS/i.test(String(q[2]))), q => q[3]);
+  const M = x.mus.map(m => [m.ad, m.sat == null ? null : m.sat, m.iade || 0, m.hasGr, m.isc + m.maden + x.payIade(m.iade || 0), ac("Satışlar, " + m.ad, { ay, mus:m.ad })]);
+  const ai = x.ayar.filter(([k]) => rpBrutGr([0, 0, k, 0])).map(([k, m]) => [k, m, Math.max(0, (sG[k] || 0) - m.hasGr)]), ao = x.iadeGr > 0 && kmTop(ai, q => q[2]) > 0 ? x.iadeGr / kmTop(ai, q => q[2]) : 0;
+  const A = x.iadeSon ? [...ai.map(([k, m]) => [String(k).replace(/^\d+-/, ""), null, 0, m.hasGr, m.isc + m.maden]), ...(x.iade < -0.05 ? [["İade işçiliği (ayarı belli değil)", null, 0, 0, x.iade]] : [])] : ai.map(([k, m, i]) => { const q = i * ao; return [String(k).replace(/^\d+-/, ""), m.hasGr + q, q, m.hasGr, m.isc + m.maden + x.payIade(q)]; });
+  return (<div className="km-say" style={{ marginBottom:20 }}><KmAySec aylar={l.map(q => q.ay)} ay={ay} onSec={setAy} baslik="Satış"/>
+    <KmP><p className="km-dev k">{kmF(x.gr, 0)} <small>gr net satış, iadeler düşülmüş</small></p><p className="km-sub" style={{ margin:"8px 0 0" }}>Satış {kmF(x.sat, 0)}{x.iadeGr != null ? ", iade " + kmF(x.iadeGr, 0) + " gr (" + yz(x.iadeGr, x.sat) + ")" : ""}{gumus > 0.5 ? ". Gümüş ayrıca " + kmF(gumus, 0) + " gr" : ""}</p><KmIadeNot x={x}/><div style={{ marginTop:18 }}><KmGraf l={l.map(q => [q.ay, q.gr])} ay={ay} onSec={setAy} birim=" gr net"/></div></KmP>
+    <KmP baslik="Müşteriler" alt="isme dokunun">{tb("Müşteri", M)}</KmP><KmP baslik="Ayarlar">{tb("Ayar", A)}</KmP>
+    <p className="km-sub">Kalan has: işçilik eksi milyem altı kaybı eksi iade işçiliği. İade işçiliğinin ay toplamı kayıtlarda var, müşteri ve ayara paylaşımı iade gramına göre tahmindir. Taş geliri dahil değil.</p>
+    <KmP baslik={ay.slice(0, 4) + ", ay ay"} alt="altın, gram"><KmTablo kolon={["Ay", "Satış", "İade", "Net satış", "İade oranı"]} satir={y.map(q => [kmAyUzun(q.ay).split(" ")[0] + (q.iadeSon ? " *" : ""), kmF(q.sat, 0), q.iadeGr == null ? "—" : kmF(-q.iadeGr, 0), <b key="n">{kmF(q.gr, 0)}</b>, q.iadeGr == null ? "—" : yz(q.iadeGr, q.sat)])} toplam={["Toplam", kmF(T3("sat"), 0), kmF(-T3("iadeGr"), 0), kmF(T3("gr"), 0), yz(T3("iadeGr"), T3("sat"))]}/>{y.some(q => q.iadeSon) && <p className="km-sub" style={{ marginTop:10 }}>* Bu ayın iadeleri eksik.</p>}</KmP>
+    {(() => { const K = [...new Set(y.flatMap(q => q.ayar.map(k => k[0])))].filter(k => rpBrutGr([0, 0, k, 0]) && y.some(q => q.ayar.some(z => z[0] === k && Math.abs(z[1].hasGr) > 0.5))).sort((a, b) => parseInt(b.replace(/^\d+-/, "")) - parseInt(a.replace(/^\d+-/, ""))), gr = (q, k) => { const z = q.ayar.find(w => w[0] === k); return z ? z[1].hasGr : 0; }; return <KmP baslik={ay.slice(0, 4) + ", ayar ayar net satış"} alt="altın, gram"><KmTablo kolon={["Ay", ...K.map(k => k.replace(/^\d+-/, "")), "Net"]} satir={y.map(q => [<button key="b" onClick={ac("Satışlar, " + kmAyUzun(q.ay), { ay:q.ay })}>{kmAyUzun(q.ay).split(" ")[0]}</button>, ...K.map(k => Math.abs(gr(q, k)) < 0.5 ? "—" : kmF(gr(q, k), 0)), <b key="n">{kmF(kmTop(K, k => gr(q, k)), 0)}</b>])} toplam={["Toplam", ...K.map(k => kmF(kmTop(y, q => gr(q, k)), 0)), kmF(kmTop(y, q => kmTop(K, k => gr(q, k))), 0)]}/></KmP>; })()}</div>);
+}
+function KmGider({ T }) {
+  const [v, l] = useKm(); const [ay, setAy] = useKmAy(l); if (!v || !l || !l.length) return <p className="km-sub">{l ? "Gider raporu yüklenmemiş." : "Yükleniyor…"}</p>;
+  const x = l.find(q => q.ay === ay);
+  return (<div className="km-say"><KmAySec aylar={l.map(q => q.ay)} ay={ay} onSec={setAy} baslik="Giderler"/><KmP><p className="km-dev k">{kmF(-x.gider)} <small>gr has</small></p><p className="km-sub" style={{ margin:"8px 0 18px" }}>{x.gr > 0 ? "Net satılan gram başına " + kmF(-x.gider / x.gr * 1000) + " milyem" : ""}</p><KmGraf l={l.map(q => [q.ay, -q.gider])} ay={ay} onSec={setAy} birim=" gr has"/></KmP><KmP baslik="Kalemler" alt="kaleme dokunun, fişleri açılır"><KmGiderListe T={T} v={v} l={l} a={ay}/></KmP></div>);
+}
+// Menü: 6 başlık; her başlığın eski ekranları üstteki düğmelerde. [ad, kasaSayfa, alt, izin] — izin: "oz" net durum/öz sermaye, "kar" karlılık
+const KM_MENU = [
+  ["Özet", [["Özet","g_genel",null,"oz"],["Bakiyeler ve dağılım","bakiye",null,"oz"]]],
+  ["Cariler", [["Tümü","cari_tum"],["Cari hesaplar","g_muh","cariler"],["Müşteri bakiyeleri","g_ab","musteri"],["Dökümcü","g_ab","dokumcu"],["Satıcılar","g_ab","muh"]]],
+  ["Kasa", [["Nakit hareketleri","g_muh","nakit"],["Yeni işlem","g_muh","islem"]]],
+  ["Stok", [["Konumlar","g_muh","konum"],["Tezgah hareketleri","g_muh","hareket"],["Altın ve gümüş","g_stok","altin"],["Sayım ve stok kayıtları","g_stok","kayit"]]],
+  ["Raporlar", [["Kâr","karlilik","kar","kar"],["Satış","karlilik","satis","kar"],["Giderler","karlilik","gider","kar"],["Verimlilik","karlilik","verim","kar"],["2025 – 2026","yilkars",null,"kar"],["Mizan kontrolü","karlilik","mizan","kar"],["Gider kayıtları","g_muh","giderler"],["İç bilanço","raporlar","bilanco","oz"],["Öz sermaye","g_stok","oz","oz"]]],
+  ["Veri yükleme", [["Aylık raporlar","ayrapor"],["Rhino’dan aktar","g_muh","aktar"],["Mizan yükleme ve kapsam","raporlar","yukle","oz"],["Rapor denetimi","denetim",null,"oz"]]],
+];
+function KmMenu({ T, aktif, git }) {
+  const izin = (x) => x[3] === "oz" ? izinHassas("ozsermaye") : x[3] === "kar" ? izinHassas("karlilik") : true, an = (x) => x[2] ? x[1] + ":" + x[2] : x[1];
+  const M = KM_MENU.map(([ad, l]) => [ad, l.filter(izin)]).filter(x => x[1].length), sec = M.find(([, l]) => l.some(x => an(x) === aktif)) || null, cip = useRef(null), yan = useRef(null);
+  useEffect(() => { try { [[cip.current, "[aria-pressed=true]"], [yan.current, "[aria-current=page]"]].forEach(([k, q]) => { const b = k && k.querySelector(q); if (b) k.scrollLeft = Math.max(0, b.offsetLeft - k.clientWidth / 2 + b.offsetWidth / 2); }); } catch {} }, [aktif]);
+  return (<><KmStil T={T}/><nav className="km-yan" ref={yan} aria-label="Kasa ve muhasebe"><b>Kasa &amp; Muhasebe</b>{M.map(([ad, l]) => <button key={ad} aria-current={sec && sec[0] === ad ? "page" : undefined} onClick={() => git(l[0][1], l[0][2])}>{ad}</button>)}</nav>
+    {sec && sec[1].length > 1 && <div className="km-cip" ref={cip} role="group" aria-label={sec[0]}>{sec[1].map(x => <button key={x[0]} aria-pressed={an(x) === aktif} onClick={() => git(x[1], x[2])}>{x[0]}</button>)}</div>}</>);
+}
+
 function MskDenetim({ T, GH }) {
   const [d, setD] = useState({}); const [mesgul, setMesgul] = useState(""); const [hata, setHata] = useState(""); const [acik, setAcik] = useState({});
   const yukle = async (files) => {
@@ -8703,7 +9002,7 @@ function MskDenetim({ T, GH }) {
     setMesgul("");
   };
   const sonuc = useMemo(() => { try { return d.mizan ? mskDenetimHesapla(d) : []; } catch (e) { return [{ baslik: "Hesaplama hatası", durum: "fark", ozet: String(e.message), satirlar: [] }]; } }, [d]);
-  const RENK = { ok: "#6abf69", fark: "#e85a4f", uyari: "#e8a33a" }; const AD = { ok: "Tuttu", fark: "Fark var", uyari: "Dikkat" };
+  const RENK = { ok: kmR(T, "#6abf69"), fark: kmR(T, "#e85a4f"), uyari: kmR(T, "#e8a33a") }; const AD = { ok: "Tuttu", fark: "Fark var", uyari: "Dikkat" };
   const bos = !d.mizan && !d.satis && !d.gider && !d.ekstre;
   const th = { textAlign: "left", fontSize: 11, color: T.sub, fontWeight: 700, padding: "5px 8px", borderBottom: "1px solid " + T.border };
   return (
@@ -8715,12 +9014,12 @@ function MskDenetim({ T, GH }) {
       </label>
       {!bos && <button onClick={() => setD({})} style={{ ...GH, marginLeft: 8, fontSize: 12, padding: "8px 12px" }}>Temizle</button>}
       {mesgul && <span style={{ marginLeft: 10, fontSize: 12, color: T.sub }}>{mesgul}</span>}
-      {hata && <div style={{ marginTop: 10, fontSize: 12, color: "#e85a4f" }}>{hata}</div>}
+      {hata && <div style={{ marginTop: 10, fontSize: 12, color: kmR(T, "#e85a4f") }}>{hata}</div>}
       {!bos && <div style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "12px 0" }}>
         {[["mizan", "Mizan"], ["satis", "Satış kâr"], ["gider", "Gider"], ["ekstre", "Tezgah ekstresi"]].map(([k, ad]) => <div key={k} style={{ border: "1px solid " + T.border, borderRadius: 9, padding: "6px 10px", fontSize: 12, color: d[k] ? T.text : T.sub, opacity: d[k] ? 1 : 0.6 }}><b>{ad}</b>{d[k] ? " · " + d[k].dosya : " · yüklenmedi"}</div>)}
       </div>}
       {bos && <div style={{ marginTop: 14, fontSize: 12, color: T.sub }}>Henüz rapor seçilmedi.</div>}
-      {!bos && !d.mizan && <div style={{ marginTop: 10, fontSize: 12, color: "#e8a33a" }}>Karşılaştırma için mizan dosyası da seçilmeli.</div>}
+      {!bos && !d.mizan && <div style={{ marginTop: 10, fontSize: 12, color: kmR(T, "#e8a33a") }}>Karşılaştırma için mizan dosyası da seçilmeli.</div>}
       {sonuc.map((s, i) => (
         <div key={i} style={{ background: T.card, border: "1px solid " + T.border, borderLeft: "4px solid " + RENK[s.durum], borderRadius: 12, padding: "12px 14px", marginTop: 12 }}>
           <div onClick={() => setAcik(a => ({ ...a, [i]: !a[i] }))} style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10, cursor: s.satirlar.length ? "pointer" : "default", flexWrap: "wrap" }}>
@@ -8733,7 +9032,7 @@ function MskDenetim({ T, GH }) {
               <thead><tr><th style={th}>Kalem</th><th style={{ ...th, textAlign: "right" }}>Rapor</th><th style={{ ...th, textAlign: "right" }}>Mizan</th><th style={{ ...th, textAlign: "right" }}>Fark</th><th style={th}>Not</th></tr></thead>
               <tbody>{s.satirlar.map((x, j) => <tr key={j} style={{ borderBottom: "1px solid " + T.border }}>
                 <td style={{ padding: "5px 8px" }}>{x.ad}</td><td style={{ padding: "5px 8px", textAlign: "right", whiteSpace: "nowrap" }}>{x.a}</td><td style={{ padding: "5px 8px", textAlign: "right", whiteSpace: "nowrap" }}>{x.b}</td>
-                <td style={{ padding: "5px 8px", textAlign: "right", whiteSpace: "nowrap", fontWeight: 700, color: Math.abs(x.fark) > 0.05 ? "#e85a4f" : T.sub }}>{Math.abs(x.fark) < 0.005 ? "—" : (x.fark > 0 ? "+" : "") + Number(x.fark).toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                <td style={{ padding: "5px 8px", textAlign: "right", whiteSpace: "nowrap", fontWeight: 700, color: Math.abs(x.fark) > 0.05 ? kmR(T, "#e85a4f") : T.sub }}>{Math.abs(x.fark) < 0.005 ? "—" : (x.fark > 0 ? "+" : "") + Number(x.fark).toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                 <td style={{ padding: "5px 8px", color: T.sub, minWidth: 180 }}>{x.not || ""}</td></tr>)}</tbody></table></div>)}
           {s.not && <div style={{ fontSize: 11, color: T.sub, marginTop: 6 }}>{s.not}</div>}
         </div>))}
@@ -8810,8 +9109,8 @@ function MskAylikRaporlar({ T, setRhinoMizan }) {
     };
   };
   const aylar = []; for (let m = 12; m >= 1; m--) { const a = yil + "-" + String(m).padStart(2,"0"); if (a <= buAy) aylar.push(a); }
-  const YESIL = T.id === "beyaz" ? "#1f7a4d" : "#6abf69", TUR = T.id === "beyaz" ? "#b8641c" : "#e0954a";
-  const kart = { background: T.id === "beyaz" ? "#fff" : T.card, border: "1px solid " + T.border, borderRadius: 14 };
+  const YESIL = T.id === "beyaz" ? kmR(T, "#1f7a4d") : kmR(T, "#6abf69"), TUR = T.id === "beyaz" ? kmR(T, "#b8641c") : kmR(T, "#e0954a");
+  const kart = { background: T.id === "beyaz" && !T.cam ? "#fff" : T.card, border: "1px solid " + T.border, borderRadius: 14 };
   const dug = { background: "transparent", border: "1px solid " + T.border, borderRadius: 9, padding: "6px 12px", fontSize: 12.5, fontWeight: 600, color: T.text, cursor: "pointer", fontFamily: "inherit" };
   const sutun = "1.25fr repeat(5, 1fr) .8fr";
   const sd = durum(secAy);
@@ -8843,7 +9142,7 @@ function MskAylikRaporlar({ T, setRhinoMizan }) {
         <div style={{ fontSize: 12.5, color: T.sub, marginTop: 6, lineHeight: 1.6 }}>Birden fazla dosya olur. Tür ve ay dosyadan tanınır: mizan · tezgah hareketleri (Ürün Ekstresi) · satış · giderler · aylık satış · depo sayım.<br/>Depo sayımında ay dosyada yazmaz; aşağıda <b style={{ color: T.text }}>seçili aya ({ayrAyAd(secAy)})</b> kaydedilir.</div>
         <input type="file" multiple accept=".xlsx,.xls" disabled={!!mesgul} style={{ display: "none" }} onChange={e => { const f = e.target.files; yukle(f); e.target.value = ""; }} />
       </label>
-      {mesaj && <div style={{ ...kart, padding: "12px 16px", marginTop: 10, fontSize: 13, lineHeight: 1.7 }}>{mesaj.map((m, i) => <div key={i} style={{ color: m.startsWith("⚠") ? (T.danger || "#e85a4f") : m.startsWith("🔒") ? TUR : T.text }}>{m}</div>)}</div>}
+      {mesaj && <div style={{ ...kart, padding: "12px 16px", marginTop: 10, fontSize: 13, lineHeight: 1.7 }}>{mesaj.map((m, i) => <div key={i} style={{ color: m.startsWith("⚠") ? (T.danger || kmR(T, "#e85a4f")) : m.startsWith("🔒") ? TUR : T.text }}>{m}</div>)}</div>}
 
       <div style={{ ...kart, overflow: "hidden", marginTop: 14 }}>
         <div className="ayr-bas" style={{ display: "grid", gridTemplateColumns: sutun, padding: "9px 20px", background: T.bg2 || "transparent", fontSize: 11.5, fontWeight: 600, color: T.sub }}>
@@ -8870,7 +9169,7 @@ function MskAylikRaporlar({ T, setRhinoMizan }) {
           {kpi("Satış (has)", rpF(oz.hasGr, 1) + " gr", oz.adet ? oz.adet.toLocaleString("tr-TR") + " satır · " + oz.evrak + " evrak" : "satış raporu yok")}
           {kpi("Masraf (has)", rpF(oz.gider, 1) + " gr", (v.idx.g || {})[secAy] ? "gider raporundan" : "gider raporu yok")}
           {karGor ? kpi("İşçilik + maden (has)", rpF(oz.isc + oz.maden, 1) + " gr", "işçilik " + rpF(oz.isc, 1) + " · maden " + rpF(oz.maden, 1)) : kpi("İşçilik + maden", "🔒", "Karlılık şifresi gerekir")}
-          {karGor ? kpi("Kaba fark (has)", rpF(oz.sonuc, 1) + " gr", "işçilik + maden − masraf", oz.sonuc < 0 ? (T.danger || "#e85a4f") : YESIL) : kpi("Kaba fark", "🔒", "Karlılık şifresi gerekir")}
+          {karGor ? kpi("Kaba fark (has)", rpF(oz.sonuc, 1) + " gr", "işçilik + maden − masraf", oz.sonuc < 0 ? (T.danger || kmR(T, "#e85a4f")) : YESIL) : kpi("Kaba fark", "🔒", "Karlılık şifresi gerekir")}
           {kpi("Tezgah hareketi", sd.tezgah ? sd.tezgah.t.split(" ·")[0] : "—", sd.tezgah ? sd.tezgah.t.split("· ")[1] : "yüklenmemiş")}
         </div>}
         <div style={{ fontSize: 12, color: T.sub, fontWeight: 700, letterSpacing: ".06em", margin: "18px 0 6px" }}>YÜKLEME GEÇMİŞİ</div>
@@ -9004,7 +9303,7 @@ function RaporlarSayfasi({ T, GH, RD, setRhinoMizan }) {
   const kur = kayit ? { ...kayit.kur, ...(kurDuz[kayit.id]||{}) } : null;
   const hes = kayit && kur && kur.HAS ? rpHesapla(kayit.satirlar, kur) : null;
   const f2 = (x) => rpF(x,2);
-  const renk = (x) => x<0 ? (T.danger||"#e85a4f") : T.text;
+  const renk = (x) => x<0 ? (T.danger||kmR(T, "#e85a4f")) : T.text;
   const Dal = ({ kod, isaret=1, derin=0 }) => {
     const n = hes[kod]; if (!n) return null;
     const x = n.has*isaret;
@@ -9090,7 +9389,7 @@ function RaporlarSayfasi({ T, GH, RD, setRhinoMizan }) {
               ))}
             </div>
           </RpKart>
-          {!hes && <RpKart T={T}><div style={{ color:T.danger||"#e85a4f", fontSize:12 }}>Kur çıkarılamadı. HAS kurunu elle gir.</div></RpKart>}
+          {!hes && <RpKart T={T}><div style={{ color:T.danger||kmR(T, "#e85a4f"), fontSize:12 }}>Kur çıkarılamadı. HAS kurunu elle gir.</div></RpKart>}
           {hes && <Bilanco/>}
         </div>
       )}
@@ -9144,7 +9443,7 @@ function RpSelale({ T, adimlar }) {
         let from, to;
         if (a.tip === "d") { from = cur; to = cur + a.v; cur = to; } else { from = 0; to = a.v; cur = a.v; }
         const y1 = zero - Math.max(from,to)*sc, y2 = zero - Math.min(from,to)*sc;
-        const col = a.tip === "d" ? (a.v<0 ? (T.danger||"#e85a4f") : "#1f7a4d") : (a.v<0 ? (T.danger||"#e85a4f") : "#5b7fa6");
+        const col = a.tip === "d" ? (a.v<0 ? (T.danger||kmR(T, "#e85a4f")) : kmR(T, "#1f7a4d")) : (a.v<0 ? (T.danger||kmR(T, "#e85a4f")) : kmR(T, "#5b7fa6"));
         return (
           <g key={a.ad}>
             <rect x={x} y={y1} width={bw} height={Math.max(2,y2-y1)} rx={4} fill={col}/>
@@ -9186,7 +9485,7 @@ function RpBarListe({ T, items, renk, birim="HAS", d=1, onSec }) {
           <div style={{ display:"flex", justifyContent:"space-between", fontSize:13, marginBottom:5 }}>
             <span>{x.l}</span><b style={{ fontVariantNumeric:"tabular-nums" }}>{rpF(x.v,d)} <span style={{ fontWeight:500, color:T.sub, fontSize:11 }}>{birim}</span></b>
           </div>
-          <div style={{ height:6, borderRadius:3, background:T.border }}><i style={{ display:"block", height:6, borderRadius:3, background:x.c||renk, width:Math.max(1.5,Math.abs(x.v)/mx*100)+"%" }}/></div>
+          <div style={{ height:6, borderRadius:3, background:T.border }}><i style={{ display:"block", height:6, borderRadius:3, background:T.cam ? (x.v<0 ? T.danger : T.sut) : (x.c||renk), width:Math.max(1.5,Math.abs(x.v)/mx*100)+"%" }}/></div>
         </div>
       ))}
     </div>
@@ -9206,7 +9505,7 @@ function KasaGenel({ T, GH, atolye, ic, onGit }) {
   const aylik = aylar.map(a => ({ a, o:rpOzet(v.giderler, v.satislar, a, birim==="brut", v.ozet) }));
   const alacak = mz ? mz.alacak : ic.alacak, borc = mz ? mz.borc : ic.borc, stok = mz ? mz.stok : ic.stok, kasaH = mz ? mz.kasa : 0;
   const varlik = stok + alacak + kasaH, net = varlik - borc;
-  const RENK = { stok:"#6b7a8f", alacak:"#2f7fb8", kasa:"#2e9d6a", borc:"#d0584b", net:"#6b5fb5" };
+  const RENK = { stok:kmR(T, "#6b7a8f"), alacak:kmR(T, "#2f7fb8"), kasa:kmR(T, "#2e9d6a"), borc:kmR(T, "#d0584b"), net:kmR(T, "#6b5fb5") };
   const kpiler = [
     { l:"Stok", x:stok, c:RENK.stok, d:mz?"Ticari mallar (153)":"Kasa & stok kayıtları" },
     { l:"Alacak", x:alacak, c:RENK.alacak, d:"Müşteriler (120)" },
@@ -9231,22 +9530,22 @@ function KasaGenel({ T, GH, atolye, ic, onGit }) {
       for (let t = y0*12+m0-1; t <= y1*12+m1-1; t++) { const k = Math.floor(t/12)+"-"+String(t%12+1).padStart(2,"0"); if (!a2.includes(k)) eksik.push(rpAyAd(k)); } }
     if (eksik.length) uyar.push({ s:"y", t:"Eksik rapor ayı: "+eksik.join(", "), d:"Giderler/satış dosyasını yükleyin", git:"raporlar" });
   }
-  const renkS = { r:"#d0584b", y:"#c9a24a", g:"#2e9d6a" };
+  const renkS = { r:kmR(T, "#d0584b"), y:kmR(T, "#c9a24a"), g:kmR(T, "#2e9d6a") };
   const eksikler = [];
   if (!mizan) eksikler.push("Mizan"); if (!depo) eksikler.push("Depo sayımı"); if (!v.giderler.length) eksikler.push("Giderler"); if (!v.satislar.length) eksikler.push("Satış");
   // Atölye
-  const AK = [{ k:"satilacak", l:"Satılacak ürün", c:"#6b7a8f" }, { k:"tel", l:"Tel kaynak", c:"#5b7fa6" }, { k:"yariM", l:"Yarı mamul", c:"#6aa57f" }, { k:"bekleyen", l:"Bekleyen ürün", c:"#b9739b" }, { k:"hurda", l:"Hurda", c:"#8f8a7c" }, { k:"toz", l:"Toz", c:"#b8b09a" }];
+  const AK = [{ k:"satilacak", l:"Satılacak ürün", c:kmR(T, "#6b7a8f") }, { k:"tel", l:"Tel kaynak", c:kmR(T, "#5b7fa6") }, { k:"yariM", l:"Yarı mamul", c:kmR(T, "#6aa57f") }, { k:"bekleyen", l:"Bekleyen ürün", c:kmR(T, "#b9739b") }, { k:"hurda", l:"Hurda", c:kmR(T, "#8f8a7c") }, { k:"toz", l:"Toz", c:kmR(T, "#b8b09a") }];
   const num = (x) => Number(x)||0;
   const son = atolye ? atolye.son : null;
   const akToplam = son ? AK.reduce((s,f)=>s+num(son[f.k]),0) : 0;
   const goldLoc = depo ? ["sayim","tezgah","cila","tasdizim","firecila"].map(k => ({ l:RP_LOC.find(x=>x.k===k).l, x: altin.reduce((s,a)=>s+a.konum[RP_LOC.findIndex(x=>x.k===k)],0) })) : [];
-  const kart = { background:(T.id==="beyaz"?"#ffffff":T.card), border:"1px solid "+T.border, borderRadius:14, padding:"18px 20px", boxShadow:"0 1px 3px rgba(0,0,0,.08)" };
+  const kart = { background:(T.id==="beyaz"&&!T.cam?"#ffffff":T.card), border:"1px solid "+T.border, borderRadius:14, padding:"18px 20px", boxShadow:"0 1px 3px rgba(0,0,0,.08)" };
   const bas = { margin:"0 0 14px", fontSize:12, fontWeight:700, color:T.text, letterSpacing:".02em", display:"flex", justifyContent:"space-between", alignItems:"center" };
   const altBas = { fontWeight:500, color:T.sub, fontSize:11.5 };
   const grid = (cols) => ({ display:"grid", gridTemplateColumns:cols, gap:14, marginBottom:14 });
   const musPay = Object.values(o.musteri).sort((a,b)=>b.hasGr-a.hasGr);
   const musTop = musPay.reduce((s,m)=>s+m.hasGr,0);
-  const pCol = ["#6b7a8f","#2f7fb8","#2e9d6a","#b9739b","#8f8a7c"];
+  const pCol = [kmR(T, "#6b7a8f"),kmR(T, "#2f7fb8"),kmR(T, "#2e9d6a"),kmR(T, "#b9739b"),kmR(T, "#8f8a7c")];
   const payList = [...musPay.slice(0,4).map(m=>({ ad:m.ad, p:m.hasGr/(musTop||1)*100, gr:m.hasGr })), ...(musPay.length>4 ? [{ ad:"Diğer", p:musPay.slice(4).reduce((s,m)=>s+m.hasGr,0)/(musTop||1)*100, gr:musPay.slice(4).reduce((s,m)=>s+m.hasGr,0) }] : [])];
   const kgYaz = (g) => Math.abs(g) >= 1000 ? (g/1000).toLocaleString("tr-TR",{ minimumFractionDigits:2, maximumFractionDigits:2 })+" kg" : rpF(g,0)+" gr";
   const topBar = [{ l:"Stok", x:stok, c:RENK.stok }, { l:"Alacak", x:alacak, c:RENK.alacak }, { l:"Kasa", x:Math.max(0,kasaH), c:RENK.kasa }];
@@ -9269,7 +9568,7 @@ function KasaGenel({ T, GH, atolye, ic, onGit }) {
         const top = (l) => l.reduce((t,x) => t+x.v, 0);
         const usd = (has) => hasUsd ? "$"+rpF(has*hasUsd,0) : "";
         const hasK = (u) => hasUsd ? rpF(u/hasUsd,1)+" gr has" : "";
-        const KIRM = T.id==="beyaz" ? "#b3382c" : "#e0776c";
+        const KIRM = T.id==="beyaz" ? kmR(T, "#b3382c") : kmR(T, "#e0776c");
         const kutu = (l, d, alt, renk) => (<div style={{ ...kart, flex:"1 1 200px", padding:"15px 18px" }}>
           <div style={{ fontSize:12, color:T.sub, fontWeight:600 }}>{l}</div>
           <div style={{ fontSize:24, fontWeight:700, letterSpacing:"-.02em", marginTop:6, color:renk||T.text, fontVariantNumeric:"tabular-nums" }}>{d}</div>
@@ -9303,7 +9602,7 @@ function KasaGenel({ T, GH, atolye, ic, onGit }) {
         <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-end", gap:20, flexWrap:"wrap" }}>
           <div onClick={mizan?()=>rpDetayAc("Net pozisyon — döküm", ()=><DetayNetIc T={T} miz={mizan} stok={stok} alacak={alacak} kasa={kasaH} borc={borc}/>):undefined} style={{ cursor:mizan?"pointer":"default" }}>
             <div style={{ fontSize:12, color:T.sub, fontWeight:700, letterSpacing:".06em", textTransform:"uppercase" }}>Net pozisyon{mizan?" · detay ›":""}</div>
-            <div style={{ fontSize:42, fontWeight:800, letterSpacing:"-.03em", lineHeight:1.1, marginTop:4, color: net<0?"#d0584b":T.text, fontVariantNumeric:"tabular-nums" }}>{rpF(net,1)}<span style={{ fontSize:16, color:T.sub, fontWeight:600, marginLeft:8 }}>HAS</span></div>
+            <div style={{ fontSize:42, fontWeight:800, letterSpacing:"-.03em", lineHeight:1.1, marginTop:4, color: net<0?kmR(T, "#d0584b"):T.text, fontVariantNumeric:"tabular-nums" }}>{rpF(net,1)}<span style={{ fontSize:16, color:T.sub, fontWeight:600, marginLeft:8 }}>HAS</span></div>
             <div style={{ fontSize:12, color:T.sub, marginTop:4 }}>Stok + alacak{mz?" + kasa":""} − borç</div>
           </div>
           <div style={{ display:"flex", gap:26, flexWrap:"wrap" }}>
@@ -9387,13 +9686,13 @@ function KasaGenel({ T, GH, atolye, ic, onGit }) {
           {v.satislar.length>0 && <div style={kart}><h3 style={bas}>Müşteri yoğunlaşması <span style={altBas}>satış payı · toplam {kgYaz(musTop)} {birim==="brut"?"brüt":"has"}</span></h3>
             <div style={{ display:"flex", height:14, borderRadius:7, overflow:"hidden", gap:2 }}>{payList.map((p,i)=><i key={p.ad} style={{ display:"block", height:"100%", width:p.p+"%", background:pCol[i%5] }}/>)}</div>
             <div style={{ marginTop:10 }}>{payList.map((p,i)=>(<div key={p.ad} onClick={p.ad!=="Diğer"?()=>rpDetayAc("Satışlar — "+p.ad, ()=><DetaySatisIc T={T} satislar={v.satislar} f0={{ ay, mus:p.ad }}/>):undefined} style={{ display:"flex", justifyContent:"space-between", fontSize:13, padding:"6px 0", borderBottom:"1px solid "+T.border, cursor:p.ad!=="Diğer"?"pointer":"default" }}><span><i style={{ display:"inline-block", width:9, height:9, borderRadius:3, marginRight:8, background:pCol[i%5] }}/>{p.ad}</span><span style={{ whiteSpace:"nowrap", fontVariantNumeric:"tabular-nums" }}><span style={{ color:T.sub, marginRight:12 }}>{kgYaz(p.gr)}</span><b style={{ display:"inline-block", minWidth:52, textAlign:"right" }}>%{rpF(p.p,1)}</b></span></div>))}</div></div>}
-          {v.giderler.length>0 && <div style={kart}><h3 style={bas}>{(RP_ACIK && izinHassas("karlilik")) ? "Aylık gelir – gider" : "Aylık masraf"} <span style={altBas}>HAS</span></h3><RpSutun T={T} renk="#5b7fa6" ad="Gider (masraf)" ad2="Gelir (işçilik + maden + taş − iade)" veri={aylik.map(x=>({ e:rpAyAd(x.a).split(" ")[0], v:x.o.gider, ...((RP_ACIK && izinHassas("karlilik")) ? { v2:x.o.isc+x.o.maden+(rpTasAylik(v.mizanlar).aylik[x.a]||0)-(rpTasAylik(v.mizanlar).iadeAylik[x.a]||0) } : {}) }))} yuk={100} onSec={(i)=>{ const a=aylik[i].a; rpDetayAc("Masraflar — "+rpAyAd(a), ()=><DetayGiderIc T={T} giderler={v.giderler} ay={a}/>); }}/><div style={{ fontSize:11.5, color:T.sub, marginTop:8 }}>Gider: kapanış aktarımları ve taş kalemleri hariç</div>{(RP_ACIK && izinHassas("karlilik")) && <RpTasNot T={T} tas={rpTasAylik(v.mizanlar)} aylar={aylik.map(x=>x.a)}/>}</div>}
+          {v.giderler.length>0 && <div style={kart}><h3 style={bas}>{(RP_ACIK && izinHassas("karlilik")) ? "Aylık gelir – gider" : "Aylık masraf"} <span style={altBas}>HAS</span></h3><RpSutun T={T} renk={kmR(T, "#5b7fa6")} ad="Gider (masraf)" ad2="Gelir (işçilik + maden + taş − iade)" veri={aylik.map(x=>({ e:rpAyAd(x.a).split(" ")[0], v:x.o.gider, ...((RP_ACIK && izinHassas("karlilik")) ? { v2:x.o.isc+x.o.maden+(rpTasAylik(v.mizanlar).aylik[x.a]||0)-(rpTasAylik(v.mizanlar).iadeAylik[x.a]||0) } : {}) }))} yuk={100} onSec={(i)=>{ const a=aylik[i].a; rpDetayAc("Masraflar — "+rpAyAd(a), ()=><DetayGiderIc T={T} giderler={v.giderler} ay={a}/>); }}/><div style={{ fontSize:11.5, color:T.sub, marginTop:8 }}>Gider: kapanış aktarımları ve taş kalemleri hariç</div>{(RP_ACIK && izinHassas("karlilik")) && <RpTasNot T={T} tas={rpTasAylik(v.mizanlar)} aylar={aylik.map(x=>x.a)}/>}</div>}
         </div>
       )}
 
       <div style={grid("repeat(auto-fit,minmax(320px,1fr))")}>
         <div style={kart}><h3 style={bas}>En büyük alacaklar <span style={{ ...altBas, cursor:"pointer", color:T.gold, fontWeight:600 }} onClick={()=>onGit("ab")}>Tümü →</span></h3>
-          {ac.length===0 ? <div style={{ fontSize:13, color:T.sub }}>Açık bakiye yok</div> : <RpBarListe T={T} items={ac.slice(0,6).map(x=>({ l:x.ad, v:x.bakiye, kod:x.kod }))} renk="#5b7fa6" d={1} onSec={mizan?((x)=>rpDetayAc(x.l+" — hesap", ()=><DetayMizanIc T={T} miz={mizan} onek={x.kod}/>)):undefined}/>}
+          {ac.length===0 ? <div style={{ fontSize:13, color:T.sub }}>Açık bakiye yok</div> : <RpBarListe T={T} items={ac.slice(0,6).map(x=>({ l:x.ad, v:x.bakiye, kod:x.kod }))} renk={kmR(T, "#5b7fa6")} d={1} onSec={mizan?((x)=>rpDetayAc(x.l+" — hesap", ()=><DetayMizanIc T={T} miz={mizan} onek={x.kod}/>)):undefined}/>}
         </div>
         <div style={kart}><h3 style={bas}>Dikkat gerekenler</h3>
           {uyar.length===0 ? <div style={{ display:"flex", alignItems:"center", gap:10, fontSize:13 }}><i style={{ width:10, height:10, borderRadius:"50%", background:renkS.g }}/>Şu an dikkat gerektiren bir durum yok.</div> : uyar.map((u,i)=>(
@@ -9415,7 +9714,7 @@ function DokumMizanEkrani({ T, GH, appeGec }) {
   const [sifir, setSifir] = useState(false);
   if (!v) return <div style={{ fontSize:12, color:T.sub }}>Yükleniyor…</div>;
   const miz = rpSonMizan(v.mizanlar);
-  const kart = { background:(T.id==="beyaz"?"#ffffff":T.card), border:"1px solid "+T.border, borderRadius:12, padding:"16px 18px" };
+  const kart = { background:(T.id==="beyaz"&&!T.cam?"#ffffff":T.card), border:"1px solid "+T.border, borderRadius:12, padding:"16px 18px" };
   const th = { fontSize:11, color:T.sub, fontWeight:700, textAlign:"right", padding:"9px 12px", borderBottom:"2px solid "+T.border, textTransform:"uppercase", letterSpacing:".05em", background:"rgba(var(--vurgu-rgb),0.06)", whiteSpace:"nowrap" };
   const td = { color:T.text, padding:"10px 12px", borderBottom:"1px solid "+T.border, textAlign:"right", fontSize:13, fontVariantNumeric:"tabular-nums", whiteSpace:"nowrap" };
   const zebra = (i) => i%2 ? "rgba(var(--vurgu-rgb),0.035)" : "transparent";
@@ -9432,7 +9731,7 @@ function DokumMizanEkrani({ T, GH, appeGec }) {
   const dg = hepsi.filter(x=>!dokumcuMu(x.ad) && goster(x)).sort((a,b)=>a.bak-b.bak);
   const borcum = (l) => l.reduce((t,x)=>t+(x.bak<0?-x.bak:0),0), alacagim = (l) => l.reduce((t,x)=>t+(x.bak>0?x.bak:0),0);
   const kpi = (l, x, alt, renk) => <div key={l} style={{ ...kart, padding:"12px 14px" }}><div style={{ fontSize:11.5, color:T.sub, fontWeight:600 }}>{l}</div><div style={{ fontSize:22, fontWeight:700, marginTop:4, fontVariantNumeric:"tabular-nums", color:renk||T.text }}>{rpF(x,2)}<small style={{ fontSize:12, color:T.sub, marginLeft:5 }}>has</small></div><div style={{ fontSize:11, color:T.sub, marginTop:2 }}>{alt}</div></div>;
-  const pill = (b) => b<-0.005 ? <span style={{ background:"rgba(179,57,47,.12)", color:"#b3392f", borderRadius:99, padding:"2px 9px", fontSize:11, fontWeight:600 }}>Biz borçluyuz</span> : b>0.005 ? <span style={{ background:"rgba(var(--vurgu-rgb),0.15)", color:T.text, borderRadius:99, padding:"2px 9px", fontSize:11, fontWeight:600 }}>Bize borçlu</span> : <span style={{ background:"rgba(46,125,50,.12)", color:"#2e7d32", borderRadius:99, padding:"2px 9px", fontSize:11, fontWeight:600 }}>Kapalı</span>;
+  const pill = (b) => b<-0.005 ? <span style={{ background:kmR(T, "rgba(179,57,47,.12)"), color:kmR(T, "#b3392f"), borderRadius:99, padding:"2px 9px", fontSize:11, fontWeight:600 }}>Biz borçluyuz</span> : b>0.005 ? <span style={{ background:"rgba(var(--vurgu-rgb),0.15)", color:T.text, borderRadius:99, padding:"2px 9px", fontSize:11, fontWeight:600 }}>Bize borçlu</span> : <span style={{ background:kmR(T, "rgba(46,125,50,.12)"), color:kmR(T, "#2e7d32"), borderRadius:99, padding:"2px 9px", fontSize:11, fontWeight:600 }}>Kapalı</span>;
   const tablo = (baslik, liste) => (
     <div style={kart}>
       <h3 style={{ margin:"0 0 10px", fontSize:11.5, fontWeight:700, color:T.sub, textTransform:"uppercase", letterSpacing:".06em" }}>{baslik}</h3>
@@ -9441,7 +9740,7 @@ function DokumMizanEkrani({ T, GH, appeGec }) {
           <thead><tr><th style={{ ...th, textAlign:"left" }}>Hesap</th><th style={th}>Borç</th><th style={th}>Alacak</th><th style={th}>Bakiye</th><th style={th}>Durum</th></tr></thead>
           <tbody>
             {liste.length===0 && <tr><td colSpan={5} style={{ ...td, textAlign:"left", color:T.sub }}>Açık bakiye yok</td></tr>}
-            {liste.map((x,i)=>(<tr key={x.kod} onClick={()=>rpDetayAc(x.ad+" — hesap detayı", ()=><DetayDokumIc T={T} x={x}/>)} style={{ background:zebra(i), cursor:"pointer" }}><td style={{ ...td, textAlign:"left", fontWeight:700 }}>{x.ad}</td><td style={td}>{rpF(x.borc,2)}</td><td style={td}>{rpF(x.alacak,2)}</td><td style={{ ...td, fontWeight:800, color: x.bak<-0.005?"#b3392f":T.text }}>{rpF(x.bak,2)}</td><td style={td}>{pill(x.bak)}</td></tr>))}
+            {liste.map((x,i)=>(<tr key={x.kod} onClick={()=>rpDetayAc(x.ad+" — hesap detayı", ()=><DetayDokumIc T={T} x={x}/>)} style={{ background:zebra(i), cursor:"pointer" }}><td style={{ ...td, textAlign:"left", fontWeight:700 }}>{x.ad}</td><td style={td}>{rpF(x.borc,2)}</td><td style={td}>{rpF(x.alacak,2)}</td><td style={{ ...td, fontWeight:800, color: x.bak<-0.005?kmR(T, "#b3392f"):T.text }}>{rpF(x.bak,2)}</td><td style={td}>{pill(x.bak)}</td></tr>))}
           </tbody>
         </table>
       </div>
@@ -9458,12 +9757,12 @@ function DokumMizanEkrani({ T, GH, appeGec }) {
       </div>
       <div style={{ fontSize:11, color:T.sub, marginBottom:12 }}>Kaynak: Rhino mizanı ({miz.bas} – {miz.bit}). Bakiye eksi (−) ise hesap sahibi alacaklıdır, yani bizim ona borcumuz vardır.</div>
       <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(200px,1fr))", gap:12, marginBottom:14 }}>
-        {kpi("Dökümcü/ocak/ramat: borcumuz", borcum(dk), dk.filter(x=>x.bak<-0.005).length+" hesap", borcum(dk)>0.005?"#b3392f":null)}
+        {kpi("Dökümcü/ocak/ramat: borcumuz", borcum(dk), dk.filter(x=>x.bak<-0.005).length+" hesap", borcum(dk)>0.005?kmR(T, "#b3392f"):null)}
         {kpi("Dökümcü/ocak/ramat: bize borçlu", alacagim(dk), dk.filter(x=>x.bak>0.005).length+" hesap")}
         {kpi("Diğer satıcılar: borcumuz", borcum(dg), dg.filter(x=>x.bak<-0.005).length+" hesap")}
         {kpi("Diğer satıcılar: bize borçlu", alacagim(dg), dg.filter(x=>x.bak>0.005).length+" hesap")}
       </div>
-      <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(420px,1fr))", gap:14 }}>
+      <div style={{ display:"grid", gridTemplateColumns:T.cam?"repeat(auto-fit,minmax(min(100%,560px),1fr))":"repeat(auto-fit,minmax(420px,1fr))", gap:14 }}>
         {tablo("Dökümcü, ocak ve ramat", dk)}
         {tablo("Diğer satıcılar", dg)}
       </div>
@@ -9476,10 +9775,10 @@ function KasaDokumcu({ T, GH, BG, RD, kasa, svKasa, kasaModalAc, dokumGiden, dok
   const islem = kasa.dokumcuIslemler || [];
   const bekleyen = islem.filter(x=>x.tip==="gonder"&&!x.teslimTarih).sort((a,b)=>a.tarih-b.tarih);
   const bekHas = bekleyen.reduce((s,x)=>s+x.has,0);
-  const kart = { background:(T.id==="beyaz"?"#ffffff":T.card), border:"1px solid "+T.border, borderRadius:14, padding:"18px 20px", boxShadow:"0 1px 3px rgba(0,0,0,.08)" };
+  const kart = { background:(T.id==="beyaz"&&!T.cam?"#ffffff":T.card), border:"1px solid "+T.border, borderRadius:14, padding:"18px 20px", boxShadow:"0 1px 3px rgba(0,0,0,.08)" };
   const bas = { margin:"0 0 12px", fontSize:12, fontWeight:700, color:T.text, display:"flex", justifyContent:"space-between", alignItems:"center" };
   const acikT = T.id==="beyaz";
-  const C = { turuncu: acikT?"#b8641c":"#e8833a", mavi: acikT?"#2f7fb8":"#5b9bd5", yesil: acikT?"#1f7a4d":"#6abf69", kirmizi: acikT?"#c0392b":"#e85a4f", mor:"#7c6abf" };
+  const C = { turuncu: acikT?kmR(T, "#b8641c"):kmR(T, "#e8833a"), mavi: acikT?kmR(T, "#2f7fb8"):kmR(T, "#5b9bd5"), yesil: acikT?kmR(T, "#1f7a4d"):kmR(T, "#6abf69"), kirmizi: acikT?kmR(T, "#c0392b"):kmR(T, "#e85a4f"), mor:kmR(T, "#7c6abf") };
   const kpi = [
     { l:"Dökümde bekleyen", v:bekHas, c:C.turuncu, s:bekleyen.length+" kayıt" },
     { l:"Toplam gönderilen", v:dokumGiden, c:C.mavi, s:"tüm zamanlar" },
@@ -9550,7 +9849,7 @@ function KasaDokumcu({ T, GH, BG, RD, kasa, svKasa, kasaModalAc, dokumGiden, dok
 }
 // ── Öz sermaye (yeni tasarım) ──
 function KasaOzSermaye({ T, kalemler, toplamHas, hasGramUSD, fN, fUSD }) {
-  const kart = { background:(T.id==="beyaz"?"#ffffff":T.card), border:"1px solid "+T.border, borderRadius:14, padding:"18px 20px", boxShadow:"0 1px 3px rgba(0,0,0,.08)" };
+  const kart = { background:(T.id==="beyaz"&&!T.cam?"#ffffff":T.card), border:"1px solid "+T.border, borderRadius:14, padding:"18px 20px", boxShadow:"0 1px 3px rgba(0,0,0,.08)" };
   const liste = kalemler.filter(x=>x.v>0.0005);
   const mx = Math.max(1e-9, ...liste.map(x=>x.v));
   return (
@@ -9593,14 +9892,14 @@ function KasaStokAltin({ T, GH }) {
   const kullanilan = RP_LOC.filter((l,i)=>altin.some(a=>Math.abs(a.konum[i])>0.01));
   const tG = altin.reduce((s,a)=>s+a.genel,0), tH = altin.reduce((s,a)=>s+a.has,0), tM = altin.some(a=>a.mizan!=null) ? altin.reduce((s,a)=>s+(a.mizan||0),0) : null;
   const diger = depo.satirlar.filter(s => s[1]==="GR" && /GÜMÜŞ|925|995|999|^FİRE/i.test(s[0]) && !/FASON|İŞÇİLİK/i.test(s[0]) && s[2]>0.01);
-  const chip = (f) => f==null ? <span style={{ color:T.sub }}>—</span> : <span style={{ display:"inline-block", padding:"1px 8px", borderRadius:99, fontSize:11, fontWeight:700, background: Math.abs(f)<10?"rgba(31,122,77,.12)":"rgba(179,57,47,.12)", color: Math.abs(f)<10?"#1f7a4d":(T.danger||"#b3392f") }}>{f>0?"+":""}{rpF(f,1)}</span>;
-  const kart = { background:(T.id==="beyaz"?"#ffffff":T.card), border:"1px solid "+T.border, borderRadius:12, padding:"16px 18px" };
+  const chip = (f) => f==null ? <span style={{ color:T.sub }}>—</span> : <span style={{ display:"inline-block", padding:"1px 8px", borderRadius:99, fontSize:11, fontWeight:700, background: Math.abs(f)<10?kmR(T, "rgba(31,122,77,.12)"):kmR(T, "rgba(179,57,47,.12)"), color: Math.abs(f)<10?kmR(T, "#1f7a4d"):(T.danger||kmR(T, "#b3392f")) }}>{f>0?"+":""}{rpF(f,1)}</span>;
+  const kart = { background:(T.id==="beyaz"&&!T.cam?"#ffffff":T.card), border:"1px solid "+T.border, borderRadius:12, padding:"16px 18px" };
   const bas = { margin:"0 0 12px", fontSize:11.5, fontWeight:700, color:T.sub, textTransform:"uppercase", letterSpacing:".06em", display:"flex", justifyContent:"space-between" };
   return (
     <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(320px,1fr))", gap:12, color:T.text }}>
       <div style={{ ...kart, gridColumn:"span 2" }}>
         <h3 style={bas}>Altın stoğu — depo sayımı ve muhasebe <span style={{ fontWeight:500, textTransform:"none", letterSpacing:0, fontSize:12 }}>gram → HAS</span></h3>
-        <div style={{ marginBottom:10, fontSize:12 }}>{kullanilan.map(l=><span key={l.k} style={{ marginRight:14 }}><i style={{ display:"inline-block", width:9, height:9, borderRadius:3, marginRight:6, background:l.c }}/>{l.l}</span>)}</div>
+        <div style={{ marginBottom:10, fontSize:12 }}>{kullanilan.map(l=><span key={l.k} style={{ marginRight:14 }}><i style={{ display:"inline-block", width:9, height:9, borderRadius:3, marginRight:6, background:kmR(T, l.c) }}/>{l.l}</span>)}</div>
         <div style={{ overflowX:"auto" }}>
           <table style={{ width:"100%", borderCollapse:"collapse", minWidth:560 }}>
             <thead><tr><th style={{ ...th, textAlign:"left" }}>Ayar</th><th style={{ ...th, textAlign:"left" }}>Konumlara göre dağılım</th><th style={th}>Sayım (gr)</th><th style={th}>HAS</th><th style={th}>Mizan HAS</th><th style={th}>Fark</th></tr></thead>
@@ -9608,7 +9907,7 @@ function KasaStokAltin({ T, GH }) {
               {altin.map(a => {
                 const pos = a.konum.map(x=>Math.max(0,x)); const t = pos.reduce((s,x)=>s+x,0) || 1;
                 return (<tr key={a.ad} onClick={()=>rpDetayAc(a.ad+" — konumlara göre", ()=><DetayDepoIc T={T} a={a}/>)} style={{ cursor:"pointer" }}><td style={{ ...td, textAlign:"left" }}><b>{a.ad}</b> <span style={{ color:T.sub }}>{a.kod}</span></td>
-                  <td style={{ ...td, textAlign:"left", minWidth:200 }}><div style={{ display:"flex", height:10, borderRadius:5, overflow:"hidden", gap:1 }}>{RP_LOC.map((l,i)=>pos[i]>0.01 && <i key={l.k} title={l.l+": "+rpF(pos[i],1)} style={{ display:"block", height:"100%", width:(pos[i]/t*100)+"%", background:l.c }}/>)}</div></td>
+                  <td style={{ ...td, textAlign:"left", minWidth:200 }}><div style={{ display:"flex", height:10, borderRadius:5, overflow:"hidden", gap:1 }}>{RP_LOC.map((l,i)=>pos[i]>0.01 && <i key={l.k} title={l.l+": "+rpF(pos[i],1)} style={{ display:"block", height:"100%", width:(pos[i]/t*100)+"%", background:kmR(T, l.c) }}/>)}</div></td>
                   <td style={td}>{rpF(a.genel,1)}</td><td style={td}>{rpF(a.has,1)}</td><td style={td}>{a.mizan==null?"—":rpF(a.mizan,1)}</td><td style={td}>{chip(a.fark)}</td></tr>);
               })}
               <tr><td style={{ ...td, textAlign:"left", fontWeight:700, borderTop:"2px solid "+T.border }}>Toplam</td><td style={{ ...td, borderTop:"2px solid "+T.border }}/><td style={{ ...td, fontWeight:700, borderTop:"2px solid "+T.border }}>{rpF(tG,1)}</td><td style={{ ...td, fontWeight:700, borderTop:"2px solid "+T.border }}>{rpF(tH,1)}</td><td style={{ ...td, fontWeight:700, borderTop:"2px solid "+T.border }}>{tM==null?"—":rpF(tM,1)}</td><td style={{ ...td, borderTop:"2px solid "+T.border }}>{chip(tM==null?null:tH-tM)}</td></tr>
@@ -9689,7 +9988,7 @@ function MusSatisPaneli({ T, GH, musAd, odemeler }) {
       {/* Eşleşme */}
       <div style={{ display:"flex", alignItems:"center", gap:8, flexWrap:"wrap", marginBottom:12, fontSize:12 }}>
         <span style={{ color:T.sub }}>Satış raporundaki karşılığı:</span>
-        {secilen.length===0 && <span style={{ color:"#c0392b", fontWeight:700 }}>eşleşme yok</span>}
+        {secilen.length===0 && <span style={{ color:kmR(T, "#c0392b"), fontWeight:700 }}>eşleşme yok</span>}
         {secilen.map(k => <span key={k} style={{ border:"1px solid "+T.border, borderRadius:99, padding:"2px 10px", fontWeight:600 }}>{tumAnahtar[k] ? tumAnahtar[k].ad : k}{tumAnahtar[k] ? <span style={{ color:T.sub, fontWeight:400 }}> · {rpF(tumAnahtar[k].gr,0)} gr</span> : null}</span>)}
         <button onClick={()=>setEslAcik(a=>!a)} style={{ background:"transparent", border:"none", color:T.gold, fontWeight:700, fontSize:12, cursor:"pointer" }}>{eslAcik?"Kapat":"Değiştir"}</button>
       </div>
@@ -9745,7 +10044,7 @@ function MusSatisPaneli({ T, GH, musAd, odemeler }) {
                     <tr key={k} onClick={()=>{ setAralikAcik(false); setYil(y); setAy(mm); }} style={{ cursor:"pointer" }}>
                       <td style={{ ...td, textAlign:"left", fontWeight:600 }}>{RP_AYLAR_UZUN[Number(mm)-1]} {y}</td>
                       <td style={{ ...td, fontWeight:700 }}>{rpF(m.gr,1)}</td><td style={td}>{m.ev.size}</td><td style={td}>{m.tahsilat>0?rpF(m.tahsilat,1):"—"}</td>
-                      <td style={{ ...td, textAlign:"left" }}><div style={{ height:6, borderRadius:3, background:T.border }}><i style={{ display:"block", height:6, borderRadius:3, background:"#5b7fa6", width:Math.max(2,m.gr/mxAy*100)+"%" }}/></div></td>
+                      <td style={{ ...td, textAlign:"left" }}><div style={{ height:6, borderRadius:3, background:T.border }}><i style={{ display:"block", height:6, borderRadius:3, background:kmR(T, "#5b7fa6"), width:Math.max(2,m.gr/mxAy*100)+"%" }}/></div></td>
                     </tr>); })}
                   <tr><td style={{ ...td, textAlign:"left", fontWeight:700, borderTop:"2px solid "+T.border }}>Toplam</td><td style={{ ...td, fontWeight:700, borderTop:"2px solid "+T.border }}>{rpF(topGr,1)}</td><td style={{ ...td, borderTop:"2px solid "+T.border }}>{evrak}</td><td style={{ ...td, borderTop:"2px solid "+T.border }}>{rpF(topTahsilat,1)}</td><td style={{ ...td, borderTop:"2px solid "+T.border }}/></tr>
                 </tbody>
@@ -9783,14 +10082,14 @@ function MusMizanEkrani({ T, GH, msk, appeGec }) {
   useEffect(() => { let i=false; ld("v7rp_ozet", null).then(d=>{ if(!i) setOz(d||null); }); return ()=>{ i=true; }; }, []);
   if (!v || oz===undefined) return <div style={{ fontSize:12, color:T.sub }}>Yükleniyor…</div>;
   const miz = rpSonMizan(v.mizanlar);
-  const kart = { background:(T.id==="beyaz"?"#ffffff":T.card), border:"1px solid "+T.border, borderRadius:12, padding:"16px 18px" };
+  const kart = { background:(T.id==="beyaz"&&!T.cam?"#ffffff":T.card), border:"1px solid "+T.border, borderRadius:12, padding:"16px 18px" };
   const bas = { margin:"0 0 12px", fontSize:11.5, fontWeight:700, color:T.sub, textTransform:"uppercase", letterSpacing:".06em" };
   const th = { fontSize:11, color:T.sub, fontWeight:700, textAlign:"right", padding:"9px 12px", borderBottom:"2px solid "+T.border, textTransform:"uppercase", letterSpacing:".05em", background:"rgba(var(--vurgu-rgb),0.06)", position:"sticky", top:0, whiteSpace:"nowrap" };
   const td = { color:T.text, padding:"10px 12px", borderBottom:"1px solid "+T.border, textAlign:"right", fontSize:13, fontVariantNumeric:"tabular-nums", whiteSpace:"nowrap" };
   const zebra = (i) => i%2 ? "rgba(var(--vurgu-rgb),0.035)" : "transparent";
   const tamKutu = { border:"1px solid "+T.border, borderRadius:10, overflow:"auto", maxHeight:520 };
   const toplamH = { ...td, fontWeight:800, borderTop:"2px solid "+T.border, borderBottom:"none", background:"rgba(var(--vurgu-rgb),0.08)" };
-  const RENK_ISL = "#b3392f", RENK_ODE = "#2e7d32";
+  const RENK_ISL = kmR(T, "#b3392f"), RENK_ODE = kmR(T, "#2e7d32");
   const sifirSoluk = (x) => Math.abs(x)<0.005 ? { color:T.sub, opacity:0.6 } : null;
   if (!miz) return (
     <div style={kart}>
@@ -9805,7 +10104,7 @@ function MusMizanEkrani({ T, GH, msk, appeGec }) {
   const cariAnahtar = {}; Object.keys(cari).forEach(k => { cariAnahtar[norm(k)] = k; });
   const secili = liste.find(x=>x.kod===sec) || liste[0];
   const topAcik = liste.reduce((t,x)=>t+(x.bak>0?x.bak:0),0), mx = Math.max(1e-9, ...liste.map(x=>Math.abs(x.bak)));
-  const pill = (b) => { const a = b>0.005; const k = b<-0.005; return <span style={{ display:"inline-block", padding:"2px 9px", borderRadius:99, fontSize:11, fontWeight:600, background: a?"rgba(179,57,47,.12)":(k?"rgba(var(--vurgu-rgb),0.15)":"rgba(46,125,50,.12)"), color: a?"#b3392f":(k?T.text:"#2e7d32") }}>{a?"Açık":(k?"Alacaklı":"Kapalı")}</span>; };
+  const pill = (b) => { const a = b>0.005; const k = b<-0.005; return <span style={{ display:"inline-block", padding:"2px 9px", borderRadius:99, fontSize:11, fontWeight:600, background: a?kmR(T, "rgba(179,57,47,.12)"):(k?"rgba(var(--vurgu-rgb),0.15)":kmR(T, "rgba(46,125,50,.12)")), color: a?kmR(T, "#b3392f"):(k?T.text:kmR(T, "#2e7d32")) }}>{a?"Açık":(k?"Alacaklı":"Kapalı")}</span>; };
   let ic = null;
   if (secili) {
     const fk = cariAnahtar[norm(secili.ad)];
@@ -9889,7 +10188,7 @@ function MusMizanEkrani({ T, GH, msk, appeGec }) {
               {liste.map((x,ix) => { const sc = secili && secili.kod===x.kod; return (
                 <tr key={x.kod} onClick={()=>setSec(x.kod)} style={{ cursor:"pointer", background: sc ? "rgba(var(--vurgu-rgb),0.14)" : zebra(ix), boxShadow: sc ? "inset 3px 0 0 "+T.gold : "none" }}>
                   <td style={{ ...td, textAlign:"left", fontWeight:700 }}>{x.ad}</td><td style={td}>{rpF(x.borc,1)}</td><td style={td}>{rpF(x.alacak,1)}</td>
-                  <td style={{ ...td, fontWeight:800, minWidth:110 }}>{rpF(x.bak,1)}<div style={{ height:4, background:T.border, borderRadius:2, marginTop:5 }}><i style={{ display:"block", height:4, borderRadius:2, background:x.bak<0?"#2e7d32":"#5b7fa6", width:(Math.abs(x.bak)/mx*100)+"%" }}/></div></td>
+                  <td style={{ ...td, fontWeight:800, minWidth:110 }}>{rpF(x.bak,1)}<div style={{ height:4, background:T.border, borderRadius:2, marginTop:5 }}><i style={{ display:"block", height:4, borderRadius:2, background:x.bak<0?kmR(T, "#2e7d32"):kmR(T, "#5b7fa6"), width:(Math.abs(x.bak)/mx*100)+"%" }}/></div></td>
                   <td style={td}>{pill(x.bak)}</td>
                 </tr>); })}
               <tr><td style={{ ...toplamH, textAlign:"left" }}>Toplam açık</td><td style={toplamH}/><td style={toplamH}/><td style={toplamH}>{rpF(topAcik,1)}</td><td style={toplamH}/></tr>
@@ -9912,9 +10211,9 @@ function KasaMusteriler({ T, GH, BG, RD, musBakiye, kasa, svKasa, kasaModalAc, m
   const topB = liste.reduce((s,x)=>s+Math.max(0,x.bakiye),0), mx = Math.max(1e-9, ...liste.map(x=>Math.abs(x.bakiye)));
   const th = { fontSize:11, color:T.sub, fontWeight:600, textAlign:"right", padding:"6px 8px", borderBottom:"1px solid "+T.border, textTransform:"uppercase", letterSpacing:".04em" };
   const td = { color:T.text, padding:"9px 8px", borderBottom:"1px solid "+T.border, textAlign:"right", fontSize:13, fontVariantNumeric:"tabular-nums" };
-  const kart = { background:(T.id==="beyaz"?"#ffffff":T.card), border:"1px solid "+T.border, borderRadius:12, padding:"16px 18px" };
+  const kart = { background:(T.id==="beyaz"&&!T.cam?"#ffffff":T.card), border:"1px solid "+T.border, borderRadius:12, padding:"16px 18px" };
   const bas = { margin:"0 0 12px", fontSize:11.5, fontWeight:700, color:T.sub, textTransform:"uppercase", letterSpacing:".06em" };
-  const pill = (b) => { const a = b>0.001; const k = b<-0.001; return <span style={{ display:"inline-block", padding:"2px 9px", borderRadius:99, fontSize:11, fontWeight:600, background: a?"rgba(179,57,47,.12)":(k?"rgba(var(--vurgu-rgb),0.12)":"rgba(31,122,77,.12)"), color: a?(T.danger||"#b3392f"):(k?T.gold:"#1f7a4d") }}>{a?"Açık":(k?"Alacaklı":"Kapalı")}</span>; };
+  const pill = (b) => { const a = b>0.001; const k = b<-0.001; return <span style={{ display:"inline-block", padding:"2px 9px", borderRadius:99, fontSize:11, fontWeight:600, background: a?kmR(T, "rgba(179,57,47,.12)"):(k?"rgba(var(--vurgu-rgb),0.12)":kmR(T, "rgba(31,122,77,.12)")), color: a?(T.danger||kmR(T, "#b3392f")):(k?T.gold:kmR(T, "#1f7a4d")) }}>{a?"Açık":(k?"Alacaklı":"Kapalı")}</span>; };
   if (!liste.length) return <div style={kart}><div style={{ fontSize:13, marginBottom:10 }}>Henüz müşteri hareketi yok.</div><button onClick={()=>kasaModalAc({tip:"musBaklangic"})} style={GH}>+ Başlangıç bakiyesi</button></div>;
   const odemeler = secili ? [...(secili.d.odemeler||[])].sort((a,b)=>b.tarih-a.tarih) : [];
   return (
@@ -9931,7 +10230,7 @@ function KasaMusteriler({ T, GH, BG, RD, musBakiye, kasa, svKasa, kasaModalAc, m
               {liste.map(x => (
                 <tr key={x.ad} onClick={()=>setSec(x.ad)} style={{ cursor:"pointer", background: secili && secili.ad===x.ad ? "rgba(var(--vurgu-rgb),0.10)" : "transparent" }}>
                   <td style={{ ...td, textAlign:"left", fontWeight:600 }}>{x.ad}</td><td style={td}>{rpF(x.d.borc,1)}</td><td style={td}>{rpF(x.d.odenen,1)}</td>
-                  <td style={{ ...td, fontWeight:700 }}>{rpF(x.bakiye,1)}<div style={{ height:4, background:T.border, borderRadius:2, marginTop:4 }}><i style={{ display:"block", height:4, borderRadius:2, background:"#5b7fa6", width:Math.max(1,Math.abs(x.bakiye)/mx*100)+"%" }}/></div></td>
+                  <td style={{ ...td, fontWeight:700 }}>{rpF(x.bakiye,1)}<div style={{ height:4, background:T.border, borderRadius:2, marginTop:4 }}><i style={{ display:"block", height:4, borderRadius:2, background:kmR(T, "#5b7fa6"), width:Math.max(1,Math.abs(x.bakiye)/mx*100)+"%" }}/></div></td>
                   <td style={td}>{pill(x.bakiye)}</td>
                 </tr>))}
               <tr><td style={{ ...td, textAlign:"left", fontWeight:700, borderTop:"2px solid "+T.border }}>Toplam açık</td><td style={{ ...td, borderTop:"2px solid "+T.border }}/><td style={{ ...td, borderTop:"2px solid "+T.border }}/><td style={{ ...td, fontWeight:700, borderTop:"2px solid "+T.border }}>{rpF(topB,1)}</td><td style={{ ...td, borderTop:"2px solid "+T.border }}/></tr>
@@ -9947,7 +10246,7 @@ function KasaMusteriler({ T, GH, BG, RD, musBakiye, kasa, svKasa, kasaModalAc, m
           {(!msk || sekme==="bakiye") && <div>
           <div style={{ display:"grid", gridTemplateColumns:"repeat(3,1fr)", gap:8, marginBottom:12 }}>
             {[["Bakiye",secili.bakiye],["Toplam borç",secili.d.borc],["Ödenen",secili.d.odenen]].map(([l,x])=>(
-              <div key={l} style={{ border:"1px solid "+T.border, borderRadius:10, padding:"8px 10px" }}><div style={{ fontSize:11, color:T.sub }}>{l}</div><div style={{ fontSize:16, fontWeight:700, fontVariantNumeric:"tabular-nums", color: l==="Bakiye"&&x>0.001?(T.danger||"#b3392f"):T.text }}>{rpF(x,2)}</div></div>))}
+              <div key={l} style={{ border:"1px solid "+T.border, borderRadius:10, padding:"8px 10px" }}><div style={{ fontSize:11, color:T.sub }}>{l}</div><div style={{ fontSize:16, fontWeight:700, fontVariantNumeric:"tabular-nums", color: l==="Bakiye"&&x>0.001?(T.danger||kmR(T, "#b3392f")):T.text }}>{rpF(x,2)}</div></div>))}
           </div>
           {secili.d.baslangicBorc>0 && <div style={{ fontSize:12, color:T.sub, marginBottom:8 }}>Başlangıç bakiyesi: <b style={{ color:T.text }}>{rpF(secili.d.baslangicBorc,2)}</b> has</div>}
           <div style={{ fontSize:11, color:T.sub, fontWeight:700, textTransform:"uppercase", letterSpacing:".05em", marginBottom:4 }}>Hareket geçmişi</div>
@@ -14919,6 +15218,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
   });
   setIscilikStandart(kasa.iscilikStandart); // genel ayar-standart işçilik (render sırasında senkron — kart/form hesapları aynı değeri görür)
   const [stdIscGirdi, setStdIscGirdi] = useState(null); // Ayarlar: 10K standart işçilik giriş kutusu (null = kayıtlı değeri göster)
+  const [karSub, setKarSub] = useState("kar"); // MSK Raporlar: kar | satis | gider | verim | mizan
   const [kasaSayfa, setKasaSayfa] = useState(() => (AKTIF_SIRKET_ONEK==="" && !izinHassas("ozsermaye")) ? (izinHassas("kasaislem") ? "g_muh" : "g_ab") : "g_genel"); // net durumu göremeyen kullanıcı işlem/bakiye ekranında açılır
   const [bspSek, setBspSek] = useState("guncel"); // BSP ön muhasebe sol menüsü
   const [mskMuhSek, setMskMuhSek] = useState(() => (AKTIF_SIRKET_ONEK==="" && !adminOturum() && izinHassas("kasaislem")) ? "islem" : "konum"); // MSK Kasa & Muhasebe sol menüsü → muhasebe alt ekranı
@@ -20274,7 +20574,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
         })()}
 
         {sayfa==="musteriler" && (() => {
-          const kartM = { background:(T.id==="beyaz"?"#ffffff":T.card), border:"1px solid "+T.border, borderRadius:12 };
+          const kartM = { background:(T.id==="beyaz"&&!T.cam?"#ffffff":T.card), border:"1px solid "+T.border, borderRadius:12 };
           const thM = { textAlign:"left", padding:"10px 12px", fontSize:11, fontWeight:700, color:T.sub, textTransform:"uppercase", letterSpacing:".05em", background:"rgba(var(--vurgu-rgb),0.06)", whiteSpace:"nowrap" };
           const tdM = { padding:"12px", fontSize:13, color:T.text, borderTop:"1px solid "+T.border };
           const lblM = { display:"block", fontSize:12, fontWeight:600, color:T.sub, marginBottom:5 };
@@ -20638,7 +20938,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
 
         {sayfa==="muhasebe" && AKTIF_SIRKET_ONEK!=="" && <MuhasebeSayfa T={T} GH={GH} usdTry={altinSon?.usdTry || null} />}
         {sayfa==="muhasebe" && AKTIF_SIRKET_ONEK==="" && <MskMuhasebeSayfa T={T} GH={GH} />}
-        {sayfa==="kasa" && (() => {
+        {sayfa==="kasa" && ((T, GH, BG, RD, IS) => {
           // ── Canlı hesaplamalar ──
           const altinKgUSD = parseFloat(altinKg) || 0;
           const hasGramUSD = altinKgUSD / 1000;
@@ -20748,20 +21048,21 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
           const dokumOdenen = (kasa.dokumcuIslemler||[]).filter(x=>x.tip==="ode").reduce((s,x)=>s+x.has,0);
           const dokumBorc   = dokumGiden - dokumOdenen;
 
-          const KACIK = T.id==="beyaz"; const KOK = KACIK?"#1f7a4d":"#6abf69"; const KMAVI = KACIK?"#2f7fb8":"#5b9bd5"; const KTUR = KACIK?"#b8641c":"#e8833a";
-          const KCARD = { background:(T.id==="beyaz"?"#ffffff":T.card), border:"1px solid "+T.border, borderRadius:12, padding:"14px 18px", marginBottom:12, boxShadow:"0 1px 3px rgba(0,0,0,.08)" };
+          const KACIK = T.id==="beyaz"; const KOK = KACIK?kmR(T, "#1f7a4d"):kmR(T, "#6abf69"); const KMAVI = KACIK?kmR(T, "#2f7fb8"):kmR(T, "#5b9bd5"); const KTUR = KACIK?kmR(T, "#b8641c"):kmR(T, "#e8833a");
+          const KCARD = { background:(T.id==="beyaz"&&!T.cam?"#ffffff":T.card), border:"1px solid "+T.border, borderRadius:12, padding:"14px 18px", marginBottom:12, boxShadow:"0 1px 3px rgba(0,0,0,.08)" };
           const KSEC  = { fontSize:12, fontWeight:700, color:GOLD, marginBottom:10, letterSpacing:".04em" };
           const KIN   = { ...IS, padding:"5px 8px", fontSize:12, marginBottom:6, width:"100%" };
 
           // MSK: net durum / öz sermaye / bilanço ekranları "ozsermaye" izni ister, karlılık "karlilik" izni ister
-          const kmGizli = AKTIF_SIRKET_ONEK==="" && ((!izinHassas("ozsermaye") && (kasaSayfa==="g_genel" || kasaSayfa==="ozet" || kasaSayfa==="panel" || kasaSayfa==="bilanco" || kasaSayfa==="raporlar" || (kasaSayfa==="g_stok" && stokSub==="oz"))) || (!izinHassas("karlilik") && (kasaSayfa==="karlilik" || kasaSayfa==="yilkars")));
+          const kmGizli = AKTIF_SIRKET_ONEK==="" && ((!izinHassas("ozsermaye") && (kasaSayfa==="g_genel" || kasaSayfa==="bakiye" || kasaSayfa==="ozet" || kasaSayfa==="panel" || kasaSayfa==="bilanco" || kasaSayfa==="raporlar" || (kasaSayfa==="g_stok" && stokSub==="oz"))) || (!izinHassas("karlilik") && (kasaSayfa==="karlilik" || kasaSayfa==="yilkars")));
           return (
-            <div className="km-root" style={{ animation:"fadein .3s" }}>
+            <div className={T.cam ? "km-cam" : "km-root"} style={{ animation:"fadein .3s" }}>
               {(() => {
                 // ═══ MSK · Kasa & Muhasebe sol menüsü (iskelet) — mevcut ekranları tek çatı altında toplar ═══
-                const git = (ks, sub) => { if (ks==="bsp") { setKasaSayfa("g_genel"); setBspSek(sub); return; } setKasaSayfa(ks); if (ks==="g_stok" && sub) setStokSub(sub); if (ks==="g_ab" && sub) setAbSub(sub); if (ks==="raporlar" && sub) setRapSub(sub); if (ks==="g_muh" && sub) setMskMuhSek(sub); };
+                const git = (ks, sub) => { if (ks==="bsp") { setKasaSayfa("g_genel"); setBspSek(sub); return; } setKasaSayfa(ks); if (ks==="g_stok" && sub) setStokSub(sub); if (ks==="g_ab" && sub) setAbSub(sub); if (ks==="raporlar" && sub) setRapSub(sub); if (ks==="g_muh" && sub) setMskMuhSek(sub); if (ks==="karlilik") setKarSub(sub || "kar"); };
                 const bsp = AKTIF_SIRKET_ONEK!=="";
-                const aktif = bsp ? "bsp:"+bspSek : kasaSayfa==="g_stok" ? "g_stok:"+stokSub : kasaSayfa==="g_ab" ? "g_ab:"+abSub : kasaSayfa==="raporlar" ? "raporlar:"+rapSub : kasaSayfa==="g_muh" ? "g_muh:"+mskMuhSek : kasaSayfa;
+                const aktif = bsp ? "bsp:"+bspSek : kasaSayfa==="g_stok" ? "g_stok:"+stokSub : kasaSayfa==="g_ab" ? "g_ab:"+abSub : kasaSayfa==="raporlar" ? "raporlar:"+rapSub : kasaSayfa==="g_muh" ? "g_muh:"+mskMuhSek : kasaSayfa==="karlilik" && !bsp ? "karlilik:"+karSub : kasaSayfa;
+                if (!bsp) return <KmMenu T={T} aktif={aktif} git={git}/>;
                 const ozG = izinHassas("ozsermaye"), karG = izinHassas("karlilik"), isG = izinHassas("kasaislem");
                 const GR0 = [
                   ["", [["Genel Bakış","g_genel",null,"oz"],["Aylık Raporlar","ayrapor"]]],
@@ -20824,17 +21125,17 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                 <div>
                   {/* Öz Sermaye */}
                   <div style={KCARD}>
-                    <div style={KSEC}>🏦 ÖZ SERMAYE</div>
+                    <div style={KSEC}>{T.cam ? "" : "🏦 "}ÖZ SERMAYE</div>
                     <div style={{ display:"grid", gridTemplateColumns:"repeat(3,1fr)", gap:8, marginBottom:12 }}>
                       {[
                         { l:"Ham Altın", v:hamAltinGram, c:GOLD },
                         { l:"Üretimdeki Altın", v:uretimAltin, c:KMAVI },
-                        { l:"Üretimdeki Taş", v:uretimTas, c:"#a78bfa" },
+                        { l:"Üretimdeki Taş", v:uretimTas, c:kmR(T, "#a78bfa") },
                         { l:"Satılmamış Mamul (Altın)", v:satilmamisAltin, c:KOK },
-                        { l:"Satılmamış Mamul (Taş)", v:satilmamisTas, c:"#7c6abf" },
-                        { l:"İade Taşları", v:iadeTas, c:"#c27ba0" },
+                        { l:"Satılmamış Mamul (Taş)", v:satilmamisTas, c:kmR(T, "#7c6abf") },
+                        { l:"İade Taşları", v:iadeTas, c:kmR(T, "#c27ba0") },
                         { l:"Hurda Altın", v:hurdaAltin, c:KTUR },
-                        { l:"Hurda Taş", v:hurdaTas, c:"#b86a3a" },
+                        { l:"Hurda Taş", v:hurdaTas, c:kmR(T, "#b86a3a") },
                         { l:"Hazır Ürün + Serbest", v:hazirUrunGram+serbestGram, c:T.text },
                       ].filter(x=>x.v>0).map((x,i) => (
                         <div key={i} style={{ background:T.card, borderRadius:8, padding:"8px 10px" }}>
@@ -20856,29 +21157,29 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                   {/* Müşteri + Dökümcü özeti */}
                   <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10 }}>
                     <div style={KCARD}>
-                      <div style={KSEC}>👤 MÜŞTERİ ALACAKLAR</div>
+                      <div style={KSEC}>{T.cam ? "" : "👤 "}MÜŞTERİ ALACAKLAR</div>
                       {Object.entries(musBakiye).filter(([,d])=>(d.borc-d.odenen)>0.001).sort((a,b)=>(b[1].borc-b[1].odenen)-(a[1].borc-a[1].odenen)).slice(0,5).map(([mus,d]) => {
                         const bakiye = d.borc - d.odenen;
                         return (
                           <div key={mus} style={{ display:"flex", justifyContent:"space-between", alignItems:"center", padding:"5px 0", borderBottom:"1px solid "+T.border }}>
                             <span style={{ fontSize:11, color:"var(--goldtext)", fontWeight:600 }}>{mus}</span>
-                            <span style={{ fontSize:12, fontWeight:800, color:"#e85a4f" }}>{fN(bakiye,3)} has</span>
+                            <span style={{ fontSize:12, fontWeight:800, color:kmR(T, "#e85a4f") }}>{fN(bakiye,3)} has</span>
                           </div>
                         );
                       })}
                       {Object.values(musBakiye).every(d=>d.borc-d.odenen<=0.001) && <div style={{ fontSize:11, color:T.sub }}>Açık bakiye yok</div>}
                       <div style={{ marginTop:8, paddingTop:8, borderTop:"1px solid rgba(var(--vurgu-rgb),0.1)", display:"flex", justifyContent:"space-between" }}>
                         <span style={{ fontSize:11, color:T.sub }}>TOPLAM ALACAK</span>
-                        <span style={{ fontSize:11, fontWeight:800, color:"#e85a4f" }}>{fN(Object.values(musBakiye).reduce((s,d)=>s+Math.max(0,d.borc-d.odenen),0),3)} has</span>
+                        <span style={{ fontSize:11, fontWeight:800, color:kmR(T, "#e85a4f") }}>{fN(Object.values(musBakiye).reduce((s,d)=>s+Math.max(0,d.borc-d.odenen),0),3)} has</span>
                       </div>
                     </div>
                     <div style={KCARD}>
-                      <div style={KSEC}>🏭 DÖKÜMCÜ BORCU</div>
+                      <div style={KSEC}>{T.cam ? "" : "🏭 "}DÖKÜMCÜ BORCU</div>
                       <div style={{ display:"flex", flexDirection:"column", gap:6 }}>
                         {[
                           { l:"Toplam Gönderilen", v:dokumGiden, c:KTUR },
                           { l:"Toplam Ödenen",     v:dokumOdenen, c:KOK },
-                          { l:"Kalan Borç",        v:dokumBorc, c:dokumBorc>0?"#e85a4f":KOK },
+                          { l:"Kalan Borç",        v:dokumBorc, c:dokumBorc>0?kmR(T, "#e85a4f"):KOK },
                         ].map((x,i) => (
                           <div key={i} style={{ display:"flex", justifyContent:"space-between", alignItems:"center", padding:"5px 0", borderBottom:i<2?"1px solid "+T.border:"2px solid rgba(var(--vurgu-rgb),0.15)" }}>
                             <span style={{ fontSize:11, color:T.sub }}>{x.l}</span>
@@ -20913,14 +21214,14 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                             <div style={{ fontSize:13, fontWeight:800, color:GOLD }}>{fN(d.borc,3)} has</div>
                           </div>
                         </div>
-                        <div style={{ background:bakiye>0?"rgba(232,90,79,0.06)":"rgba(106,191,105,0.06)", border:"1px solid", borderColor:bakiye>0?"rgba(232,90,79,0.15)":"rgba(106,191,105,0.15)", borderRadius:9, padding:"10px 14px", marginBottom:8, display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+                        <div style={{ background:bakiye>0?kmR(T, "rgba(232,90,79,0.06)"):kmR(T, "rgba(106,191,105,0.06)"), border:"1px solid", borderColor:bakiye>0?kmR(T, "rgba(232,90,79,0.15)"):kmR(T, "rgba(106,191,105,0.15)"), borderRadius:9, padding:"10px 14px", marginBottom:8, display:"flex", justifyContent:"space-between", alignItems:"center" }}>
                           <div>
                             <div style={{ fontSize:11, color:T.sub, textTransform:"uppercase", marginBottom:2 }}>NET BAKİYE</div>
-                            <div style={{ fontSize:16, fontWeight:800, color:bakiye>0?"#e85a4f":KOK }}>{fN(Math.abs(bakiye),3)} has</div>
+                            <div style={{ fontSize:16, fontWeight:800, color:bakiye>0?kmR(T, "#e85a4f"):KOK }}>{fN(Math.abs(bakiye),3)} has</div>
                             <div style={{ fontSize:11, color:T.sub }}>{bakiye>0?"müşteri borçlu":"müşteri alacaklı"}</div>
                           </div>
                           <div style={{ textAlign:"right" }}>
-                            {d.baslangicBorc>0 && <div style={{ fontSize:11, color:"#a78bfa" }}>Başlangıç: {fN(d.baslangicBorc,3)} has</div>}
+                            {d.baslangicBorc>0 && <div style={{ fontSize:11, color:kmR(T, "#a78bfa") }}>Başlangıç: {fN(d.baslangicBorc,3)} has</div>}
                             {d.siparisler.length>0 && <div style={{ fontSize:11, color:T.sub }}>Sipariş: {fN(d.borc-d.baslangicBorc,3)} has</div>}
                             <div style={{ fontSize:11, color:KOK }}>Ödenen: {fN(d.odenen,3)} has</div>
                           </div>
@@ -20936,7 +21237,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                                 </div>
                                 <div style={{ display:"flex", alignItems:"center", gap:6 }}>
                                   <span style={{ fontSize:11, color:T.sub, marginRight:2 }}>{o.tip==="baslangic_bakiye"?"Başlangıç":o.tip==="ode"?"Ödeme":"?"}</span>
-                                  <span style={{ fontSize:11, fontWeight:800, color:o.tip==="baslangic_bakiye"?"#a78bfa":KOK }}>{fN(o.has,3)} has</span>
+                                  <span style={{ fontSize:11, fontWeight:800, color:o.tip==="baslangic_bakiye"?kmR(T, "#a78bfa"):KOK }}>{fN(o.has,3)} has</span>
                                   <button onClick={()=>{
                                     const yeni = { ...kasa };
                                     yeni.musteriOdemeler = { ...yeni.musteriOdemeler };
@@ -20968,7 +21269,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                       { l:"Dökümde Bekleyen", v:dokumdaOlanlar.reduce((s,x)=>s+x.has,0), c:KTUR, sub:dokumdaOlanlar.length+" sipariş" },
                       { l:"Toplam Gönderilen", v:dokumGiden, c:KMAVI, sub:"tüm zamanlar" },
                       { l:"Toplam Ödenen",     v:dokumOdenen, c:KOK, sub:"yapılan ödemeler" },
-                      { l:"Kalan Borç",        v:dokumBorc, c:dokumBorc>0?"#e85a4f":KOK, sub:dokumBorc>0?"ödenmeli":"borç yok" },
+                      { l:"Kalan Borç",        v:dokumBorc, c:dokumBorc>0?kmR(T, "#e85a4f"):KOK, sub:dokumBorc>0?"ödenmeli":"borç yok" },
                     ].map((x,i) => (
                       <div key={i} style={{ background:T.card, borderRadius:10, padding:"10px 14px", textAlign:"center" }}>
                         <div style={{ fontSize:11, color:T.sub, textTransform:"uppercase", marginBottom:4 }}>{x.l}</div>
@@ -20987,7 +21288,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                   {/* Şu an dökümde bekleyen siparişler */}
                   {dokumdaOlanlar.length > 0 && (
                     <div style={KCARD}>
-                      <div style={KSEC}>🔄 DÖKÜMDE BEKLEYEN</div>
+                      <div style={KSEC}>{T.cam ? "" : "🔄 "}DÖKÜMDE BEKLEYEN</div>
                       {dokumdaOlanlar.sort((a,b)=>a.tarih-b.tarih).map(x => {
                         const beklemeSure = Math.round((Date.now()-x.tarih)/86400000);
                         return (
@@ -21000,7 +21301,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                             </div>
                             <div style={{ textAlign:"right" }}>
                               <div style={{ fontSize:12, fontWeight:800, color:KTUR }}>{fN(x.has,3)} has</div>
-                              <div style={{ fontSize:11, color:beklemeSure>3?"#e85a4f":T.sub, fontWeight:beklemeSure>3?700:400 }}>{beklemeSure>3?"⚠ Gecikiyor":""}</div>
+                              <div style={{ fontSize:11, color:beklemeSure>3?kmR(T, "#e85a4f"):T.sub, fontWeight:beklemeSure>3?700:400 }}>{beklemeSure>3?"⚠ Gecikiyor":""}</div>
                             </div>
                           </div>
                         );
@@ -21013,8 +21314,8 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                     <div style={KSEC}>İŞLEM GEÇMİŞİ</div>
                     {[...(kasa.dokumcuIslemler||[])].sort((a,b)=>b.tarih-a.tarih).map(x => {
                       const etiket = x.tip==="gonder" ? (x.teslimTarih ? "✓ Döküm Teslim Alındı" : "→ Döküm Gönderildi") : x.tip==="baslangic_borc" ? "Başlangıç Borcu" : "✓ Ödeme Yapıldı";
-                      const renk   = x.tip==="ode" ? KOK : x.tip==="baslangic_borc" ? "#a78bfa" : KTUR;
-                      const isaretli = x.teslimTarih ? "rgba(106,191,105,0.04)" : undefined;
+                      const renk   = x.tip==="ode" ? KOK : x.tip==="baslangic_borc" ? kmR(T, "#a78bfa") : KTUR;
+                      const isaretli = x.teslimTarih ? kmR(T, "rgba(106,191,105,0.04)") : undefined;
                       return (
                         <div key={x.id} style={{ display:"flex", alignItems:"center", gap:8, padding:"6px 0", borderBottom:"1px solid "+T.border, background:isaretli }}>
                           <div style={{ width:8, height:8, borderRadius:"50%", background:renk, flexShrink:0 }}/>
@@ -21044,7 +21345,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                   <div style={{ display:"flex", gap:6, marginBottom:12, flexWrap:"wrap" }}>
                     <button onClick={()=>kasaModalAc({tip:"hamAltin"})} style={{ ...BG, padding:"6px 14px", fontSize:12 }}>+ Ham Altın Girişi</button>
                     <button onClick={()=>kasaModalAc({tip:"hazirUrun"})} style={{ ...GH, padding:"6px 14px", fontSize:12 }}>+ Hazır Ürün</button>
-                    <button onClick={()=>kasaModalAc({tip:"serbest"})} style={{ background:"rgba(167,139,250,0.1)", border:"1px solid rgba(167,139,250,0.25)", borderRadius:9, padding:"6px 14px", color:"#a78bfa", fontSize:12, fontWeight:700, cursor:"pointer" }}>+ Serbest Malzeme</button>
+                    <button onClick={()=>kasaModalAc({tip:"serbest"})} style={{ background:kmR(T, "rgba(167,139,250,0.1)"), border:kmR(T, "1px solid rgba(167,139,250,0.25)"), borderRadius:9, padding:"6px 14px", color:kmR(T, "#a78bfa"), fontSize:12, fontWeight:700, cursor:"pointer" }}>+ Serbest Malzeme</button>
                   </div>
 
                   {/* ══ ATÖLYE KASASI (sadece MSK): atölyedeki ürün/tel/yarı mamul/hurda/toz takibi (gram) ══ */}
@@ -21071,7 +21372,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                     return (
                       <div style={KCARD}>
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 8, flexWrap: "wrap", gap: 6 }}>
-                          <div style={KSEC}>🏭 ATÖLYE KASASI <span style={{ color: T.sub, fontWeight: 500 }}>(gram)</span></div>
+                          <div style={KSEC}>{T.cam ? "" : "🏭 "}ATÖLYE KASASI <span style={{ color: T.sub, fontWeight: 500 }}>(gram)</span></div>
                           {son && <div style={{ fontSize: 12, color: T.sub }}>Güncel durum: {trTarih(new Date(son.tarih))}</div>}
                         </div>
                         {son && (
@@ -21133,18 +21434,18 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                   {/* Ham Altın */}
                   <div style={KCARD}>
                     <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:8 }}>
-                      <div style={KSEC}>🪙 HAM ALTIN STOĞU</div>
+                      <div style={KSEC}>{T.cam ? "" : "🪙 "}HAM ALTIN STOĞU</div>
                       <div style={{ fontSize:13, fontWeight:800, color:GOLD }}>{fN(hamAltinGram,3)} has</div>
                     </div>
                     {[...(kasa.hamAltin||[])].sort((a,b)=>b.tarih-a.tarih).slice(0,8).map(x => (
                       <div key={x.id} style={{ display:"flex", alignItems:"center", gap:8, padding:"5px 0", borderBottom:"1px solid "+T.border }}>
-                        <div style={{ width:7, height:7, borderRadius:"50%", background:x.tip==="giris"?KOK:"#e85a4f", flexShrink:0 }}/>
+                        <div style={{ width:7, height:7, borderRadius:"50%", background:x.tip==="giris"?KOK:kmR(T, "#e85a4f"), flexShrink:0 }}/>
                         <div style={{ flex:1 }}>
                           <span style={{ fontSize:11, color:"var(--goldtext)" }}>{x.aciklama||"—"}</span>
                           <div style={{ fontSize:11, color:T.sub }}>{trTarih(new Date(x.tarih))}</div>
                         </div>
                         <div style={{ display:"flex", alignItems:"center", gap:6 }}>
-                          <span style={{ fontSize:11, fontWeight:800, color:x.tip==="giris"?KOK:"#e85a4f" }}>{x.tip==="giris"?"+":"-"}{fN(x.has,3)} has</span>
+                          <span style={{ fontSize:11, fontWeight:800, color:x.tip==="giris"?KOK:kmR(T, "#e85a4f") }}>{x.tip==="giris"?"+":"-"}{fN(x.has,3)} has</span>
                           <button onClick={()=>{ const yeni={...kasa,hamAltin:(kasa.hamAltin||[]).filter(d=>d.id!==x.id)}; svKasa(yeni); }} style={{ ...RD, fontSize:11, padding:"2px 5px" }}>Sil</button>
                         </div>
                       </div>
@@ -21155,7 +21456,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                   {/* Hazır Ürün */}
                   {(kasa.hazirUrun||[]).length > 0 && (
                     <div style={KCARD}>
-                      <div style={KSEC}>💍 HAZIR ÜRÜN STOĞU</div>
+                      <div style={KSEC}>{T.cam ? "" : "💍 "}HAZIR ÜRÜN STOĞU</div>
                       {(kasa.hazirUrun||[]).map(x => {
                         const m = modeller.find(mo=>mo.id===x.modelId);
                         const hc = m ? hesapla(m, m.secilenAyar||m.refAyar, altinKgUSD, parseFloat(mc)||0.030) : null;
@@ -21180,7 +21481,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                   {/* Serbest Malzeme */}
                   {(kasa.serbest||[]).length > 0 && (
                     <div style={KCARD}>
-                      <div style={KSEC}>📦 SERBEST MALZEME</div>
+                      <div style={KSEC}>{T.cam ? "" : "📦 "}SERBEST MALZEME</div>
                       {(kasa.serbest||[]).map(x => (
                         <div key={x.id} style={{ display:"flex", alignItems:"center", gap:8, padding:"5px 0", borderBottom:"1px solid "+T.border }}>
                           <div style={{ flex:1 }}>
@@ -21201,15 +21502,15 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
               {/* ══ MUHASEBE ══ */}
               {(kasaSayfa==="muhasebe" || (kasaSayfa==="g_ab" && abSub==="muh")) && (
                 <div>
-                  <div style={{ background:"rgba(91,155,213,0.03)", border:"1px solid rgba(91,155,213,0.1)", borderRadius:12, padding:"12px 16px", marginBottom:12 }}>
+                  <div style={{ background:kmR(T, "rgba(91,155,213,0.03)"), border:kmR(T, "1px solid rgba(91,155,213,0.1)"), borderRadius:12, padding:"12px 16px", marginBottom:12 }}>
                     <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:10 }}>
-                      <div style={{ fontSize:12, fontWeight:700, color:KMAVI }}>📊 RHİNO ERP MİZAN</div>
+                      <div style={{ fontSize:12, fontWeight:700, color:KMAVI }}>{T.cam ? "" : "📊 "}RHİNO ERP MİZAN</div>
                       {rhinoMizan && <button onClick={()=>setRhinoMizan(null)} style={{ ...RD, fontSize:11, padding:"2px 8px" }}>Temizle</button>}
                     </div>
                     {!rhinoMizan ? (
                       <div>
                         <div style={{ fontSize:11, color:T.sub, marginBottom:8 }}>Excel mizan dosyasını yükleyin — müşteri bakiyeleri, dökümcü ve satıcı borçları otomatik okunur. Asistan sekmesinde ajan da bu veriyi kullanır.</div>
-                        <label style={{ display:"inline-block", background:"rgba(91,155,213,0.1)", border:"1px solid rgba(91,155,213,0.25)", borderRadius:8, padding:"6px 14px", color:KMAVI, fontSize:12, fontWeight:700, cursor:"pointer" }}>
+                        <label style={{ display:"inline-block", background:kmR(T, "rgba(91,155,213,0.1)"), border:kmR(T, "1px solid rgba(91,155,213,0.25)"), borderRadius:8, padding:"6px 14px", color:KMAVI, fontSize:12, fontWeight:700, cursor:"pointer" }}>
                           📂 Mizan Yükle (.xlsx)
                           <input type="file" accept=".xlsx,.xls" style={{ display:"none" }} onChange={async e => {
                             const file = e.target.files[0];
@@ -21249,11 +21550,11 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                         <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10, marginBottom:10 }}>
                           {/* Müşteri HAS */}
                           <div style={KCARD}>
-                            <div style={{ fontSize:11, fontWeight:700, color:KOK, marginBottom:8 }}>👤 MÜŞTERİ ALACAKLAR (HAS)</div>
+                            <div style={{ fontSize:11, fontWeight:700, color:KOK, marginBottom:8 }}>{T.cam ? "" : "👤 "}MÜŞTERİ ALACAKLAR (HAS)</div>
                             {rhinoMizan.musteriHas.filter(x=>Math.abs(x.bakiye)>0.001).sort((a,b)=>b.bakiye-a.bakiye).map((x,i)=>(
                               <div key={i} style={{ display:"flex", justifyContent:"space-between", padding:"4px 0", borderBottom:"1px solid "+T.border, fontSize:11 }}>
                                 <span style={{ color:"var(--goldtext)", overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap", maxWidth:120 }}>{x.ad}</span>
-                                <span style={{ fontWeight:700, color:x.bakiye>0?KOK:"#e85a4f", flexShrink:0, marginLeft:6 }}>{fN(x.bakiye,3)} has</span>
+                                <span style={{ fontWeight:700, color:x.bakiye>0?KOK:kmR(T, "#e85a4f"), flexShrink:0, marginLeft:6 }}>{fN(x.bakiye,3)} has</span>
                               </div>
                             ))}
                             {rhinoMizan.musteriHas.filter(x=>Math.abs(x.bakiye)>0.001).length===0 && <div style={{ fontSize:11, color:T.sub }}>Açık bakiye yok</div>}
@@ -21264,7 +21565,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                           </div>
                           {/* Müşteri Eşleştirme */}
                           <div style={{ ...KCARD, gridColumn:"1 / -1" }}>
-                            <div style={{ fontSize:11, fontWeight:700, color:GOLD, marginBottom:10 }}>🔗 MÜŞTERİ EŞLEŞTİRME — Mizan ↔ Sistem</div>
+                            <div style={{ fontSize:11, fontWeight:700, color:GOLD, marginBottom:10 }}>{T.cam ? "" : "🔗 "}MÜŞTERİ EŞLEŞTİRME — Mizan ↔ Sistem</div>
                             <div style={{ fontSize:11, color:T.sub, marginBottom:10 }}>Mizan'daki müşteri adlarını sisteminizdeki müşterilerle eşleştirin. Eşleştirme kaydedilir, bir dahaki yüklemede otomatik uygulanır.</div>
                             <div style={{ display:"flex", flexDirection:"column", gap:6 }}>
                               {rhinoMizan.musteriHas.filter(x=>Math.abs(x.bakiye)>0.001).map((x,i) => {
@@ -21275,12 +21576,12 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                                 const secili = mizanEslestirme[x.ad] || otomatik || "";
                                 const eslesti = !!secili;
                                 return (
-                                  <div key={i} style={{ display:"flex", alignItems:"center", gap:8, padding:"5px 8px", background:eslesti?"rgba(106,191,105,0.04)":"rgba(232,90,79,0.04)", border:"1px solid", borderColor:eslesti?"rgba(106,191,105,0.1)":"rgba(232,90,79,0.1)", borderRadius:7 }}>
+                                  <div key={i} style={{ display:"flex", alignItems:"center", gap:8, padding:"5px 8px", background:eslesti?kmR(T, "rgba(106,191,105,0.04)"):kmR(T, "rgba(232,90,79,0.04)"), border:"1px solid", borderColor:eslesti?kmR(T, "rgba(106,191,105,0.1)"):kmR(T, "rgba(232,90,79,0.1)"), borderRadius:7 }}>
                                     <div style={{ flex:1, minWidth:0 }}>
                                       <div style={{ fontSize:11, fontWeight:700, color:"var(--goldtext)" }}>{x.ad}</div>
-                                      <div style={{ fontSize:11, color:x.bakiye>0?KOK:"#e85a4f" }}>{fN(x.bakiye,3)} has</div>
+                                      <div style={{ fontSize:11, color:x.bakiye>0?KOK:kmR(T, "#e85a4f") }}>{fN(x.bakiye,3)} has</div>
                                     </div>
-                                    <div style={{ fontSize:12, color:eslesti?KOK:"#e85a4f" }}>{eslesti?"↔":"?"}</div>
+                                    <div style={{ fontSize:12, color:eslesti?KOK:kmR(T, "#e85a4f") }}>{eslesti?"↔":"?"}</div>
                                     <select value={secili} onChange={e => {
                                       const yeni = { ...mizanEslestirme, [x.ad]: e.target.value };
                                       setMizanEslestirme(yeni);
@@ -21298,7 +21599,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                                       }} style={{ ...RD, fontSize:11, padding:"2px 6px" }}>↺</button>
                                     )}
                                     {otomatik && !mizanEslestirme[x.ad] && (
-                                      <span style={{ fontSize:11, color:KOK, background:"rgba(106,191,105,0.1)", padding:"1px 5px", borderRadius:4 }}>otomatik</span>
+                                      <span style={{ fontSize:11, color:KOK, background:kmR(T, "rgba(106,191,105,0.1)"), padding:"1px 5px", borderRadius:4 }}>otomatik</span>
                                     )}
                                   </div>
                                 );
@@ -21313,42 +21614,42 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                           </div>
                           {/* Satıcı/Dökümcü HAS */}
                           <div style={KCARD}>
-                            <div style={{ fontSize:11, fontWeight:700, color:KTUR, marginBottom:8 }}>🏭 SATICI / DÖKÜMCÜ (HAS)</div>
+                            <div style={{ fontSize:11, fontWeight:700, color:KTUR, marginBottom:8 }}>{T.cam ? "" : "🏭 "}SATICI / DÖKÜMCÜ (HAS)</div>
                             {rhinoMizan.dokumcuHas.filter(x=>Math.abs(x.bakiye)>0.001).sort((a,b)=>a.bakiye-b.bakiye).map((x,i)=>(
                               <div key={i} style={{ display:"flex", justifyContent:"space-between", padding:"4px 0", borderBottom:"1px solid "+T.border, fontSize:11 }}>
                                 <span style={{ color:"var(--goldtext)", overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap", maxWidth:120 }}>{x.ad}</span>
-                                <span style={{ fontWeight:700, color:x.bakiye<0?"#e85a4f":x.bakiye>0?KOK:T.sub, flexShrink:0, marginLeft:6 }}>{fN(x.bakiye,3)} has</span>
+                                <span style={{ fontWeight:700, color:x.bakiye<0?kmR(T, "#e85a4f"):x.bakiye>0?KOK:T.sub, flexShrink:0, marginLeft:6 }}>{fN(x.bakiye,3)} has</span>
                               </div>
                             ))}
                             {rhinoMizan.dokumcuHas.filter(x=>Math.abs(x.bakiye)>0.001).length===0 && <div style={{ fontSize:11, color:T.sub }}>Açık bakiye yok</div>}
                             <div style={{ borderTop:"1px solid rgba(var(--vurgu-rgb),0.1)", paddingTop:6, marginTop:6, display:"flex", justifyContent:"space-between" }}>
                               <span style={{ fontSize:11, color:T.sub }}>TOPLAM BORÇ</span>
-                              <span style={{ fontSize:12, fontWeight:800, color:"#e85a4f" }}>{fN(Math.abs(rhinoMizan.dokumcuHas.filter(x=>x.bakiye<0).reduce((s,x)=>s+x.bakiye,0)),3)} has</span>
+                              <span style={{ fontSize:12, fontWeight:800, color:kmR(T, "#e85a4f") }}>{fN(Math.abs(rhinoMizan.dokumcuHas.filter(x=>x.bakiye<0).reduce((s,x)=>s+x.bakiye,0)),3)} has</span>
                             </div>
                           </div>
                           {/* Satıcı USD */}
                           <div style={KCARD}>
-                            <div style={{ fontSize:11, fontWeight:700, color:"#a78bfa", marginBottom:8 }}>💵 SATICI BORÇLAR (USD)</div>
+                            <div style={{ fontSize:11, fontWeight:700, color:kmR(T, "#a78bfa"), marginBottom:8 }}>{T.cam ? "" : "💵 "}SATICI BORÇLAR (USD)</div>
                             {rhinoMizan.saticiUsd.filter(x=>Math.abs(x.bakiye)>0.001).sort((a,b)=>a.bakiye-b.bakiye).map((x,i)=>(
                               <div key={i} style={{ display:"flex", justifyContent:"space-between", padding:"4px 0", borderBottom:"1px solid "+T.border, fontSize:11 }}>
                                 <span style={{ color:"var(--goldtext)", overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap", maxWidth:120 }}>{x.ad}</span>
-                                <span style={{ fontWeight:700, color:x.bakiye<0?"#e85a4f":x.bakiye>0?KOK:T.sub, flexShrink:0, marginLeft:6 }}>${fN(Math.abs(x.bakiye),2)}</span>
+                                <span style={{ fontWeight:700, color:x.bakiye<0?kmR(T, "#e85a4f"):x.bakiye>0?KOK:T.sub, flexShrink:0, marginLeft:6 }}>${fN(Math.abs(x.bakiye),2)}</span>
                               </div>
                             ))}
                             {rhinoMizan.saticiUsd.filter(x=>Math.abs(x.bakiye)>0.001).length===0 && <div style={{ fontSize:11, color:T.sub }}>Açık bakiye yok</div>}
                             <div style={{ borderTop:"1px solid rgba(var(--vurgu-rgb),0.1)", paddingTop:6, marginTop:6, display:"flex", justifyContent:"space-between" }}>
                               <span style={{ fontSize:11, color:T.sub }}>TOPLAM BORÇ</span>
-                              <span style={{ fontSize:12, fontWeight:800, color:"#e85a4f" }}>${fN(Math.abs(rhinoMizan.saticiUsd.filter(x=>x.bakiye<0).reduce((s,x)=>s+x.bakiye,0)),2)}</span>
+                              <span style={{ fontSize:12, fontWeight:800, color:kmR(T, "#e85a4f") }}>${fN(Math.abs(rhinoMizan.saticiUsd.filter(x=>x.bakiye<0).reduce((s,x)=>s+x.bakiye,0)),2)}</span>
                             </div>
                           </div>
                           {/* Satıcı EUR */}
                           {rhinoMizan.saticiEur.filter(x=>Math.abs(x.bakiye)>0.001).length>0 && (
                             <div style={KCARD}>
-                              <div style={{ fontSize:11, fontWeight:700, color:KMAVI, marginBottom:8 }}>💶 SATICI BORÇLAR (EUR)</div>
+                              <div style={{ fontSize:11, fontWeight:700, color:KMAVI, marginBottom:8 }}>{T.cam ? "" : "💶 "}SATICI BORÇLAR (EUR)</div>
                               {rhinoMizan.saticiEur.filter(x=>Math.abs(x.bakiye)>0.001).sort((a,b)=>a.bakiye-b.bakiye).map((x,i)=>(
                                 <div key={i} style={{ display:"flex", justifyContent:"space-between", padding:"4px 0", borderBottom:"1px solid "+T.border, fontSize:11 }}>
                                   <span style={{ color:"var(--goldtext)", overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap", maxWidth:120 }}>{x.ad}</span>
-                                  <span style={{ fontWeight:700, color:x.bakiye<0?"#e85a4f":x.bakiye>0?KOK:T.sub, flexShrink:0, marginLeft:6 }}>€{fN(Math.abs(x.bakiye),2)}</span>
+                                  <span style={{ fontWeight:700, color:x.bakiye<0?kmR(T, "#e85a4f"):x.bakiye>0?KOK:T.sub, flexShrink:0, marginLeft:6 }}>€{fN(Math.abs(x.bakiye),2)}</span>
                                 </div>
                               ))}
                             </div>
@@ -21395,12 +21696,12 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                         {[
                           { l:"Ham Altın Stoğu",           v:hamAltinGram,      c:GOLD },
                           { l:"Üretimdeki Altın",          v:uretimAltin,       c:KMAVI },
-                          { l:"Üretimdeki Taş",            v:uretimTas,         c:"#a78bfa" },
+                          { l:"Üretimdeki Taş",            v:uretimTas,         c:kmR(T, "#a78bfa") },
                           { l:"Satılmamış Mamul — Altın",  v:satilmamisAltin,   c:KOK },
-                          { l:"Satılmamış Mamul — Taş",    v:satilmamisTas,     c:"#7c6abf" },
-                          { l:"İade Taşları",              v:iadeTas,           c:"#c27ba0" },
+                          { l:"Satılmamış Mamul — Taş",    v:satilmamisTas,     c:kmR(T, "#7c6abf") },
+                          { l:"İade Taşları",              v:iadeTas,           c:kmR(T, "#c27ba0") },
                           { l:"Hurda Altın",               v:hurdaAltin,        c:KTUR },
-                          { l:"Hurda Taş",                 v:hurdaTas,          c:"#b86a3a" },
+                          { l:"Hurda Taş",                 v:hurdaTas,          c:kmR(T, "#b86a3a") },
                           { l:"Hazır Ürün Stoğu",          v:hazirUrunGram,     c:GOLD },
                           { l:"Serbest Malzeme",           v:serbestGram,       c:T.text },
                         ].filter(x=>x.v>0).map((x,i) => (
@@ -21430,28 +21731,28 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                       {/* PASİF + ÖZ SERMAYE */}
                       <div style={{ display:"flex", flexDirection:"column", gap:12 }}>
                         {/* Pasif */}
-                        <div style={{ background:"rgba(232,90,79,0.02)", border:"1px solid rgba(232,90,79,0.1)", borderRadius:12, padding:"12px 14px" }}>
-                          <div style={{ fontSize:12, fontWeight:800, color:"#e85a4f", marginBottom:10, letterSpacing:".04em" }}>PASİF — Borçlar</div>
+                        <div style={{ background:kmR(T, "rgba(232,90,79,0.02)"), border:kmR(T, "1px solid rgba(232,90,79,0.1)"), borderRadius:12, padding:"12px 14px" }}>
+                          <div style={{ fontSize:12, fontWeight:800, color:kmR(T, "#e85a4f"), marginBottom:10, letterSpacing:".04em" }}>PASİF — Borçlar</div>
                           <div style={BLK}>
                             <span style={{ fontSize:11, color:T.sub }}>Dökümcü Borcu</span>
-                            {BLV(dokumBorc, "#e85a4f")}
+                            {BLV(dokumBorc, kmR(T, "#e85a4f"))}
                           </div>
-                          <div style={{ height:2, background:"rgba(232,90,79,0.15)", margin:"10px 0" }}/>
+                          <div style={{ height:2, background:kmR(T, "rgba(232,90,79,0.15)"), margin:"10px 0" }}/>
                           <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center" }}>
-                            <span style={{ fontSize:12, fontWeight:800, color:"#e85a4f" }}>TOPLAM PASİF</span>
-                            {BLV(topPasif, "#e85a4f")}
+                            <span style={{ fontSize:12, fontWeight:800, color:kmR(T, "#e85a4f") }}>TOPLAM PASİF</span>
+                            {BLV(topPasif, kmR(T, "#e85a4f"))}
                           </div>
                         </div>
 
                         {/* Öz Sermaye */}
-                        <div style={{ background:"rgba(106,191,105,0.03)", border:"2px solid rgba(106,191,105,0.2)", borderRadius:12, padding:"12px 14px", flex:1 }}>
+                        <div style={{ background:kmR(T, "rgba(106,191,105,0.03)"), border:"2px solid rgba(106,191,105,0.2)", borderRadius:12, padding:"12px 14px", flex:1 }}>
                           <div style={{ fontSize:12, fontWeight:800, color:KOK, marginBottom:10, letterSpacing:".04em" }}>ÖZ SERMAYE</div>
                           <div style={{ fontSize:11, color:T.sub, marginBottom:8 }}>Aktif − Pasif</div>
-                          <div style={{ fontSize:20, fontWeight:800, color:ozSermaye>=0?KOK:"#e85a4f" }}>
+                          <div style={{ fontSize:20, fontWeight:800, color:ozSermaye>=0?KOK:kmR(T, "#e85a4f") }}>
                             {fN(ozSermaye,3)} has
                           </div>
                           {hasGramUSD>0 && (
-                            <div style={{ fontSize:12, fontWeight:700, color:ozSermaye>=0?"#4a9a4a":"#c0392b", marginTop:4 }}>
+                            <div style={{ fontSize:12, fontWeight:700, color:ozSermaye>=0?kmR(T, "#4a9a4a"):kmR(T, "#c0392b"), marginTop:4 }}>
                               {fUSD(ozSermaye*hasGramUSD)}
                             </div>
                           )}
@@ -21460,7 +21761,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                         {/* Denklik kontrol */}
                         <div style={{ background:T.card, borderRadius:8, padding:"8px 12px", textAlign:"center" }}>
                           <div style={{ fontSize:11, color:T.sub, marginBottom:3 }}>AKTİF = PASİF + ÖZ SERMAYE</div>
-                          <div style={{ fontSize:11, fontWeight:700, color:Math.abs(topAktifToplam-(topPasif+ozSermaye))<0.001?KOK:"#e85a4f" }}>
+                          <div style={{ fontSize:11, fontWeight:700, color:Math.abs(topAktifToplam-(topPasif+ozSermaye))<0.001?KOK:kmR(T, "#e85a4f") }}>
                             {Math.abs(topAktifToplam-(topPasif+ozSermaye))<0.001 ? "✓ Bilanço dengeli" : "⚠ Fark var"}
                           </div>
                         </div>
@@ -21476,21 +21777,23 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
               {kasaSayfa==="panel" && !kmGizli && <RaporPanel T={T} GH={GH} onRapor={()=>setKasaSayfa("raporlar")}/>}
               {AKTIF_SIRKET_ONEK!=="" && ["satis","tahsilat","cariler","aktar"].includes(bspSek) && <MuhasebeSayfa T={T} GH={GH} usdTry={altinSon?.usdTry || null} disSek={bspSek} onDisSek={(k)=>setBspSek(k==="ozet" ? "guncel" : k)} menuGizle />}
               {AKTIF_SIRKET_ONEK!=="" && !["satis","tahsilat","cariler","aktar"].includes(bspSek) && <BspMuhEk T={T} GH={GH} sek={bspSek} usdTry={altinSon?.usdTry || null} onGit={setBspSek} />}
-              {kasaSayfa==="g_genel" && AKTIF_SIRKET_ONEK==="" && !kmGizli && <KasaGenel T={T} GH={GH} atolye={AKTIF_SIRKET_ONEK==="" ? (()=>{ const tum=[...(kasa.atolyeKasa||[])].sort((x,y)=>(y.tarih||0)-(x.tarih||0)); return { son:tum[0]||null, tum, ham:hamAltinGram, hazir:hazirUrunGram+serbestGram }; })() : null} ic={{ alacak:Object.values(musBakiye).reduce((t,d)=>t+Math.max(0,d.borc-d.odenen),0), borc:Math.max(0,dokumBorc), stok:toplamHas, musteriler:Object.entries(musBakiye).map(([ad,d])=>({ad,bakiye:d.borc-d.odenen})).filter(x=>x.bakiye>0.001).sort((a,b)=>b.bakiye-a.bakiye) }} onGit={(h)=>setKasaSayfa(h==="ab"?"g_ab":h==="stok"?"g_stok":"raporlar")}/>}
+              {kasaSayfa==="g_genel" && AKTIF_SIRKET_ONEK==="" && !kmGizli && <KmOzet T={T} onGit={(k)=>{ if (k==="karlilik") setKarSub("kar"); setKasaSayfa(k); }}/>}
+              {kasaSayfa==="cari_tum" && AKTIF_SIRKET_ONEK==="" && <KmCariler T={T}/>}
+              {kasaSayfa==="bakiye" && AKTIF_SIRKET_ONEK==="" && !kmGizli && <KasaGenel T={T} GH={GH} atolye={AKTIF_SIRKET_ONEK==="" ? (()=>{ const tum=[...(kasa.atolyeKasa||[])].sort((x,y)=>(y.tarih||0)-(x.tarih||0)); return { son:tum[0]||null, tum, ham:hamAltinGram, hazir:hazirUrunGram+serbestGram }; })() : null} ic={{ alacak:Object.values(musBakiye).reduce((t,d)=>t+Math.max(0,d.borc-d.odenen),0), borc:Math.max(0,dokumBorc), stok:toplamHas, musteriler:Object.entries(musBakiye).map(([ad,d])=>({ad,bakiye:d.borc-d.odenen})).filter(x=>x.bakiye>0.001).sort((a,b)=>b.bakiye-a.bakiye) }} onGit={(h)=>setKasaSayfa(h==="ab"?"g_ab":h==="stok"?"g_stok":"raporlar")}/>}
               {kasaSayfa==="g_stok" && stokSub==="altin" && AKTIF_SIRKET_ONEK==="" && <ManuelStokKarti T={T} veri={{ tum:[...(kasa.atolyeKasa||[])].sort((x,y)=>(y.tarih||0)-(x.tarih||0)), ham:hamAltinGram, hazir:hazirUrunGram+serbestGram }} onGit={()=>setStokSub("kayit")}/>}
               {kasaSayfa==="g_stok" && stokSub==="altin" && AKTIF_SIRKET_ONEK==="" && <KasaStokAltin T={T} GH={GH}/>}
               {kasaSayfa==="g_ab" && AKTIF_SIRKET_ONEK!=="" && <RpSeg T={T} aktif={abSub} onSec={setAbSub} secenekler={[{id:"musteri",l:"Müşteriler"},{id:"dokumcu",l:"Dökümcü"},{id:"muh",l:"Satıcılar & Muhasebe"}]}/>}
               {kasaSayfa==="g_ab" && abSub==="dokumcu" && <KasaDokumcu T={T} GH={GH} BG={BG} RD={RD} kasa={kasa} svKasa={svKasa} kasaModalAc={kasaModalAc} dokumGiden={dokumGiden} dokumOdenen={dokumOdenen} dokumBorc={dokumBorc} fN={fN} msk={AKTIF_SIRKET_ONEK===""}/>}
               {kasaSayfa==="g_stok" && stokSub==="oz" && !kmGizli && <KasaOzSermaye T={T} fN={fN} fUSD={fUSD} hasGramUSD={hasGramUSD} toplamHas={toplamHas} kalemler={[
-                { l:"Ham altın", v:hamAltinGram, c:"#6b7a8f" }, { l:"Üretimdeki altın", v:uretimAltin, c:"#2f7fb8" }, { l:"Üretimdeki taş", v:uretimTas, c:"#7c6abf" },
-                { l:"Satılmamış mamul (altın)", v:satilmamisAltin, c:"#2e9d6a" }, { l:"Satılmamış mamul (taş)", v:satilmamisTas, c:"#a78bfa" }, { l:"İade taşları", v:iadeTas, c:"#c27ba0" },
-                { l:"Hurda altın", v:hurdaAltin, c:"#e8833a" }, { l:"Hurda taş", v:hurdaTas, c:"#b86a3a" }, { l:"Hazır ürün + serbest", v:hazirUrunGram+serbestGram, c:"#8f8a7c" } ]}/>}
+                { l:"Ham altın", v:hamAltinGram, c:kmR(T, "#6b7a8f") }, { l:"Üretimdeki altın", v:uretimAltin, c:kmR(T, "#2f7fb8") }, { l:"Üretimdeki taş", v:uretimTas, c:kmR(T, "#7c6abf") },
+                { l:"Satılmamış mamul (altın)", v:satilmamisAltin, c:kmR(T, "#2e9d6a") }, { l:"Satılmamış mamul (taş)", v:satilmamisTas, c:kmR(T, "#a78bfa") }, { l:"İade taşları", v:iadeTas, c:kmR(T, "#c27ba0") },
+                { l:"Hurda altın", v:hurdaAltin, c:kmR(T, "#e8833a") }, { l:"Hurda taş", v:hurdaTas, c:kmR(T, "#b86a3a") }, { l:"Hazır ürün + serbest", v:hazirUrunGram+serbestGram, c:kmR(T, "#8f8a7c") } ]}/>}
               {kasaSayfa==="g_ab" && abSub==="musteri" && <KasaMusteriler msk={AKTIF_SIRKET_ONEK===""} T={T} GH={GH} BG={BG} RD={RD} musBakiye={musBakiye} kasa={kasa} svKasa={svKasa} kasaModalAc={kasaModalAc}/>}
               {kasaSayfa==="raporlar" && AKTIF_SIRKET_ONEK!=="" && <RpSeg T={T} aktif={rapSub} onSec={setRapSub} secenekler={[{id:"yukle",l:"Yükleme & kapsam"},{id:"bilanco",l:"İç bilanço"}]}/>}
               {kasaSayfa==="raporlar" && rapSub==="yukle" && !kmGizli && <RaporlarSayfasi T={T} GH={GH} RD={RD} setRhinoMizan={setRhinoMizan}/>}
               {/* BSP: eski tek parça Muhasebe ekranı artık sol menülü modülün içinde açılır (yukarıda) */}
               {kasaSayfa==="g_muh" && AKTIF_SIRKET_ONEK==="" && <MskMuhasebeSayfa T={T} GH={GH} disSek={mskMuhSek} onDisSek={setMskMuhSek} menuGizle />}
-              {kasaSayfa==="karlilik" && !kmGizli && <RpKapi T={T} GH={GH}><RaporKarlilik T={T} GH={GH}/></RpKapi>}
+              {kasaSayfa==="karlilik" && !kmGizli && <RpKapi T={T} GH={GH}><RaporKarlilik T={T} GH={GH} bol={AKTIF_SIRKET_ONEK==="" ? karSub : undefined}/></RpKapi>}
               {kasaSayfa==="yilkars" && AKTIF_SIRKET_ONEK==="" && !kmGizli && <RpKapi T={T} GH={GH}><MskYilKars T={T}/></RpKapi>}
               {kasaSayfa==="ayrapor" && AKTIF_SIRKET_ONEK==="" && <MskAylikRaporlar T={T} setRhinoMizan={setRhinoMizan} />}
               {kasaSayfa==="denetim" && AKTIF_SIRKET_ONEK==="" && <MskDenetim T={T} GH={GH} />}
@@ -21601,7 +21904,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
               })()}
             </div>
           );
-        })()}
+        })(...kmGiydir(T, GH, BG, RD, IS))}
 
 
         {sayfa==="ustatakip" && <UstaTakip T={T} siparisler={siparisler} profil={AKTIF_KULLANICI} />}
