@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "24 Ara 01:40"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "24 Ara 17:30"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -10424,8 +10424,12 @@ function dogalSirala(a, b, ters) {
 // 22 Ara: KAPAK KOLAJI — koleksiyona isteğe bağlı yüklenen görsel (kol.kolaj = adres, kol.kolajKapali = geçici kapalı). Yoksa / kapalıysa kapak eskisi gibi.
 const kolajAdres = (kol) => (kol && typeof kol.kolaj === "string" && /^https?:/.test(kol.kolaj) && !kol.kolajKapali) ? kol.kolaj : "";
 // Kolajlı kapak: görsel sayfanın üstünde tam genişlik, başlık kalan alanın ortasında, en altta İngilizce kaydırma yazısı. Çizgiler kenarlıkla çizilir (tarayıcı "arka plan grafikleri" kapalıyken de basılsın).
-const kolajKapak = (adres, { baslik, ayar, alt, harita, enYuk, boy }) => "<div style='height:" + (boy || "100vh") + ";display:flex;flex-direction:column;align-items:center;page-break-after:always;overflow:hidden;background:#fff;color:#1a1a1a;text-align:center'>"
-  + "<img class='kj' src='" + adres.replace(/&/g, "&amp;").replace(/'/g, "&#39;").replace(/</g, "&lt;") + "' alt='' onerror='this.remove()' style='display:block;flex:0 0 auto;max-width:100%;max-height:" + enYuk + "vh;width:auto;height:auto'/>"
+// 24 Ara: Android "PDF olarak kaydet" vh birimini kâğıttan uzun hesaplıyor → son sıra bölünüp yarı boş sayfa çıkıyordu. Yalnız Android'de ve yalnız baskıda sayfa boyu kâğıdın ENİNE bağlanır (A4: en 198 mm → boy 279 mm); diğer cihazlar aynen kalır
+const ANDROID_SAYFA_CSS = "@media print{.an body{background:#fff}.an .pg,.an .cv,.an .kk{height:auto!important;width:100%;aspect-ratio:198/279;min-height:0;max-height:none;overflow:hidden;break-inside:avoid}.an .pg:last-of-type{break-after:auto;page-break-after:auto}"
+  + ".an .grid3,.an .grid4{grid-auto-rows:minmax(0,1fr);grid-template-rows:repeat(4,minmax(0,1fr))}.an .cd,.an .st{break-inside:avoid}.an .kj{max-height:calc(var(--ky)*2.7mm)!important}.an .ph-k{display:flex;align-items:center}.an .fk{position:relative;top:auto;flex:0 0 100%;transform:none}.an .fk-yz{transform:scale(1.15)}}";
+const ANDROID_SAYFA_JS = "<script>if(/Android/i.test(navigator.userAgent))document.documentElement.className='an';<\/script>";
+const kolajKapak = (adres, { baslik, ayar, alt, harita, enYuk, boy }) => "<div class='kk' style='height:" + (boy || "100vh") + ";display:flex;flex-direction:column;align-items:center;page-break-after:always;overflow:hidden;background:#fff;color:#1a1a1a;text-align:center'>"
+  + "<img class='kj' src='" + adres.replace(/&/g, "&amp;").replace(/'/g, "&#39;").replace(/</g, "&lt;") + "' alt='' onerror='this.remove()' style='--ky:" + enYuk + ";display:block;flex:0 0 auto;max-width:100%;max-height:" + enYuk + "vh;width:auto;height:auto'/>"
   + "<div style='flex:1;min-height:0;width:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 16px'>"
   + "<h1 style='font-family:Georgia,\"Times New Roman\",serif;font-size:" + (String(baslik).length > 22 ? 28 : 38) + "px;font-weight:400;letter-spacing:.14em;margin-right:-.14em;line-height:1.2;text-transform:uppercase'>" + baslik + "</h1>"
   + "<div style='width:64px;border-top:1.5px solid #b8923a;margin:16px 0 14px'></div>"
@@ -10515,7 +10519,7 @@ function buildSetKatalogHTML(baslik, setler, duzen, hedefAyar, kolaj) {
     }
     return h + "</div>";
   };
-  let h = "<!DOCTYPE html><html><head><meta charset='utf-8'><title>" + kac(baslik) + "</title><style>" + css + "</style></head><body>";
+  let h = "<!DOCTYPE html><html><head><meta charset='utf-8'><title>" + kac(baslik) + "</title><style>" + css + ANDROID_SAYFA_CSS + "</style>" + ANDROID_SAYFA_JS + "</head><body>";
   const sayfa = Math.ceil(setler.length / 2);
   if (kolaj) h += kolajKapak(kolaj, { baslik: kac(baslik), ayar: kac(ayar), alt: setler.length + (setler.length === 1 ? " set" : " sets"), enYuk: 70, boy: "98vh" });
   else h += "<div class='cv'><div class='ln'></div><h1>" + kac(baslik) + "</h1><p>" + kac(ayar) + "</p><p style='font-size:11px;color:#777'>" + setler.length + " set</p><div class='ln'></div></div>";
@@ -10710,7 +10714,7 @@ function buildKatalogHTML(kol, modeller, sutun, hedefAyar, kollar, gruplu, tamKa
     return h;
   };
 
-  let h = "<!DOCTYPE html><html><head><meta charset='utf-8'><title>" + kol.ad + "</title><style>" + css + "</style></head><body>";
+  let h = "<!DOCTYPE html><html><head><meta charset='utf-8'><title>" + kol.ad + "</title><style>" + css + ANDROID_SAYFA_CSS + "</style>" + ANDROID_SAYFA_JS + "</head><body>";
 
   // SAYFALARI ÖNCE OLUŞTUR (sayfa haritası için)
   const sayfalar = [];
