@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "24 Ara 01:10"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "24 Ara 01:40"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
@@ -6173,7 +6173,7 @@ function YkSatisDetay({ T, sec }) { // sec: { musteri } | { ayar } | {}
   return (<div>
     <YkTablo T={T} kolon={["", "2025", "2026", "Fark"]} satir={[
       { ad:"Brüt satış (gr)", d:[rpF(g[0]), rpF(g[1]), ykYuzde(g[0], g[1])] },
-      { ad:"İade (gr) · 2026: 5 Kasım’a kadar", d:[rpF(d[0]), rpF(d[1]), ""] },
+      { ad:"İade (gr) · 2026: son iade kaydı " + kmGunAy(s.iade.reduce((t, x) => x[0] > t ? x[0] : t, "")), d:[rpF(d[0]), rpF(d[1]), ""] },
       { ad:"İşçilik (has)", d:[rpF(i[0], 1), rpF(i[1], 1), ykYuzde(i[0], i[1])] },
       { ad:"Milyem altı (has)", d:[rpF(m[0], 1), rpF(m[1], 1), ""] },
       { ad:"Kalan, iade işçiliği düşülmeden (has)", kalin:true, d:[rpF(i[0] + m[0], 1), rpF(i[1] + m[1], 1), ""] },
@@ -6241,7 +6241,7 @@ function YkSatis({ T, o }) {
         ...o.ayar.map(a => ({ ad:a[0], d:[rpF(a[2][0]), rpF(a[2][1]), ykYuzde(a[2][0], a[2][1]), rpF(kal(a, 0), 1), rpF(kal(a, 1), 1), rpF(kal(a, 0) / a[2][0] * 1000, 1), rpF(kal(a, 1) / a[2][1] * 1000, 1)], sec:() => ac(a[0] + " satışları", { ayar:a[0] }) })),
         { ad:"Toplam (diğer ayarlar dahil)", kalin:true, d:[rpF(o.net[0]), rpF(o.net[1]), ykYuzde(o.net[0], o.net[1]), rpF(topK[0], 1), rpF(topK[1], 1), rpF(topK[0] / o.net[0] * 1000, 1), rpF(topK[1] / o.net[1] * 1000, 1)], sec:() => ac("Tüm satışlar", {}) } ]} />
     </YkKart>
-    <YkKart T={T} baslik="Müşteriler" alt="Brüt gram · iade işçiliği düşülmeden · 2026 iadesi 5 Kasım’a kadar" sag={mus.length > 8 && <button onClick={() => setHepsi(!hepsi)} style={{ border:"1px solid " + T.border, background:"transparent", color:T.text, borderRadius:8, padding:"6px 12px", fontSize:12.5, cursor:"pointer" }}>{hepsi ? "İlk 8" : "Hepsi (" + mus.length + ")"}</button>}>
+    <YkKart T={T} baslik="Müşteriler" alt={"Brüt gram · iade işçiliği düşülmeden · 2026 iadesi " + kmGunAy(o.iadeSon || "2026-11-05") + " tarihine kadar"} sag={mus.length > 8 && <button onClick={() => setHepsi(!hepsi)} style={{ border:"1px solid " + T.border, background:"transparent", color:T.text, borderRadius:8, padding:"6px 12px", fontSize:12.5, cursor:"pointer" }}>{hepsi ? "İlk 8" : "Hepsi (" + mus.length + ")"}</button>}>
       {!s ? <YkDurum T={T} v={s} hata={hata} /> : <YkTablo T={T} en={760} dar={[3, 4, 7, 8]} kolon={["Müşteri", "2025 gr", "2026 gr", "2025 iade", "2026 iade", "2025 kalan", "2026 kalan", "2025 mly", "2026 mly"]} satir={(hepsi ? mus : mus.slice(0, 8)).map(([ad, q]) => ({ ad, sec:() => ac(ad, { musteri:ad }), d:[rpF(q.g[0]), rpF(q.g[1]), rpF(q.i[0]), rpF(q.i[1]), rpF(q.k[0], 1), rpF(q.k[1], 1), q.g[0] ? rpF(q.k[0] / q.g[0] * 1000, 1) : "—", q.g[1] ? rpF(q.k[1] / q.g[1] * 1000, 1) : "—"] }))} />}
     </YkKart>
     {s && <YkKart T={T} baslik="Aylık satış"><YkAyGrafik T={T} l={s.satir} i={4} birim="brüt gr" /></YkKart>}
@@ -7397,7 +7397,7 @@ function VerimlilikPaneli({ T, depo }) {
     govde = (
       <div>
         {!sy && <div style={{ fontSize:12, color:kirmizi, marginBottom:8 }}>Depo sayımı yüklü değil (Raporlar → Depo sayımı).</div>}
-        {sy && <div style={{ fontSize:12, color:T.sub, marginBottom:10 }}>Sayım tarihi: {sy.tarih} · Defter: tezgah hareketleri, son kayıt {oz.sonKayit}. Fark = sayım − defter.</div>}
+        {sy && <div style={{ fontSize:12, color:T.sub, marginBottom:10 }}>Sayım tarihi: {sy.tarih} · Defter: tezgah hareketleri, sayım günü ({oz.defterSon || oz.sonKayit}) bakiyesi. Fark = sayım − defter.</div>}
         {sy && <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))", gap:10, marginBottom:10 }}>
           {ayarlar.map(a=><RpKpi key={a} T={T} ad={a+" FARK (HAS)"} deger={(topHas[a]>0?"+":"")+f1(topHas[a]||0)} renk={Math.abs(topHas[a]||0)>20?kirmizi:undefined} alt="sayım − defter"/>)}
           <RpKpi T={T} ad="TOPLAM (HAS)" deger={(topAll>0?"+":"")+f1(topAll)} alt="Yer farkları toplamı"/>
@@ -9002,8 +9002,20 @@ function KmCariler({ T }) {
       {!l.length && <p className="km-sub">Bu isimde cari yok.</p>}{l.length > n && <button className="km-dug" style={{ marginTop:14 }} onClick={() => setN(n + 100)}>Devamını göster ({l.length - n})</button>}</KmP></div>);
 }
 // ── ÖDEME SÜRESİ: verilen malın has karşılığı kaç günde geri geliyor ──
-// Tahsilat tarihi raporlarda yok. Mizandaki HAS bakiyesi ile satış fişlerinden bulunur (ödeme ve iade önce en eski malı kapatır):
-//  açık mal = bakiyeyi dolduran en yeni fişler · süre = en eski açık malın yaşı, mizanların ortalaması (borç yoksa 0)
+// Asıl kaynak: v7rp_ozet.hes = Rhino hesap ekstresi, has hesabı. { son, c:{ müşteri:[[tarih, borç, alacak, tür]] } } tür: D devir · S satış · I iade · O ödeme · F fason
+// Her ödeme en eski açık malı kapatır; süre = kapanan malın veriliş günü ile ödeme günü arası, has ağırlıklı. İade malı kapatır ama süreye girmez.
+function kmEkstre(L) {
+  const gun = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5), q = [], od = [], ay = {}; let on = 0;
+  L.forEach(([t, b, a, c]) => {
+    let kb = b; if (kb > 0 && on > 0) { const m = Math.min(kb, on); on -= m; kb -= m; } if (kb > 0) q.push([t, kb]);
+    let ka = a, ag = 0, g = 0; while (ka > 1e-6 && q.length) { const m = Math.min(ka, q[0][1]); ag += m; g += m * gun(q[0][0], t); ka -= m; q[0][1] -= m; if (q[0][1] < 1e-6) q.shift(); } if (ka > 1e-6) on += ka;
+    if (c === "O" && a > 0) { od.push({ t, has:a, gun:ag > 0 ? g / ag : 0 }); const m = ay[t.slice(0, 7)] || (ay[t.slice(0, 7)] = [0, 0]); m[0] += a; m[1] += ag > 0 ? g / ag * a : 0; }
+  });
+  const or = (l) => { const h = kmTop(l, x => x.has); return h > 0 ? kmTop(l, x => x.has * x.gun) / h : null; };
+  return { od, ay:Object.entries(ay).map(([k, m]) => [k, m[1] / m[0]]), sure:or(od), or, bak:kmTop(L, x => x[1] - x[2]), sonH:L.length ? L[L.length - 1][0] : "", satis:L.some(x => x[3] === "S") };
+}
+// Bugünkü açık mal mizandaki HAS bakiyesi ile satış fişlerinden bulunur (ödeme ve iade önce en eski malı kapatır).
+//  Ekstresi olmayan müşteride tahmin: açık mal = bakiyeyi dolduran en yeni fişler · süre = en eski açık malın yaşı, mizanların ortalaması (borç yoksa 0)
 const kmMusK = (x) => { const k = rpMusNorm(x); return /^GOLD ?(EN|AND)? ?GOLD$/.test(k) ? "GOLDANDGOLD" : k; };
 function kmOdeme(v) {
   const tr = (b) => { const m = String(b).match(/(\d\d)\/(\d\d)\/(\d\d)/); return m ? "20" + m[3] + "-" + m[2] + "-" + m[1] : ""; }, gun = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
@@ -9014,17 +9026,21 @@ function kmOdeme(v) {
   const hesap = (k, z) => { const e = z.c[k] || { bak:0 }, L = (fis[k] || []).filter(f => f.t <= z.t); let kal = e.bak > 1 ? e.bak : 0; const acik = []; for (const f of L) { if (kal <= 0.005) break; if (f.has <= 0) continue; const h = Math.min(kal, f.has); acik.push({ ...f, acik:h, gun:gun(f.t, z.t) }); kal -= h; }
     const pen = Math.min(90, Math.max(1, gun(L.length ? L[L.length - 1].t : z.t, z.t) + 1)); return { bit:z.bit, t:z.t, once:!L.length, bak:e.bak, acik, devir:Math.max(0, kal), eski:acik.length ? acik[acik.length - 1].gun : null, akis:kmTop(L.filter(f => gun(f.t, z.t) < pen), f => f.has) / pen }; };
   const ort = (H) => { const q = H.filter(h => !h.once && !(h.bak > 1 && h.eski == null)); return q.length ? kmTop(q, h => h.bak > 1 ? h.eski : 0) / q.length : null; };
+  const hs = (v.ozet && v.ozet.hes) || null, EK = {}; if (hs) Object.entries(hs.c).forEach(([ad, L]) => { const e = kmEkstre(L); EK[kmMusK(ad)] = e; });
+  const s3 = hs ? new Date(Date.parse(hs.son) - 90 * 864e5).toISOString().slice(0, 10) : "";
   const l = Object.keys({ ...son.c }).map(k => { const e = son.c[k], H = M.map(z => hesap(k, z)), n = H[H.length - 1], ilk = M.find(z => z.c[k] && Math.abs(z.c[k].borc - e.borc) < 0.01 && Math.abs(z.c[k].alacak - e.alacak) < 0.01);
-    return { k, ad:e.ad.replace(/\s*\(YENI\)/, ""), bak:e.bak, usd:e.usd, satisVar:(fis[k] || []).length > 0, H, n, sure:n.akis > 0.05 ? ort(H) : null, durgun:ilk ? gun(ilk.t, son.t) : 0, verilen:kmTop((fis[k] || []).filter(f => f.t >= y0 && f.t <= son.t), f => f.has) }; });
+    return { k, ad:e.ad.replace(/\s*\(YENI\)/, ""), bak:e.bak, usd:e.usd, satisVar:(fis[k] || []).length > 0, H, n, ek:EK[k] && EK[k].satis && EK[k].sure != null ? EK[k] : null, son3:EK[k] ? EK[k].or(EK[k].od.filter(x => x.t >= s3)) : null, sure:EK[k] && EK[k].satis && EK[k].sure != null ? EK[k].sure : n.akis > 0.05 ? ort(H) : null, durgun:EK[k] && EK[k].sonH && Math.abs(EK[k].bak - e.bak) < 0.05 ? gun(EK[k].sonH, son.t) : ilk ? gun(ilk.t, son.t) : 0, odYok:!!EK[k] && !EK[k].od.length, verilen:kmTop((fis[k] || []).filter(f => f.t >= y0 && f.t <= son.t), f => f.has) }; });
   const ak = l.filter(x => x.sure != null).sort((a, b) => b.verilen - a.verilen), dur = l.filter(x => x.sure == null && x.bak > 1).sort((a, b) => b.bak - a.bak);
   const genel = M.map((z, i) => ({ bit:z.bit, bak:kmTop(ak, x => Math.max(0, x.H[i].bak)), akis:kmTop(ak, x => x.H[i].akis) }));
-  const agr = kmTop(ak, x => x.verilen); return { son, M, ak, dur, genel, sure:agr > 0 ? kmTop(ak, x => x.sure * x.verilen) / agr : null };
+  const agr = kmTop(ak, x => x.verilen), her = ak.filter(x => x.ek).flatMap(x => x.ek.od), hh = kmTop(her, x => x.has), ga = {}; her.forEach(x => { const m = ga[x.t.slice(0, 7)] || (ga[x.t.slice(0, 7)] = [0, 0]); m[0] += x.has; m[1] += x.has * x.gun; });
+  return { son, M, ak, dur, genel, hs, odenen:hh, ay:Object.entries(ga).sort().map(([k, m]) => [k, m[1] / m[0]]), sure:hh > 0 ? kmTop(her, x => x.has * x.gun) / hh : agr > 0 ? kmTop(ak, x => x.sure * x.verilen) / agr : null };
 }
 const kmGun = (n) => n == null ? "—" : n < 1 ? "aynı gün" : kmF(n, 0) + " gün";
 function kmOdemeAc(T, x) {
   rpDetayAc(x.ad + ", ödeme süresi", () => { const n = x.n; return (<div className="km-say" style={{ gap:0 }}><p className="km-dev k">{x.sure == null ? "—" : kmF(x.sure, 0)} <small>gün ortalama</small></p>
     <p className="km-sub" style={{ margin:"8px 0 18px" }}>{x.bak > 1 ? kmF(x.bak) + " gr has açık" + (n.eski != null && !n.devir ? ". Bundan önce verilen malın tamamı kapanmış: " + new Date(n.acik[n.acik.length - 1].t).toLocaleDateString("tr-TR") : "") : "Has borcu kalmamış"}</p>
-    <h2 style={{ fontSize:17, margin:"0 0 6px" }}>Mizan günlerinde</h2><KmTablo kolon={["Mizan", "Açık bakiye", "En eski açık mal"]} satir={x.H.map(h => [h.bit, kmF(Math.max(0, h.bak)), h.bak > 1 ? (h.eski == null ? "—" : h.devir ? h.eski + " günden eski" : kmGun(h.eski)) : "borç yok"])}/>
+    {x.ek && <><h2 style={{ fontSize:17, margin:"0 0 6px" }}>Ay ay ödeme süresi, gün</h2><KmGraf l={x.ek.ay} ay={x.ek.ay[x.ek.ay.length - 1][0].slice(0, 4)} birim=" gün"/><h2 style={{ fontSize:17, margin:"24px 0 6px" }}>Son ödemeler</h2>{x.ek.od.slice(-12).reverse().map((q, i) => <KmSat key={i} ad={new Date(q.t).toLocaleDateString("tr-TR")} alt={q.gun < 0.5 ? "peşin ya da aynı gün" : "ortalama " + kmF(q.gun, 0) + " gün önce verilen mal"} d={kmF(q.has)}/>)}</>}
+    <h2 style={{ fontSize:17, margin:"24px 0 6px" }}>Mizan günlerinde</h2><KmTablo kolon={["Mizan", "Açık bakiye", "En eski açık mal"]} satir={x.H.map(h => [h.bit, kmF(Math.max(0, h.bak)), h.bak > 1 ? (h.eski == null ? "—" : h.devir ? h.eski + " günden eski" : kmGun(h.eski)) : "borç yok"])}/>
     {n.acik.length > 0 && <><h2 style={{ fontSize:17, margin:"24px 0 6px" }}>Ödemesi beklenen {n.acik.length} fiş</h2>{n.acik.slice(0, 60).map((f, i) => <KmSat key={i} ad={new Date(f.t).toLocaleDateString("tr-TR") + " · " + f.ev} alt={kmGun(f.gun) + (f.acik < f.has - 0.05 ? ", " + kmF(f.has) + " gr has fişin kalanı" : "")} d={kmF(f.acik)}/>)}{n.acik.length > 60 && <p className="km-sub">En yeni 60 fiş gösteriliyor.</p>}</>}
     {n.devir > 1 && x.satisVar && <KmSat ad="Daha eski dönemden" alt="yüklü satış raporlarından önce" d={kmF(n.devir)}/>}</div>); });
 }
@@ -9034,10 +9050,10 @@ function KmOdemeSure({ T }) {
   if (!o || !o.ak.length) return <div className="km-say"><div className="km-ust"><h1>Ödeme süresi</h1></div><KmP><p className="km-sub">Hesap için satış raporu ve mizan yükleyin.</p></KmP></div>;
   const ac = (x) => <button key="a" onClick={() => kmOdemeAc(T, x)}>{x.ad}</button>;
   return (<div className="km-say"><div className="km-ust"><h1>Ödeme süresi</h1><span className="km-sub">{o.son.bit} mizanı</span></div>
-    <KmP><p className="km-dev">{kmF(o.sure, 0)} <small>günde geri geliyor</small></p><p style={{ margin:"12px 0 0", fontSize:16, maxWidth:"62ch" }}>Verdiğimiz malın has karşılığını ortalama {kmF(o.sure, 0)} günde geri alıyoruz. Şu an {o.ak.filter(x => x.bak > 1).length} müşteride {kmF(o.genel[o.genel.length - 1].bak, 0)} gr has bekliyor, günde ortalama {kmF(o.genel[o.genel.length - 1].akis, 0)} gr has mal veriyoruz.</p></KmP>
-    <KmP baslik="Müşteriler" alt="isme dokunun, bekleyen fişler açılır"><KmTablo kolon={["Müşteri", "Ortalama süre", o.M.length > 1 ? "Son " + Math.min(4, o.M.length) + " mizanda, gün" : "En eski açık mal", "Açık has", "Açık işçilik $", "Bu yıl verilen has"]} satir={o.ak.map(x => [ac(x), <b key="s">{kmGun(x.sure)}</b>, x.H.slice(-4).map(h => h.once ? "—" : h.bak > 1 ? (h.eski == null ? "?" : h.eski) : 0).join(" · "), kmF(Math.max(0, x.bak)), x.usd > 1 ? kmF(x.usd, 0) : "—", kmF(x.verilen, 0)])}/></KmP>
-    {o.dur.length > 0 && <KmP baslik="Bekleyen, süresi hesaplanamayan borçlar" alt="gr has">{o.dur.map(x => <KmSat key={x.k} ad={x.ad} d={kmF(x.bak)} alt={x.satisVar ? "Son 90 günde mal verilmemiş, en eski açık mal " + (x.n.eski == null ? "—" : kmGun(x.n.eski)) : x.durgun > 0 ? "En az " + x.durgun + " gündür hareket yok" : "Satış raporunda fişi yok"} onClick={() => kmOdemeAc(T, x)}/>)}</KmP>}
-    <KmP baslik="Nasıl hesaplandı?"><p style={{ margin:0, fontSize:14.5 }}>Ödeme ve iade önce en eski malı kapatır kabul edildi. Süre, her mizan gününde henüz ödenmemiş en eski malın yaşıdır; borç kapanmışsa 0 sayılır. Genel ortalamada çok mal verilen müşteri daha ağır basar. {o.M.length} mizana dayanır, daha sık mizan yüklendikçe kesinleşir. Gümüş ve dolar işçilik süreye dahil değildir.</p><p className="km-sub" style={{ marginTop:8 }}>Raporlarda ödeme tarihi olmadığı için sonuç tahmindir.</p></KmP></div>);
+    <KmP><p className="km-dev">{kmF(o.sure, 0)} <small>günde geri geliyor</small></p><p style={{ margin:"12px 0 0", fontSize:16, maxWidth:"62ch" }}>Verdiğimiz malın has karşılığını ortalama {kmF(o.sure, 0)} günde geri alıyoruz. Şu an {o.ak.filter(x => x.bak > 1).length} müşteride {kmF(o.genel[o.genel.length - 1].bak, 0)} gr has bekliyor, günde ortalama {kmF(o.genel[o.genel.length - 1].akis, 0)} gr has mal veriyoruz.</p>{o.ay.length > 1 && <div style={{ marginTop:20 }}><p className="km-sub" style={{ margin:"0 0 10px" }}>Ay ay, gün</p><KmGraf l={o.ay} ay={o.ay[o.ay.length - 1][0].slice(0, 4)} birim=" gün"/></div>}</KmP>
+    <KmP baslik="Müşteriler" alt="isme dokunun, ödemeler ve bekleyen fişler"><KmTablo kolon={["Müşteri", "Ortalama süre", "Son 3 ay", "En eski açık mal", "Açık has", "Açık işçilik $", "Bu yıl verilen has"]} satir={o.ak.map(x => [ac(x), <b key="s">{kmGun(x.sure)}{!x.ek && " *"}</b>, kmGun(x.son3), x.bak > 1 ? kmGun(x.n.eski) : "borç yok", kmF(Math.max(0, x.bak)), x.usd > 1 ? kmF(x.usd, 0) : "—", kmF(x.verilen, 0)])}/></KmP>
+    {o.dur.length > 0 && <KmP baslik="Bekleyen, süresi hesaplanamayan borçlar" alt="gr has">{o.dur.map(x => <KmSat key={x.k} ad={x.ad} d={kmF(x.bak)} alt={x.satisVar ? "Son 90 günde mal verilmemiş, en eski açık mal " + (x.n.eski == null ? "—" : kmGun(x.n.eski)) : x.durgun > 0 ? (x.odYok ? "Bu yıl hiç ödeme yok, " : "") + "en az " + x.durgun + " gündür hareket yok" : "Satış raporunda fişi yok"} onClick={() => kmOdemeAc(T, x)}/>)}</KmP>}
+    <KmP baslik="Nasıl hesaplandı?"><p style={{ margin:0, fontSize:14.5 }}>{o.hs ? "Rhino hesap ekstresindeki her has ödemesi, müşterinin en eski açık malına sayıldı. Süre, o malın verildiği günle ödendiği gün arasıdır; büyük ödeme daha ağır basar. İade edilen mal süreye girmez." : "Hesap ekstresi yüklenmediği için süre, mizan günlerinde ödenmemiş en eski malın yaşından tahmin edildi."} Gümüş ve dolar işçilik dahil değildir.</p><p className="km-sub" style={{ marginTop:8 }}>{o.hs ? "Ödemeler " + kmGunAy(o.hs.son) + " tarihine kadar, açık bakiye " + o.son.bit + " mizanı." : ""}{o.ak.some(x => !x.ek) ? " * Ekstresi olmayan müşteri, mizandan tahmin." : ""}</p></KmP></div>);
 }
 function KmAltin({ T, v, onGit }) {
   const miz = rpSonMizan(v.mizanlar), mz = rpHasToplam(miz); if (!mz) return <p className="km-sub">Mizan yüklenince altının nerede olduğu görünür.</p>;
@@ -10279,7 +10295,7 @@ function MusMizanEkrani({ T, GH, msk, appeGec }) {
                 </tbody>
               </table>
             </div>
-            <div style={{ fontSize:11, color:T.sub, margin:"8px 0 12px", lineHeight:1.5 }}>Aldığı/iade: depo hareketlerindeki satış (FSS) ve iade (FSI); brüt = tezgah gramı, has = gram × milyem; gümüş hariç. Ödediği her zaman has. Ödediği: #995 HAS tahsilat kayıtları. Mizandaki borç/alacak ile birebir tutmayabilir (işçilik, takas ve düzeltme kayıtları mizanda ayrıca olabilir).</div>
+            <div style={{ fontSize:11, color:T.sub, margin:"8px 0 12px", lineHeight:1.5 }}>Aldığı/iade: depo hareketlerindeki satış (FSS) ve iade (FSI); brüt = tezgah gramı, has = gram × milyem; gümüş hariç. Ödediği her zaman has. Ödediği: {oz && oz.hes ? "2026’da hesap ekstresindeki bütün has ödemeler (" + kmGunAy(oz.hes.son) + " sonrası yalnız tezgah defteri), önceki yıllarda #995 HAS tahsilat kayıtları." : "#995 HAS tahsilat kayıtları."} Mizandaki borç/alacak ile birebir tutmayabilir (işçilik, takas ve düzeltme kayıtları mizanda ayrıca olabilir).</div>
             <div style={{ fontSize:11, color:T.sub, fontWeight:700, textTransform:"uppercase", letterSpacing:".05em", marginBottom:4 }}>Ödeme geçmişi (has tahsilat)</div>
             {tl.length===0 ? <div style={{ fontSize:12, color:T.sub }}>Bu dönemde has tahsilat kaydı yok</div> : tl.map((x,i)=>(
               <div key={i} style={{ display:"flex", justifyContent:"space-between", padding:"7px 0", borderBottom:"1px solid "+T.border, fontSize:13 }}>
