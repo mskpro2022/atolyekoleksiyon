@@ -2,8 +2,19 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "24 Ara 17:30"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "25 Ara 13:10"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
+// 25 Ara: aynı modelin FARKLI açıklamalı satırları siparişte ayrı kalem durur. İlk satırın kimliği model id'sidir, sonrakiler "modelId~2", "modelId~3"…
+// Aşama / hurda / iade / tamir satır kimliğiyle ayrı tutulur; fiyat, gram, satış sayısı ve analizler kalemMid() ile modele bağlanır.
+const kalemMid = id => String(id == null ? "" : id).replace(/~\d+$/, "");
+const kalemNotNorm = n => String(n || "").toLocaleUpperCase("tr-TR").replace(/[^0-9A-ZÇĞİÖŞÜ]+/g, " ").trim();
+// Listede bu modelin aynı açıklamalı satırı varsa onun kimliği; yoksa boştaki yeni satır kimliği
+function kalemSatirId(satirlar, mid, not) { // satirlar: [{id, not}]
+  const n = kalemNotNorm(not), m = String(mid), ayni = satirlar.filter(x => kalemMid(x.id) === m);
+  const o = ayni.find(x => kalemNotNorm(x.not) === n); if (o) return { id: o.id, yeni: false };
+  const dolu = new Set(ayni.map(x => String(x.id))); if (!dolu.has(m)) return { id: mid, yeni: true };
+  let i = 2; while (dolu.has(m + "~" + i)) i++; return { id: m + "~" + i, yeni: true };
+}
 // ═══ ÇALIŞAN AUTH OTURUMU — yerel şifre kontrolünün ardından gerçek Supabase Auth oturumu açar ═══
 // (RLS politikaları "authenticated" rolüne dayanacak; hesap Supabase Dashboard'da manuel oluşturuldu)
 const ATOLYE_AUTH_EMAIL = "worker@atolyekoleksiyon.internal";
@@ -11217,16 +11228,16 @@ function buildSatisRaporuHTML(modeller, siparisler) {
   let toplamHurda = 0, toplamHurdaGr = 0;
   siparisler.forEach(s => {
     (s.kalemler||[]).forEach(k => {
-      if (!mSatis[k.id]) mSatis[k.id] = { ad:k.ad, kod:k.kod||"", foto:k.foto||"", adet:0, kar:0, gram:0, hurda:0 };
+      if (!mSatis[kalemMid(k.id)]) mSatis[kalemMid(k.id)] = { ad:k.ad, kod:k.kod||"", foto:k.foto||"", adet:0, kar:0, gram:0, hurda:0 };
       const hc = hesapla(k, k.secilenAyar||k.refAyar, s.altinKgUSD, s.mc);
       const hurdaAdet = ((s.kalemHurda)||{})[k.id] || 0;
       const iadeAdet  = ((s.kalemIade)||{})[k.id] || 0;
       const tamirAdet = ((s.kalemTamir)||{})[k.id] || 0;
       const netAdet = Math.max(0, (k.adet||1) - hurdaAdet - iadeAdet - tamirAdet);
-      mSatis[k.id].adet  += netAdet;
-      mSatis[k.id].kar   += hc.karHas * netAdet;
-      mSatis[k.id].gram  += hc.mamulGram * netAdet;
-      mSatis[k.id].hurda += hurdaAdet;
+      mSatis[kalemMid(k.id)].adet  += netAdet;
+      mSatis[kalemMid(k.id)].kar   += hc.karHas * netAdet;
+      mSatis[kalemMid(k.id)].gram  += hc.mamulGram * netAdet;
+      mSatis[kalemMid(k.id)].hurda += hurdaAdet;
       toplamHurda   += hurdaAdet;
       toplamHurdaGr += hc.mamulGram * hurdaAdet;
     });
@@ -14430,7 +14441,7 @@ function VitrinModu({ kod, onizleme }) {
                 {!acik && (
                   <div style={{ padding:"0 18px 16px", display:"flex", gap:6, alignItems:"center", flexWrap:"wrap" }}>
                     <div className="sp-strip">
-                    {kalemler.filter(k=>k.foto).slice(0,24).map((k,i)=>{ const mv = modeller.find(x => (k.id != null && x.id === k.id)) || modeller.find(x => x.kod && x.kod === k.kod); return (<div key={i} className="sp-th" onClick={mv ? (e)=>{ e.stopPropagation(); setDetayModel({ ...mv, kaynakAd: "" }); } : undefined} style={{ cursor: mv ? "pointer" : "default" }}><div className="sp-img" style={{ width:46, height:46, borderRadius:9, overflow:"hidden", background:"#f3f3f3", flexShrink:0 }}><img src={k.foto} alt="" style={{ width:"100%", height:"100%", objectFit:"contain", transform:"scale(1.2)" }}/></div><div className="sp-kod"><b>{k.kod}</b>{k.secilenAyar ? <small>{k.secilenAyar}{(Number(k.adet)||1) > 1 ? " · ×"+(Number(k.adet)||1) : ""}</small> : ((Number(k.adet)||1) > 1 ? <small>×{Number(k.adet)}</small> : null)}</div></div>); })}
+                    {kalemler.filter(k=>k.foto).slice(0,24).map((k,i)=>{ const mv = modeller.find(x => (k.id != null && x.id === kalemMid(k.id))) || modeller.find(x => x.kod && x.kod === k.kod); return (<div key={i} className="sp-th" onClick={mv ? (e)=>{ e.stopPropagation(); setDetayModel({ ...mv, kaynakAd: "" }); } : undefined} style={{ cursor: mv ? "pointer" : "default" }}><div className="sp-img" style={{ width:46, height:46, borderRadius:9, overflow:"hidden", background:"#f3f3f3", flexShrink:0 }}><img src={k.foto} alt="" style={{ width:"100%", height:"100%", objectFit:"contain", transform:"scale(1.2)" }}/></div><div className="sp-kod"><b>{k.kod}</b>{k.secilenAyar ? <small>{k.secilenAyar}{(Number(k.adet)||1) > 1 ? " · ×"+(Number(k.adet)||1) : ""}</small> : ((Number(k.adet)||1) > 1 ? <small>×{Number(k.adet)}</small> : null)}</div></div>); })}
                     </div>
                     <div style={{ fontSize:12, color:"var(--vt3)", marginLeft:4 }}>{kalemler.length} {t3("model","models","modelos")} · {toplamAdet} {ce("adet")}</div>
                     <button className="sp-all" onClick={()=>setSipKapali(p=>({ ...p, [sp.id]: false }))}>{t3("Tümünü gör ▾","See all ▾","Ver todo ▾")}</button>
@@ -14540,7 +14551,7 @@ function VitrinModu({ kod, onizleme }) {
                         {kalemlerO.map((k, i) => (
                           <tr key={(k.id||"")+i}>
                             <td style={{ ...td, color:"var(--vt3)" }}>{i+1}</td>
-                            <td style={td}>{(() => { const mv = modeller.find(x => (k.id != null && x.id === k.id)) || modeller.find(x => x.kod && x.kod === k.kod); const uzunK = k.kategori==="bileklik" || k.kategori==="kolye"; return (
+                            <td style={td}>{(() => { const mv = modeller.find(x => (k.id != null && x.id === kalemMid(k.id))) || modeller.find(x => x.kod && x.kod === k.kod); const uzunK = k.kategori==="bileklik" || k.kategori==="kolye"; return (
                               <div onClick={mv ? ()=>setDetayModel({ ...mv, kaynakAd: "" }) : undefined} title={mv ? t3("Model kartını aç","Open model card","Abrir ficha") : undefined} style={{ width: uzunK ? 150 : 112, height:96, borderRadius:12, overflow:"hidden", background:"#f3f3f3", cursor: mv ? "pointer" : "default", flexShrink:0 }}>{k.foto ? <img src={k.foto} alt="" style={{ width:"100%", height:"100%", objectFit:"contain", transform: uzunK ? "none" : "scale(1.15)" }}/> : null}</div>); })()}</td>
                             <td style={td}><b>{k.kod}</b>{k.ad ? <div style={{ fontSize:11, color:"var(--vt2)" }}>{k.ad}</div> : null}{k.sipNot ? <div style={{ fontSize:11, color:"var(--vt3)", fontStyle:"italic" }}>{k.sipNot}</div> : null}</td>
                             <td style={td}>{k.secilenAyar || ""}</td>
@@ -15578,7 +15589,8 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     } else {
       const hed = siparisler.find(x => x.id === dm.hedef); if (!hed) { toastGoster("hata", "Hedef sipariş bulunamadı"); return; }
       const ayniAyar = (a, b) => (a.secilenAyar || a.refAyar) === (b.secilenAyar || b.refAyar);
-      const var_ = (hed.kalemler || []).find(k => k.id === kal.id && ayniAyar(k, kal));
+      const var_ = (hed.kalemler || []).find(k => kalemMid(k.id) === kalemMid(kal.id) && ayniAyar(k, kal) && kalemNotNorm(k.sipNot) === kalemNotNorm(kal.sipNot)); // açıklaması farklıysa ayrı satır
+      if (!var_) { const dolu = new Set((hed.kalemler || []).map(k => String(k.id))), mi = kalemMid(kal.id); let nid = mi, i = 2; while (dolu.has(nid)) nid = mi + "~" + i++; kopya.id = nid; }
       const yeniKalemler = var_
         ? hed.kalemler.map(k => k === var_ ? { ...k, adet: (k.adet || 1) + n, sipNot: [k.sipNot, notM + " +" + n].filter(Boolean).join(" · ") } : k)
         : [...(hed.kalemler || []), kopya];
@@ -16531,10 +16543,10 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
       const son = (sp.durumGecmisi||[]).slice(-1)[0]; if (son && ["tamam","teslim"].includes(son.durum)) return sp;
       const mus = String(sp.musteri||"").trim(); let degisti = false;
       const kl = (sp.kalemler||[]).map(k => {
-        const c = harita.get(String(k.id)); if (!c) return k;
+        const c = harita.get(kalemMid(k.id)); if (!c) return k;
         const st = (sp.kalemDurumlar||{})[k.id] || k.durum || "baslanmadi"; if (["tamam","teslim","hurda"].includes(st)) return k;
         const ay = k.secilenAyar || k.refAyar;
-        const hm = hafiza[mus] && hafiza[mus][k.id]; if (hm && (hm.iscilikDolar !== undefined || hm[ay])) return k; // müşteriye özel fiyat
+        const hm = hafiza[mus] && hafiza[mus][kalemMid(k.id)]; if (hm && (hm.iscilikDolar !== undefined || hm[ay])) return k; // müşteriye özel fiyat
         const yeni = iscilikCoz(c.yeni, ay, null, null);
         if (yeni.kaynak === "standart" && !yeni.oto) { const e0 = iscilikCoz(c.eski, ay, null, null); if (esit({ dolar:e0.dolar, birim:e0.birim }, { dolar:yeni.dolar, birim:yeni.birim })) return k; } // 10K sabit fiyat bu düzenlemeyle değişmedi: siparişin kayıtlı fiyatı korunur
         const a = (k.iscilikAyarlar||{})[ay];
@@ -16563,9 +16575,9 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     const fark = [];
     const kl = (s.kalemler || []).map(k => {
       const st = (s.kalemDurumlar || {})[k.id] || k.durum || "baslanmadi"; if (["tamam","teslim","hurda"].includes(st)) return k;
-      const m = mMap.get(String(k.id)); if (!m) return k;
+      const m = mMap.get(kalemMid(k.id)); if (!m) return k;
       const ay = k.secilenAyar || k.refAyar || "14K";
-      const hm = hafiza[mus] && hafiza[mus][k.id]; if (hm && (hm.iscilikDolar !== undefined || hm[ay])) return k; // müşteriye özel fiyat
+      const hm = hafiza[mus] && hafiza[mus][kalemMid(k.id)]; if (hm && (hm.iscilikDolar !== undefined || hm[ay])) return k; // müşteriye özel fiyat
       const y = iscilikCoz(m, ay, null, null); const a = (k.iscilikAyarlar || {})[ay];
       const kal = (a && a.dolar !== "" && a.dolar != null) ? { dolar:a.dolar, birim:a.birim || "dolar" } : { dolar:k.iscilikDolar, birim:k.iscilikBirim || "dolar" };
       if (Math.abs((Number(kal.dolar) || 0) - (Number(y.dolar) || 0)) < 1e-9 && (kal.birim || "dolar") === (y.birim || "dolar")) return k;
@@ -16596,7 +16608,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     sips.forEach(sp => {
       if (sp.onayDurum==="red" || sp.onayDurum==="iptal") return;
       (sp.kalemler||[]).forEach(k => {
-        const m0 = mm.get(String(k.id)); if (!m0) return;
+        const m0 = mm.get(kalemMid(k.id)); if (!m0) return;
         const m = ekliModel(m0, ekParcalar);
         const st = (sp.kalemDurumlar||{})[k.id] || k.durum || "baslanmadi";
         if (["tamam","teslim","hurda"].includes(st)) return;
@@ -17105,10 +17117,10 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
   const delSip = id => {
     const sip = siparisler.find(s => s.id === id);
     if (sip && Array.isArray(sip.kalemler) && sip.kalemler.length > 0) {
-      const kalemIdSet = new Set(sip.kalemler.map(k => k.id));
+      const kalemIdSet = new Set(sip.kalemler.map(k => kalemMid(k.id)));
       const digerDegisenler = modeller.filter(m => kalemIdSet.has(m.id)).map(m => {
-        const kalem = sip.kalemler.find(k => k.id === m.id);
-        return { ...m, satisSayisi: Math.max(0, (m.satisSayisi||0) - (kalem.adet||1)) };
+        const ks = sip.kalemler.filter(k => kalemMid(k.id) === m.id), ilk = ks.filter((k, i) => ks.findIndex(y => y.id === k.id) === i); // her ayrı satırın adedi düşülür
+        return { ...m, satisSayisi: Math.max(0, (m.satisSayisi||0) - ilk.reduce((a, k) => a + (k.adet||1), 0)) };
       });
       if (digerDegisenler.length) svMUpsert(digerDegisenler);
     }
@@ -17479,7 +17491,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
   const konfKopyala = s => {
     if (konfList.length > 0 && !window.confirm("Konfirmasyonda yarım kalmış bir liste var; kopya onun yerine geçecek. Devam edilsin mi?")) return;
     const bm = [], gor = new Set();
-    (s.kalemler||[]).forEach(k => { if (!gor.has(k.id)) { gor.add(k.id); bm.push((modeller||[]).find(x => x.id === k.id) || k); } });
+    (s.kalemler||[]).forEach(k => { if (!gor.has(k.id)) { gor.add(k.id); { const mk = (modeller||[]).find(x => x.id === kalemMid(k.id)); bm.push(mk ? (mk.id === k.id ? mk : { ...mk, id: k.id }) : k); } } });
     setKonfList(siraliKonfListe(bm)); setKonfMus(s.musteri||""); setKonfTeslim(s.teslimTarihi||""); setKonfSipAciklama(s.aciklama||""); setKonfDamga(s.damga||{}); setKonfSetler(Array.isArray(s.setler) ? s.setler : []);
     setKonfAyar(s.kalemler?.[0]?.secilenAyar||"14K");
     const yA={}, yN={}, yR={}, yB={};
@@ -17536,10 +17548,10 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
           iscilikDolar: 0, iscilikBirim: "dolar", iscilikAyarlar: {}, ekMaliyet: 0, ac: (s.kalem && s.kalem.aciklama) || "",
           foto, ki: kolId, durum: cz ? "cizimde" : "baslanmadi", etiketler: [], detayNoktalari: [], t: Date.now(), olusturma: Date.now(), ...(cz ? { cizimde: true } : {}) };
         yeniler.push(m);
-        kalemler.push({ model: { ...m, id: idle(hamId), ...(cz ? { foto: refUrl } : {}) }, adet: s.adet, not: s.not });
+        kalemler.push({ model: { ...m, id: idle(hamId), ...(cz ? { foto: refUrl } : {}) }, adet: s.adet, not: s.not, set: !!(s.kalem && s.kalem.setBilgi) });
         setEkle(s, idle(hamId), kod);
       } else if (s.model) {
-        kalemler.push({ model: s.model, adet: s.adet, not: s.not });
+        kalemler.push({ model: s.model, adet: s.adet, not: s.not, set: !!(s.kalem && s.kalem.setBilgi) });
         setEkle(s, s.model.id, s.model.kod);
       }
     }
@@ -17549,19 +17561,23 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
       islemKaydet(onek, "ekle", "model", "PDF'ten " + yeniler.length + " yeni model");
     }
     if (Object.keys(refler).length) svKasa({ ...kasa, cizimRefler: { ...(kasa.cizimRefler || {}), ...refler } });
-    // Aynı modeli birleştir (adet topla, not birleştir)
+    // 25 Ara: aynı model + AYNI açıklama → adet toplanır; açıklaması farklıysa ayrı satır olur (set satırları eskisi gibi birleşik kalır)
+    const satirL = konfList.map(x => ({ id: x.id, not: konfNot[x.id] || "" }));
     const birlesik = new Map();
     for (const k of kalemler) {
-      const id = k.model.id;
-      const o = birlesik.get(id);
-      if (!o) birlesik.set(id, { model: k.model, adet: k.adet, not: (k.not || "").trim() });
-      else { o.adet += k.adet; if ((k.not || "").trim()) o.not = o.not ? o.not + " / " + k.not.trim() : k.not.trim(); }
+      const not = (k.not || "").trim(), mid = kalemMid(k.model.id);
+      const varSet = k.set ? satirL.find(x => kalemMid(x.id) === mid) : null;
+      const r = varSet ? { id: varSet.id, yeni: false } : kalemSatirId(satirL, mid, not);
+      if (r.yeni) satirL.push({ id: r.id, not });
+      const o = birlesik.get(r.id);
+      if (!o) birlesik.set(r.id, { model: r.id === k.model.id ? k.model : { ...k.model, id: r.id }, adet: k.adet, not: r.yeni || varSet ? not : "" });
+      else { o.adet += k.adet; if (varSet && not) o.not = o.not ? o.not + " / " + not : not; }
     }
     const eklenecek = [...birlesik.values()];
     const mevcut = new Set(konfList.map(x => x.id));
     setKonfList(p => { const var_ = new Set(p.map(x => x.id)); return siraliKonfListe([...p, ...eklenecek.filter(e => !var_.has(e.model.id)).map(e => e.model)]); });
     setKonfAdet(p => { const n = { ...p }; eklenecek.forEach(e => { n[e.model.id] = mevcut.has(e.model.id) ? (Number(p[e.model.id]) || 1) + e.adet : e.adet; }); return n; });
-    setKonfNot(p => { const n = { ...p }; eklenecek.forEach(e => { if (e.not) n[e.model.id] = n[e.model.id] ? n[e.model.id] + ", " + e.not : e.not; }); return n; });
+    setKonfNot(p => { const n = { ...p }; eklenecek.forEach(e => { if (e.not) n[e.model.id] = mevcut.has(e.model.id) && n[e.model.id] ? n[e.model.id] + ", " + e.not : e.not; else if (!mevcut.has(e.model.id)) n[e.model.id] = ""; }); return n; });
     if (setTop.size) setKonfSetler(p => [...p, ...[...setTop.values()].map(st => { const { parcalarHam, ...r } = st; // 15 Ara: parçalar setin kendi listesinden (satırlar birleşmiş olsa da eksik kalmaz)
       const pl = parcalarHam.length ? parcalarHam.map(pp => { const mid = kodId[pp.kod] || (modeller.find(m => m.kod === pp.kod) || {}).id; return mid ? { modelId: mid, kod: pp.kod, parca: pp.parca, not: pp.not } : null; }).filter(Boolean) : st.parcalar;
       return { ...r, parcalar: pl }; }).filter(st => st.parcalar.length)]);
@@ -17623,7 +17639,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
       const boylar = konfBoylar[m.id] || [];
       const genelBoyAktif = konfGenelBoy.aktif && konfGenelBoy.deger;
       // Fiyat override — konfFiyatlar > müşteri hafızası > model varsayılanı
-      const musHafiza = konfMus ? (kasa.musteriModelFiyat||{})[konfMus]?.[m.id] : null;
+      const musHafiza = konfMus ? (kasa.musteriModelFiyat||{})[konfMus]?.[kalemMid(m.id)] : null;
       const temel = { ...iscilikliModel(ekliModel(m, ekParcalar), konfAyar, konfFiyatlar[m.id], musHafiza), secilenAyar: konfAyar, renk: konfRenkler[m.id]||"Sari", sipNot: konfNot[m.id]||"" };
       
       // Kolye ve bileklik: tek satır, boyListesi içeride
@@ -17668,9 +17684,10 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     } catch (e) { console.error("bekleyen öneri:", e); setBekOneri({ yukleniyor: false, liste: [], mesaj: "Benzer arama yapılamadı — kodla ya da aşağıdan arayarak bulun." }); }
   };
   const bekBagla = (b, m) => {
-    setKonfList(p => p.find(x => x.id === m.id) ? p : siraliKonfListe([...p, m]));
-    setKonfAdet(p => ({ ...p, [m.id]: (Number(p[m.id]) || 0) + (Number(b.adet) || 1) }));
-    if ((b.not || "").trim()) setKonfNot(p => ({ ...p, [m.id]: p[m.id] ? p[m.id] + ", " + b.not.trim() : b.not.trim() }));
+    const not = (b.not || "").trim(), r = kalemSatirId(konfList.map(x => ({ id: x.id, not: konfNot[x.id] || "" })), m.id, not); // 25 Ara: açıklaması farklıysa ayrı satır
+    if (r.yeni) setKonfList(p => p.find(x => x.id === r.id) ? p : siraliKonfListe([...p, r.id === m.id ? m : { ...m, id: r.id }]));
+    setKonfAdet(p => ({ ...p, [r.id]: (r.yeni ? 0 : Number(p[r.id]) || 1) + (Number(b.adet) || 1) }));
+    if (r.yeni) setKonfNot(p => ({ ...p, [r.id]: not }));
     setKonfBekleyen(p => p.filter(x => x.id !== b.id));
     setBekModal(null);
   };
@@ -17688,12 +17705,12 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
         && !window.confirm("⚠ \"" + musAd + "\" BSP müşteri listesinde yok.\n\nBu sipariş BSP'ye kaydedilecek. MSK müşterisiyse iptal edip MSK'ya geçin.\n\nYine de BSP'ye kaydedilsin mi?")) return;
     // ÇİFT SİPARİŞ KORUMASI: aynı müşterinin açık siparişi, bu listenin içinde neredeyse tamamen varsa (ör. "Kopyala → konfirmasyona" ile modeller eklenip yeniden kaydedilince) eskisini silme seçeneği sun
     let silOrders = [];
-    { const yeniIds = new Set((konfKalemler || []).map(k => k.id));
+    { const yeniIds = new Set((konfKalemler || []).map(k => kalemMid(k.id)));
       const benzer = (siparisler || []).filter(x => {
         if (!x || (x.musteri || "") !== musAd) return false;
         if (x.onayDurum === "red" || x.onayDurum === "iptal") return false;
         const sonD = (x.durumGecmisi || []).slice(-1)[0]; if (sonD && ["tamam", "teslim"].includes(sonD.durum)) return false;
-        const ids = [...new Set((x.kalemler || []).map(k => k.id))]; if (ids.length < 2) return false;
+        const ids = [...new Set((x.kalemler || []).map(k => kalemMid(k.id)))]; if (ids.length < 2) return false;
         return ids.filter(i => yeniIds.has(i)).length / ids.length >= 0.8;
       });
       if (benzer.length) {
@@ -17712,12 +17729,12 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
       const yh = { ...altKodHarita, [altNorm(konfAltHam)]: altEt }; setAltKodHarita(yh); sv("v7altkodmap", yh);
     }
     const yeni = { id: uid(), hazirlayan: (AKTIF_KULLANICI && (AKTIF_KULLANICI.ad || AKTIF_KULLANICI.kullanici_adi)) || "", musteri: musAd, musKod, ...(altEt ? { musEtiket: altEt } : {}), ...(konfAltHam ? { musAltHam: konfAltHam } : {}), tarih: Date.now(), teslimTarihi: konfTeslim||"", aciklama: konfSipAciklama.trim(), altinKgUSD, mc: madenCarpan, kalemler: konfKalemler, sira: konfSira, gelir: kTop.gelir, maliyet: kTop.maliyet, kar: kTop.kar,
-      onayDurum: "askida", ...(konfSetler.length ? { setler: konfSetler.map(st => ({ ...st, parcalar: st.parcalar.filter(pp => konfList.some(m => m.id === pp.modelId)) })).filter(st => st.parcalar.length) } : {}), ...(AKTIF_SIRKET_ONEK !== "bsp2_" && ((konfDamga.yazi||"").trim() || konfDamga.foto) ? { damga: { yazi: (konfDamga.yazi||"").trim().toUpperCase(), foto: konfDamga.foto || "" } } : {}) }; // 9 Ara: her yeni sipariş askıda başlar (müşteri onayı) — "Onaylandı / İşleme Al" ya da kalem 3D Print'e geçince başlar
+      onayDurum: "askida", ...(konfSetler.length ? { setler: konfSetler.map(st => ({ ...st, parcalar: st.parcalar.filter(pp => konfList.some(m => kalemMid(m.id) === pp.modelId)) })).filter(st => st.parcalar.length) } : {}), ...(AKTIF_SIRKET_ONEK !== "bsp2_" && ((konfDamga.yazi||"").trim() || konfDamga.foto) ? { damga: { yazi: (konfDamga.yazi||"").trim().toUpperCase(), foto: konfDamga.foto || "" } } : {}) }; // 9 Ara: her yeni sipariş askıda başlar (müşteri onayı) — "Onaylandı / İşleme Al" ya da kalem 3D Print'e geçince başlar
     const silIdSet = new Set(silOrders.map(x => x.id));
     svS([...siparisler.filter(x => !silIdSet.has(x.id)), yeni]);
     silOrders.forEach(x => islemKaydet(AKTIF_SIRKET_ONEK, "sil", "sipariş", (x.musteri || "") + " · " + trTarih(new Date(x.tarih)) + " (yenisiyle değiştirildi)"));
     islemKaydet(AKTIF_SIRKET_ONEK, "ekle", "sipariş", (musAd || "") + " · " + (konfKalemler?.length || 0) + " kalem");
-    { const dlt = {}; (konfKalemler || []).forEach(k => { dlt[k.id] = (dlt[k.id] || 0) + 1; }); silOrders.forEach(o => (o.kalemler || []).forEach(k => { dlt[k.id] = (dlt[k.id] || 0) - (k.adet || 1); }));
+    { const dlt = {}; (konfKalemler || []).forEach(k => { const mi = kalemMid(k.id); dlt[mi] = (dlt[mi] || 0) + 1; }); silOrders.forEach(o => (o.kalemler || []).forEach(k => { const mi = kalemMid(k.id); dlt[mi] = (dlt[mi] || 0) - (k.adet || 1); }));
       svMUpsert(modeller.filter(m => m.id in dlt).map(m => ({ ...m, satisSayisi: Math.max(0, (m.satisSayisi||0) + dlt[m.id]) }))); }
     // Müşteri-model fiyat hafızasını güncelle
     if (musAd && Object.keys(konfFiyatlar).length > 0) {
@@ -17725,10 +17742,10 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
       konfList.forEach(m => {
         const fk = konfFiyatlar[m.id];
         if (fk) {
-          const eskiH = yeniFiyatHafiza[musAd][m.id];
+          const mid = kalemMid(m.id), eskiH = yeniFiyatHafiza[musAd][mid];
           const taban = (eskiH && eskiH.iscilikDolar === undefined) ? eskiH : {}; // eski tek-fiyat hafızası yeni biçime geçerken atılır
-          if (fk.iscilikDolar !== undefined) yeniFiyatHafiza[musAd][m.id] = { ...taban, [konfAyar]: { iscilikDolar: fk.iscilikDolar, iscilikBirim: fk.iscilikBirim || "dolar" } };
-          else yeniFiyatHafiza[musAd][m.id] = { ...taban, ...fk };
+          if (fk.iscilikDolar !== undefined) yeniFiyatHafiza[musAd][mid] = { ...taban, [konfAyar]: { iscilikDolar: fk.iscilikDolar, iscilikBirim: fk.iscilikBirim || "dolar" } };
+          else yeniFiyatHafiza[musAd][mid] = { ...taban, ...fk };
         }
       });
       svKasa({ ...kasa, musteriModelFiyat: yeniFiyatHafiza });
@@ -17782,12 +17799,12 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
           hurdaSatis[kid].sayi += hurdaAdet;
           hurdaSatis[kid].gram += hc.mamulGram * hurdaAdet;
         }
-        if (!mSatis[k.id]) mSatis[k.id] = { ad: k.ad, sayi: 0, adet: 0, kar: 0, topGram: 0, foto: k.foto||"" };
+        if (!mSatis[kalemMid(k.id)]) mSatis[kalemMid(k.id)] = { ad: k.ad, sayi: 0, adet: 0, kar: 0, topGram: 0, foto: k.foto||"" };
         if (kDurum !== "hurda" && tamamAdet > 0) {
-          mSatis[k.id].sayi++;
-          mSatis[k.id].adet += tamamAdet;
-          mSatis[k.id].kar += hc.karHas * tamamAdet;
-          mSatis[k.id].topGram += hc.mamulGram * tamamAdet;
+          mSatis[kalemMid(k.id)].sayi++;
+          mSatis[kalemMid(k.id)].adet += tamamAdet;
+          mSatis[kalemMid(k.id)].kar += hc.karHas * tamamAdet;
+          mSatis[kalemMid(k.id)].topGram += hc.mamulGram * tamamAdet;
         }
         if (sayilsin) sipTamamKar += hc.karHas * tamamAdet;
         const kol = kollar.find(c => c.id === k.ki);
@@ -17807,8 +17824,8 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
       (s.kalemler||[]).forEach(k => {
         const ia = ((s.kalemIade)||{})[k.id]||0;
         const ta = ((s.kalemTamir)||{})[k.id]||0;
-        if (ia>0) { if (!iadeSatis[k.id]) iadeSatis[k.id]={ad:k.ad,kod:k.kod||"",sayi:0}; iadeSatis[k.id].sayi+=ia; }
-        if (ta>0) { if (!tamirSatis[k.id]) tamirSatis[k.id]={ad:k.ad,kod:k.kod||"",sayi:0}; tamirSatis[k.id].sayi+=ta; }
+        if (ia>0) { if (!iadeSatis[kalemMid(k.id)]) iadeSatis[kalemMid(k.id)]={ad:k.ad,kod:k.kod||"",sayi:0}; iadeSatis[kalemMid(k.id)].sayi+=ia; }
+        if (ta>0) { if (!tamirSatis[kalemMid(k.id)]) tamirSatis[kalemMid(k.id)]={ad:k.ad,kod:k.kod||"",sayi:0}; tamirSatis[kalemMid(k.id)].sayi+=ta; }
       });
     });
     const topIade  = Object.entries(iadeSatis).sort((a,b)=>b[1].sayi-a[1].sayi);
@@ -19107,7 +19124,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                     const not     = konfNot[m.id]||"";
                     const renk    = konfRenkler[m.id]||"Sari";
                     // Fiyat override — konfFiyatlar > müşteri hafızası > model varsayılanı
-                    const musHafiza = konfMus ? (kasa.musteriModelFiyat||{})[konfMus]?.[m.id] : null;
+                    const musHafiza = konfMus ? (kasa.musteriModelFiyat||{})[konfMus]?.[kalemMid(m.id)] : null;
                     const fiyatOverride = iscilikOvrBul(konfFiyatlar[m.id], konfAyar);
                     const hafizaAyar = iscilikOvrBul(musHafiza, konfAyar);
                     const iscCoz = iscilikCoz(m, konfAyar, konfFiyatlar[m.id], musHafiza);
@@ -19248,7 +19265,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                           <div style={{ display:"flex", gap:3 }}>
                             {konfMus && (fiyatDegisti || hafizaVarMi) && (
                               <button onClick={()=>{
-                                const yeniKasa = { ...kasa, musteriModelFiyat: { ...(kasa.musteriModelFiyat||{}), [konfMus]: { ...((kasa.musteriModelFiyat||{})[konfMus]||{}), [m.id]: { ...(((kasa.musteriModelFiyat||{})[konfMus]||{})[m.id]?.iscilikDolar === undefined ? (((kasa.musteriModelFiyat||{})[konfMus]||{})[m.id]||{}) : {}), [konfAyar]: { iscilikDolar:aktifIscilik, iscilikBirim:aktifBirim } } } } };
+                                const yeniKasa = { ...kasa, musteriModelFiyat: { ...(kasa.musteriModelFiyat||{}), [konfMus]: { ...((kasa.musteriModelFiyat||{})[konfMus]||{}), [kalemMid(m.id)]: { ...(((kasa.musteriModelFiyat||{})[konfMus]||{})[kalemMid(m.id)]?.iscilikDolar === undefined ? (((kasa.musteriModelFiyat||{})[konfMus]||{})[kalemMid(m.id)]||{}) : {}), [konfAyar]: { iscilikDolar:aktifIscilik, iscilikBirim:aktifBirim } } } } };
                                 svKasa(yeniKasa);
                               }} style={{ fontSize:7, background:"rgba(106,191,105,0.1)", border:"1px solid rgba(106,191,105,0.2)", borderRadius:4, padding:"2px 5px", color:"#6abf69", cursor:"pointer", whiteSpace:"nowrap" }}>💾 Kaydet</button>
                             )}
@@ -19405,14 +19422,14 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
     const mus = String(s.musteri||"").trim();
     if (mus) {
       const h = { ...(kasa.musteriModelFiyat||{}) }; const mm = { ...(h[mus]||{}) };
-      const eski = mm[k.id]; const taban = (eski && eski.iscilikDolar === undefined) ? eski : {};
-      mm[k.id] = { ...taban, [ay]:{ iscilikDolar:v, iscilikBirim:birim } }; h[mus] = mm;
+      const mid = kalemMid(k.id), eski = mm[mid]; const taban = (eski && eski.iscilikDolar === undefined) ? eski : {};
+      mm[mid] = { ...taban, [ay]:{ iscilikDolar:v, iscilikBirim:birim } }; h[mus] = mm;
       svKasa({ ...kasa, musteriModelFiyat:h });
     }
     setKfDuz(null);
     islemKaydet(AKTIF_SIRKET_ONEK, "güncelle", "sipariş fiyatı", (mus||"") + " · " + (k.kod||k.ad||"") + " " + ay + " → " + v + (birim==="milyem"?" mly/gr":" $/gr"));
     const birimYaz = birim==="milyem" ? " mly/gr" : " $/gr";
-    const mod = (modeller||[]).find(x => x.id === k.id);
+    const mod = (modeller||[]).find(x => x.id === kalemMid(k.id));
     let genel = false;
     if (mod && window.confirm((k.kod||k.ad||"Model")+" · "+ay+" işçilik: "+v+birimYaz+"\n\nBu siparişte ve "+(mus||"bu müşterinin")+" sonraki siparişlerinde güncellendi.\n\nGenel fiyat (modelin "+ay+" işçiliği, tüm müşteriler) de değişsin mi?\n\nTamam = Evet, genel fiyat da değişsin\nİptal = Hayır, sadece bu müşteri")) {
       svMUpsert([{ ...mod, iscilikAyarlar:{ ...(mod.iscilikAyarlar||{}), [ay]:{ dolar:String(v), birim } } }]);
@@ -19680,15 +19697,15 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
             if (sipSorunlu && !(hA>0 || iA>0 || tA>0 || (o.gecikti && !["tamam","teslim"].includes(mev)) || (kfAdm && (() => { const hq = hesapla(k, k.secilenAyar||k.refAyar, s.altinKgUSD, s.mc); return hq.mamulGram > 0 && hq.karUyari; })()))) return null;
             return (
               <div key={k.id} className="sp-kalem" style={{ display:"flex", gap:10, alignItems:"center", flexWrap:"wrap", padding:8, background:"rgba(var(--vurgu-rgb),0.02)", border:"1px solid rgba(var(--vurgu-rgb),0.08)", borderRadius:12, borderLeft:"4px solid "+dur.c }}>
-                <div onClick={()=>{ const mm=modeller.find(x=>x.id===k.id)||modeller.find(x=>k.kod&&x.kod===k.kod); if (mm) openEM(mm); else if (k.foto) setSipBuyuk({src:k.foto,ad:(k.kod||"")+" "+(k.ad||"")}); }} title="Model kartını aç" style={{ position:"relative", width:84, height:84, borderRadius:10, overflow:"hidden", flexShrink:0, background:"rgba(0,0,0,0.08)", cursor:"pointer" }}>
+                <div onClick={()=>{ const mm=modeller.find(x=>x.id===kalemMid(k.id))||modeller.find(x=>k.kod&&x.kod===k.kod); if (mm) openEM(mm); else if (k.foto) setSipBuyuk({src:k.foto,ad:(k.kod||"")+" "+(k.ad||"")}); }} title="Model kartını aç" style={{ position:"relative", width:84, height:84, borderRadius:10, overflow:"hidden", flexShrink:0, background:"rgba(0,0,0,0.08)", cursor:"pointer" }}>
                   {k.foto ? <img loading="lazy" decoding="async" src={k.foto} alt="" style={{ width:"100%", height:"100%", objectFit:"cover", display:"block" }}/> : <div style={{ width:"100%", height:"100%" }}/>}
                   {k.foto && <span onClick={e=>{ e.stopPropagation(); setSipBuyuk({src:k.foto,ad:(k.kod||"")+" "+(k.ad||"")}); }} title="Fotoğrafı büyüt" style={{ position:"absolute", right:3, bottom:3, width:20, height:20, borderRadius:6, background:"rgba(0,0,0,0.55)", color:"#fff", fontSize:12, display:"flex", alignItems:"center", justifyContent:"center", cursor:"zoom-in" }}>⤢</span>}
                 </div>
                 <div style={{ flex:"1 1 120px", minWidth:0 }}>
-                  <div style={{ fontSize:13, fontWeight:600, color:"var(--goldtext)" }}><span onClick={()=>{ const mm=modeller.find(x=>x.id===k.id)||modeller.find(x=>k.kod&&x.kod===k.kod); if (mm) openEM(mm); }} title="Model kartını aç" style={{ color:GOLD, marginRight:6, cursor:"pointer", textDecoration:"underline dotted", textUnderlineOffset:3 }}>{k.kod||""}</span>{k.ad}{k.renk && <span style={{ color:"var(--gold)", marginLeft:8, fontSize:12 }}>{k.renk}</span>}</div>
+                  <div style={{ fontSize:13, fontWeight:600, color:"var(--goldtext)" }}><span onClick={()=>{ const mm=modeller.find(x=>x.id===kalemMid(k.id))||modeller.find(x=>k.kod&&x.kod===k.kod); if (mm) openEM(mm); }} title="Model kartını aç" style={{ color:GOLD, marginRight:6, cursor:"pointer", textDecoration:"underline dotted", textUnderlineOffset:3 }}>{k.kod||""}</span>{k.ad}{k.renk && <span style={{ color:"var(--gold)", marginLeft:8, fontSize:12 }}>{k.renk}</span>}</div>
                   <div style={{ fontSize:12, color:"#998a6e", marginTop:3 }}>{k.secilenAyar||k.refAyar} · {fN(k.gram||0)} gr{Number(k.tasKarDus)>0 && <span style={{ color:"#d4a017" }}> (kârdan −{fN(Number(k.tasKarDus))} gr)</span>} · <b style={{ color:"var(--goldtext)" }}>{k.adet||1} adet</b></div>
                   {k.sipNot && <div style={{ fontSize:12, color:"#ff453a", fontWeight:600, marginTop:3 }}>{k.sipNot}</div>}
-                  {Array.isArray(s.setler) && (() => { const ss = s.setler.filter(st => (st.parcalar||[]).some(pp => pp.modelId === k.id || (pp.kod && pp.kod === k.kod))); if (!ss.length) return null; const n = ss.reduce((a, st) => a + (Number(st.adet)||0), 0), tek = (Number(k.adet)||1) - n;
+                  {Array.isArray(s.setler) && (() => { const ss = s.setler.filter(st => (st.parcalar||[]).some(pp => pp.modelId === kalemMid(k.id) || (pp.kod && pp.kod === k.kod))); if (!ss.length) return null; const n = ss.reduce((a, st) => a + (Number(st.adet)||0), 0), tek = (Number(k.adet)||1) - n;
                     return <div style={{ display:"inline-block", marginTop:5, padding:"2px 8px", borderRadius:6, border:"1px solid rgba(var(--vurgu-rgb),0.4)", fontSize:11, fontWeight:800, color:"var(--goldtext)" }}>🔗 {tek > 0 ? n + " adet " : ""}{ss.map(st => st.ad).join(", ")}{tek > 0 ? " için · " + tek + " tekli" : ""}</div>; })()}
                   {kfAdm && (() => { const hc = hesapla(k, k.secilenAyar||k.refAyar, s.altinKgUSD, s.mc); const ad = k.adet||1;
                     if (!(hc.mamulGram > 0)) return null;
@@ -19931,7 +19948,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                         {(() => { const fl = fotoHepsi; const ilk = fl.slice(0,3); const kalan = fl.length - ilk.length; if (!ilk.length) return null; return (
                           <div style={{ marginTop:10 }}>
                             <div style={{ display:"grid", gridTemplateColumns:"repeat(3, minmax(0,1fr))", gap:8 }}>
-                              {ilk.map(k => (<div key={k.id} onClick={e=>{ const mm = modeller.find(x=>x.id===k.id) || modeller.find(x=>k.kod && x.kod===k.kod); if (mm) { e.stopPropagation(); openEM(mm); } }} style={{ textAlign:"center", minWidth:0 }}>
+                              {ilk.map(k => (<div key={k.id} onClick={e=>{ const mm = modeller.find(x=>x.id===kalemMid(k.id)) || modeller.find(x=>k.kod && x.kod===k.kod); if (mm) { e.stopPropagation(); openEM(mm); } }} style={{ textAlign:"center", minWidth:0 }}>
                                 <div style={{ aspectRatio:"1", borderRadius:12, overflow:"hidden", background:"#f0f0f0" }}><img loading="lazy" decoding="async" src={k.foto} alt="" style={{ width:"100%", height:"100%", objectFit:"cover", display:"block" }}/></div>
                                 <div style={{ fontSize:11, fontWeight:600, marginTop:3, opacity:0.75, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{k.kod}</div>
                               </div>))}
@@ -19982,7 +19999,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                       </div>
 
                       {kismi && <div className="sm-oc-eski" onClick={e=>e.stopPropagation()} style={{ marginTop:8, fontSize:12.1, color:T.sub, display:"flex", gap:8, alignItems:"center", flexWrap:"wrap" }}><span>{kismiOzet ? (tamAsamaF ? (o.aktif-o.acikKalem)+" kalem tamamlandı · "+o.acikAdet+" adet hâlâ tezgahta (toplam "+o.adet+" adet, "+fN(o.gram,1)+" gr)" : o.acikKalem+" kalem tezgahta · "+(o.adet-o.acikAdet)+" adet tamamlandı (toplam "+o.adet+" adet, "+fN(o.gram,1)+" gr)") : "Tüm kalemler gösteriliyor"}</span><span onClick={()=>setSipTamKalem(p=>({...p,[s.id]:!p[s.id]}))} style={{ cursor:"pointer", textDecoration:"underline" }}>{kismiOzet ? (tamAsamaF ? "Tüm kalemleri göster" : "Tamamlananları da göster") : (tamAsamaF ? "Yalnız tamamlananları göster" : "Yalnız tezgahtakileri göster")}</span></div>}
-                      {fotolar.length>0 && <div className="sm-oc-eski" style={{ display:"grid", gridTemplateColumns:"repeat(4, minmax(0,1fr))", gap:5, marginTop:8 }}>{fotolar.map((k,ix)=><div key={k.id} title={(k.kod||"")+" "+(k.ad||"")+" — model kartını aç"} onClick={e=>{ const mm=modeller.find(x=>x.id===k.id) || modeller.find(x=>k.kod && x.kod===k.kod); if (mm) { e.stopPropagation(); openEM(mm); } }} style={{ position:"relative", aspectRatio:"1 / 1", borderRadius:8, overflow:"hidden", background:"rgba(0,0,0,0.06)", cursor:"zoom-in" }}><img loading="lazy" decoding="async" src={k.foto} alt="" draggable={false} style={{ width:"100%", height:"100%", objectFit:"cover", display:"block" }}/>{ix===7 && fotoHepsi.length>8 && <div style={{ position:"absolute", inset:0, background:"rgba(0,0,0,0.5)", color:"#fff", fontSize:15, fontWeight:600, display:"flex", alignItems:"center", justifyContent:"center" }}>+{fotoHepsi.length-7}</div>}</div>)}</div>}
+                      {fotolar.length>0 && <div className="sm-oc-eski" style={{ display:"grid", gridTemplateColumns:"repeat(4, minmax(0,1fr))", gap:5, marginTop:8 }}>{fotolar.map((k,ix)=><div key={k.id} title={(k.kod||"")+" "+(k.ad||"")+" — model kartını aç"} onClick={e=>{ const mm=modeller.find(x=>x.id===kalemMid(k.id)) || modeller.find(x=>k.kod && x.kod===k.kod); if (mm) { e.stopPropagation(); openEM(mm); } }} style={{ position:"relative", aspectRatio:"1 / 1", borderRadius:8, overflow:"hidden", background:"rgba(0,0,0,0.06)", cursor:"zoom-in" }}><img loading="lazy" decoding="async" src={k.foto} alt="" draggable={false} style={{ width:"100%", height:"100%", objectFit:"cover", display:"block" }}/>{ix===7 && fotoHepsi.length>8 && <div style={{ position:"absolute", inset:0, background:"rgba(0,0,0,0.5)", color:"#fff", fontSize:15, fontWeight:600, display:"flex", alignItems:"center", justifyContent:"center" }}>+{fotoHepsi.length-7}</div>}</div>)}</div>}
                     </div>
                     </Fragment>
                   );
@@ -20029,7 +20046,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
             onKapat={()=>setSipRapor(false)}
             onPdf={()=>downloadPDF(buildSipListeRaporuHTML(liste, altinKgUSD, madenCarpan), "siparis-listesi-raporu")}
             onAc={(sp)=>setSipDrawer(sp.id)}
-            onModel={(k)=>{ const mm=modeller.find(x=>x.id===k.id)||modeller.find(x=>k.kod&&x.kod===k.kod); if (mm) openEM(mm); }} />}
+            onModel={(k)=>{ const mm=modeller.find(x=>x.id===kalemMid(k.id))||modeller.find(x=>k.kod&&x.kod===k.kod); if (mm) openEM(mm); }} />}
           <div className="sm-seg" style={{ display:"flex", border:"1px solid rgba(var(--vurgu-rgb),0.3)", borderRadius:9, overflow:"hidden" }}>{[["aylar","📅 Aylar"],["liste","☰ Liste"],...(AKTIF_SIRKET_ONEK===""?[["oncelik","Bugün"]]:[])].map(([id,l])=><button key={id} onClick={()=>{ setSipGorunum(id); try{localStorage.setItem("sipGorunum",id);}catch(e){} }} style={{ background:sipGorunum===id?"rgba(var(--vurgu-rgb),0.25)":"transparent", border:"none", padding:"7px 12px", color:sipGorunum===id?GOLD:"#998a6e", fontSize:12, fontWeight:600, cursor:"pointer" }}>{l}</button>)}</div>
         </div>
       </div>
@@ -22126,7 +22143,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                 onKapat={()=>setKTab("genel")}
                 onPdf={()=>downloadPDF(buildSipListeRaporuHTML(lst, altinKgUSD, madenCarpan), "siparis-listesi-raporu")}
                 onAc={(sp)=>{ setSayfa("siparisler"); setSipDrawer(sp.id); setSipSecId(sp.id); }}
-                onModel={(k)=>{ const mm=modeller.find(x=>x.id===k.id)||modeller.find(x=>k.kod&&x.kod===k.kod); if (mm) openEM(mm); }} />;
+                onModel={(k)=>{ const mm=modeller.find(x=>x.id===kalemMid(k.id))||modeller.find(x=>k.kod&&x.kod===k.kod); if (mm) openEM(mm); }} />;
             })()}
             <div className="kx-s-genel">
             {kTab==="genel" && (() => {
@@ -22726,7 +22743,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                   const am={};
                   siparisler.forEach(s=>(s.kalemler||[]).forEach(k=>{
                     const h=((s.kalemHurda)||{})[k.id]||0, ia=((s.kalemIade)||{})[k.id]||0, t=((s.kalemTamir)||{})[k.id]||0;
-                    if(h+ia+t>0){ if(!am[k.id]) am[k.id]={...k,hurda:0,iade:0,tamir:0}; am[k.id].hurda+=h;am[k.id].iade+=ia;am[k.id].tamir+=t; }
+                    if(h+ia+t>0){ if(!am[kalemMid(k.id)]) am[kalemMid(k.id)]={...k,hurda:0,iade:0,tamir:0}; am[kalemMid(k.id)].hurda+=h;am[kalemMid(k.id)].iade+=ia;am[kalemMid(k.id)].tamir+=t; }
                   }));
                   liste = Object.values(am).map(m=>({...m,toplam:m.hurda+m.iade+m.tamir})).sort((a,b)=>b.toplam-a.toplam).slice(0,10)
                     .map(m=>({ m, sag:m.toplam+"", htDetay:m }));
@@ -22746,9 +22763,9 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
                     const hurda=((s.kalemHurda)||{})[k.id]||0, iade=((s.kalemIade)||{})[k.id]||0, tamir=((s.kalemTamir)||{})[k.id]||0;
                     const net=Math.max(0,(k.adet||1)-hurda-iade-tamir);
                     if(net<=0) return;
-                    if(!km[k.id]) km[k.id]={m:k, kazanc:0, adet:0};
-                    km[k.id].kazanc += hc.karHas*net;
-                    km[k.id].adet += net;
+                    if(!km[kalemMid(k.id)]) km[kalemMid(k.id)]={m:k, kazanc:0, adet:0};
+                    km[kalemMid(k.id)].kazanc += hc.karHas*net;
+                    km[kalemMid(k.id)].adet += net;
                   }));
                   const kz = Object.values(km).filter(x=>x.kazanc>0).sort((a,b)=>b.kazanc-a.kazanc).slice(0,10);
                   const mx = kz[0]?.kazanc||1;
@@ -24123,7 +24140,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
             {acik.map(o => (
               <div key={o.id} onClick={()=>sec(o.id)} style={kutu(devirModal.hedef === o.id)}>
                 <div style={{ fontWeight:700 }}>{o.siparisNo || "Sipariş"}{o.teslimTarihi ? " · teslim " + o.teslimTarihi : ""}</div>
-                <div style={{ fontSize:9, color:"#998a6e" }}>{(o.kalemler||[]).length} kalem{(o.kalemler||[]).some(k => k.id === devirModal.kalemId) ? " · bu model zaten var, adedi artar" : ""}</div>
+                <div style={{ fontSize:9, color:"#998a6e" }}>{(o.kalemler||[]).length} kalem{(o.kalemler||[]).some(k => kalemMid(k.id) === kalemMid(devirModal.kalemId)) ? " · bu model zaten var; açıklaması aynıysa adedi artar" : ""}</div>
               </div>
             ))}
             {acik.length === 0 && <div style={{ fontSize:9, color:"#998a6e", margin:"6px 0" }}>Müşterinin açık siparişi yok.</div>}
