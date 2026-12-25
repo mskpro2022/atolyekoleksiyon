@@ -2,7 +2,7 @@ import { supabase, dbLoad, dbSave, fotoYukleStorage, yedekKaydet, yedekListesi, 
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { createPortal } from "react-dom";
 
-const SURUM_TARIH = "25 Ara 13:10"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
+const SURUM_TARIH = "25 Ara 18:20"; // her yeni App.jsx tesliminde güncellenir — ekranın yenilendiğini anlamak için sağ üstte görünür
 const uid = () => "x" + Date.now() + Math.random().toString(36).substr(2, 5);
 // 25 Ara: aynı modelin FARKLI açıklamalı satırları siparişte ayrı kalem durur. İlk satırın kimliği model id'sidir, sonrakiler "modelId~2", "modelId~3"…
 // Aşama / hurda / iade / tamir satır kimliğiyle ayrı tutulur; fiyat, gram, satış sayısı ve analizler kalemMid() ile modele bağlanır.
@@ -6212,7 +6212,9 @@ function YkOcakDetay({ T, tur }) {
   return (<div><div style={ykIkili}><DetayKpi T={T} l="2025" x={rpF(h[0], 1) + " gr has"} alt={rpF(g[0]) + " gr"} /><DetayKpi T={T} l="2026" x={rpF(h[1], 1) + " gr has"} alt={rpF(g[1]) + " gr"} /></div><YkAyGrafik T={T} l={l} i={4} birim="gr has" />
     <YkListe T={T} l={l} sol={[1, 4]} kolon={["Tarih", "Ürün", "Gram", "Has", "Yer", "Evrak"]} ara={x => [x[2], x[5], x[6]].join(" ")} hucre={x => [ykGun(x[0]), x[2], rpF(x[3], 2), rpF(x[4], 2), x[5] || "—", x[6]]} /></div>);
 }
-function YkOzet({ T, o, acGider }) {
+// Yıl karşılaştırmada fire: [[ocak ve ramat 25, 26], [taş düşümü 25, 26]]
+function ykFire(g) { if (!g) return null; const f = (ad) => { const i = g.kalem.findIndex(k => k[1] === ad); return ykYillik(g.satir.filter(x => x[1] === i), 6); }; const a = f("Fire (ocak, ramat)"), b = f("Taş düşümü"); return { a, b, t:[a[0] + b[0], a[1] + b[1]] }; }
+function YkOzet({ T, o, acGider, fr }) {
   const mil = (v, i) => rpF(v / o.net[i] * 1000, 1);
   const sat = (ad, d, ek = {}) => ({ ad, d:[rpF(d[0], 1), rpF(d[1], 1), rpF(d[1] - d[0], 1), mil(d[0], 0), mil(d[1], 1)], ...ek });
   const G = (ad) => o.gider.find(x => x[2] === ad);
@@ -6221,15 +6223,15 @@ function YkOzet({ T, o, acGider }) {
   const ayarAc = (b, i) => tabloAc(b, ["Ayar", "2025", "2026", "Fark"], o.ayar.map(a => ({ ad:a[0], d:[rpF(a[i][0], 1), rpF(a[i][1], 1), rpF(a[i][1] - a[i][0], 1)] })));
   const gelirSec = { isc:() => rpDetayAc("İşçilik ve satış fişleri", () => <YkSatisDetay T={T} sec={{}} />), iade:() => ayarAc("İşçilik iadesi · ayar bazında (gr has)", 4),
     mil:() => ayarAc("Milyem altı satış · satış raporu, ayar bazında (gr has)", 5), tas:() => tabloAc("Taş geliri nereden geliyor (gr has)", ["Kaynak", "2025", "2026", "Fark"], o.tasKaynak.map(([ad, d]) => ({ ad, d:[rpF(d[0], 1), rpF(d[1], 1), rpF(d[1] - d[0], 1)] })).concat([{ ad:"Toplam", kalin:true, d:[rpF(ykTop(o.tasKaynak.map(x => x[1]), 0), 1), rpF(ykTop(o.tasKaynak.map(x => x[1]), 1), 1), rpF(ykTop(o.tasKaynak.map(x => x[1]), 1) - ykTop(o.tasKaynak.map(x => x[1]), 0), 1)] }])) };
-  const brut = [0, 1].map(i => o.gelirToplam[i] - ur[1][i]);
-  const etki = [...o.gelir.map(([ad, d]) => [ad, d[1] - d[0]]), ["Giderler", o.giderMizan[0] - o.giderMizan[1]]].sort((a, b) => b[1] - a[1]);
+  const uh = [0, 1].map(i => ur[1][i] - fr.t[i]), ng = [0, 1].map(i => o.gelirToplam[i] - fr.t[i]), eks = (d) => d.map(x => -x), brut = [0, 1].map(i => ng[i] - uh[i]);
+  const etki = [...o.gelir.map(([ad, d]) => [ad, d[1] - d[0]]), ["Fire ve taş düşümü", fr.t[0] - fr.t[1]], ["Giderler (fire hariç)", (o.giderMizan[0] - fr.t[0]) - (o.giderMizan[1] - fr.t[1])]].sort((a, b) => b[1] - a[1]);
   const YES = T.id === "beyaz" ? kmR(T, "#1f7a4d") : kmR(T, "#6abf8f"), KIR = T.danger || kmR(T, "#d9675d");
   const mx = Math.max(...etki.map(x => Math.abs(x[1])));
   return (<>
     <YkKart T={T} baslik="Gelir, maliyet, gider" alt="gr has · milyem, iadesi düşülmüş net satış gramına göre">
       <YkTablo T={T} en={640} dar={[4, 5]} kolon={["", "2025", "2026", "Fark", "2025 mly", "2026 mly"]} satir={[
-        ...o.gelir.map(([ad, d, k]) => sat(ad, d, { ic:true, sec: gelirSec[k] })), sat("Gelir", o.gelirToplam, { kalin:true }),
-        sat("Üretim maliyeti", ur[1], { ic:true, sec:() => acGider({ grup:"Üretim" }, "Üretim maliyeti") }), sat("Brüt kâr", brut, { kalin:true }),
+        ...o.gelir.map(([ad, d, k]) => sat(ad, d, { ic:true, sec: gelirSec[k] })), sat("Ocak ve ramat firesi", eks(fr.a), { ic:true, sec:() => acGider({ grup:"Üretim", kalem:"Fire (ocak, ramat)" }, "Ocak ve ramat firesi") }), sat("Taş düşümü", eks(fr.b), { ic:true, sec:() => acGider({ grup:"Üretim", kalem:"Taş düşümü" }, "Taş düşümü") }), sat("Net gelir", ng, { kalin:true }),
+        sat("Üretim maliyeti (fire hariç)", uh, { ic:true, sec:() => acGider({ grup:"Üretim" }, "Üretim maliyeti") }), sat("Brüt kâr", brut, { kalin:true }),
         sat("Personel, mesai ve yemek", pe[1], { ic:true, sec:() => acGider({ grup:"Personel" }, "Personel, mesai ve yemek") }), sat("Kira, muhasebe, genel", ge[1], { ic:true, sec:() => acGider({ grup:"Genel" }, "Kira, muhasebe, genel") }),
         sat("Masraf raporunda olmayan gider", o.fark, { ic:true }), sat("Net kâr", o.kar, { kalin:true }) ]} />
     </YkKart>
@@ -6269,7 +6271,7 @@ function YkGider({ T, acGider }) {
     l.forEach(([b, d]) => satir.push({ ad:b, ic:true, d:[f(d[0]), f(d[1]), ykYuzde(d[0], d[1])], sec:() => acGider({ grup:k, kalem:b }, b) }));
   });
   satir.push({ ad:"Toplam", kalin:true, d:[f(top[0]), f(top[1]), ykYuzde(top[0], top[1])], sec:() => acGider({}, "Tüm giderler") });
-  return <YkKart T={T} baslik="Giderler" alt="Satıra dokununca aylar, firmalar ve fişler açılır" sag={<YkSec T={T} sec={bir} onSec={setBir} liste={[["has", "Has"], ["tl", "TL"]]} />}><YkTablo T={T} kolon={["", "2025", "2026", "Fark"]} satir={satir} en={440} /></YkKart>;
+  return <YkKart T={T} baslik="Giderler" alt="Satıra dokununca aylar, firmalar ve fişler açılır. Fire ve taş düşümü burada da listelenir; Gelir ve gider sekmesinde gelirden düşülür." sag={<YkSec T={T} sec={bir} onSec={setBir} liste={[["has", "Has"], ["tl", "TL"]]} />}><YkTablo T={T} kolon={["", "2025", "2026", "Fark"]} satir={satir} en={440} /></YkKart>;
 }
 function YkDokum({ T, o }) {
   const [d, hata] = useYk("dokum");
@@ -6293,6 +6295,7 @@ function YkDokum({ T, o }) {
 function MskYilKars({ T }) {
   const [o, setO] = useState(YK_ONB.ozet || undefined); const [hata, setHata] = useState(""); const [sek, setSek] = useState("ozet"); const [mesaj, setMesaj] = useState(""); const [mesgul, setMesgul] = useState(false); const [tur, setTur] = useState(0);
   useEffect(() => { let i = false; ykOku("ozet").then(d => { if (!i) setO(d); }).catch(e => { if (!i) setHata(e.message); }); return () => { i = true; }; }, [tur]);
+  const [gd, gdHata] = useYk("gider"), fr = useMemo(() => ykFire(gd), [gd]);
   const admin = adminOturum();
   const yukle = async (f) => {
     if (!f) return; setMesgul(true); setMesaj("");
@@ -6305,7 +6308,7 @@ function MskYilKars({ T }) {
   };
   const acGider = (sec, b) => rpDetayAc(b, () => <YkGiderDetay T={T} sec={sec} />);
   const yukDug = admin && <label style={{ border:"1px solid " + T.border, borderRadius:8, padding:"8px 14px", fontSize:13, cursor: mesgul ? "default" : "pointer", color:T.text, whiteSpace:"nowrap" }}>{mesgul ? "Yükleniyor…" : o ? "Raporu güncelle" : "Rapor dosyasını seç"}<input type="file" accept=".json" disabled={mesgul} style={{ display:"none" }} onChange={e => { const f = e.target.files[0]; e.target.value = ""; yukle(f); }} /></label>;
-  const k = o && [["Net satış", o.net, 0, "gr"], ["Gelir", o.gelirToplam, 1, "gr has"], ["Gider", o.giderMizan, 1, "gr has"], ["Net kâr", o.kar, 1, "gr has"]];
+  const k = o && [["Net satış", o.net, 0, "gr"], ...(fr ? [["Net gelir, fire düşülmüş", o.gelirToplam.map((x, i) => x - fr.t[i]), 1, "gr has"], ["Gider, fire hariç", o.giderMizan.map((x, i) => x - fr.t[i]), 1, "gr has"]] : []), ["Net kâr", o.kar, 1, "gr has"]];
   return (
     <div className="yk-root" style={{ color:T.text }}>
       <style>{`@media(max-width:640px){.yk-dar{display:none!important}.yk-root .yk-tab,[role=dialog] .yk-tab{min-width:0!important}.yk-tab td,.yk-tab th{padding-left:6px!important;padding-right:6px!important;font-size:12px!important}.yk-tab th{white-space:normal!important}.yk-root section{padding:14px 12px!important}}.yk-sat:hover td{background:rgba(var(--vurgu-rgb),0.07)}.yk-sat:focus-visible{outline:2px solid ${T.text};outline-offset:-2px}`}</style>
@@ -6317,7 +6320,7 @@ function MskYilKars({ T }) {
       {o && (<>
         <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))", gap:10, marginBottom:14 }}>{k.map(([ad, d, n, b]) => <div key={ad} style={{ background:T.card, border:"1px solid " + T.border, borderRadius:12, padding:"12px 14px" }}><div style={{ fontSize:12, color:T.sub }}>{ad}</div><div style={{ fontSize:21, fontWeight:700, fontVariantNumeric:"tabular-nums", margin:"3px 0" }}>{rpF(d[1], n)} <span style={{ fontSize:12, fontWeight:500, color:T.sub }}>{b}</span></div><div style={{ fontSize:12, color:T.sub }}>2025: {rpF(d[0], n)}</div></div>)}</div>
         <div style={{ marginBottom:14 }}><YkSec T={T} sec={sek} onSec={setSek} liste={[["ozet", "Gelir ve gider"], ["satis", "Satış ve iade"], ["gider", "Giderler"], ["dokum", "Döküm, taş, ocak"]]} /></div>
-        {sek === "ozet" && <YkOzet T={T} o={o} acGider={acGider} />}
+        {sek === "ozet" && (fr ? <YkOzet T={T} o={o} acGider={acGider} fr={fr} /> : <YkKart T={T}><YkDurum T={T} v={gd} hata={gdHata} /></YkKart>)}
         {sek === "satis" && <YkSatis T={T} o={o} />}
         {sek === "gider" && <YkGider T={T} acGider={acGider} />}
         {sek === "dokum" && <YkDokum T={T} o={o} />}
@@ -8819,6 +8822,13 @@ function KmGraf({ l, ay, onSec, h = 96, birim = "" }) {
 function KmTablo({ kolon, satir, toplam }) {
   return (<div className="km-tabk"><table className="km-tab"><thead><tr>{kolon.map(k => <th key={k}>{k}</th>)}</tr></thead><tbody>{satir.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>)}</tbody>{toplam && <tfoot><tr>{toplam.map((c, j) => <td key={j}>{c}</td>)}</tr></tfoot>}</table></div>);
 }
+// 25 Ara: ocak/ramat firesi ve taş düşümü gider değil, gelirden düşülen kayıptır. x.gider raporun bütün gideridir (mizanla karşılaştırma için); ekranda x.diger (fire hariç) yazar. Kâr değişmez.
+const kmFireMi = (h) => /^(FİRE|ERİTME|TAŞ DÜŞÜMÜ)/.test(rpUpper(String(h).replace(/\u00a0/g, " ").trim()));
+const kmTasDusMu = (h) => /^TAŞ DÜŞÜMÜ/.test(rpUpper(String(h).replace(/\u00a0/g, " ").trim()));
+function kmFireAyir(x) {
+  x.fireK = x.kalem.filter(k => kmFireMi(k[0])); x.fireT = -kmTop(x.fireK.filter(k => kmTasDusMu(k[0])), k => k[1]); x.fireO = -kmTop(x.fireK.filter(k => !kmTasDusMu(k[0])), k => k[1]);
+  x.fire = x.fireT + x.fireO; x.diger = x.gider - x.fire; x.gelir = x.net + x.tas + x.fire; return x;
+}
 // ── AYLIK HESAP: satış + gider raporu + mizan gelirleri (MskAylikOzet "kaba fark (taş dahil)" ile aynı formül) ──
 function kmHesap(v, agT) {
   if (!v) return null;
@@ -8834,7 +8844,7 @@ function kmHesap(v, agT) {
     if (x.iadeSon !== "" && an > dn + 1) { x.gr = an; x.iadeGr = x.sat > an ? x.sat - an : null; x.iadeSon = ""; }
     // İade işçiliği müşteri ve ayar bazında kayıtlı değil: iade gramına göre paylaştırılır (tahmin)
     x.payIade = (g) => x.iadeGr > 0 && g > 0 ? x.iade * Math.min(1, g / x.iadeGr) : 0;
-    x.net = x.isc + x.iade + x.mil; x.kar = x.net + x.tas + x.gider; return x;
+    x.net = x.isc + x.iade + x.mil; x.kar = x.net + x.tas + x.gider; return kmFireAyir(x);
   });
 }
 // "" = ayın iadeleri tam; "2026-11-05" = o güne kadar; "yok" = bu ay için iade verisi yok
@@ -8866,8 +8876,8 @@ function kmGecmisKur(yil, o, s, g, d) {
   const ix = (o.donem || []).findIndex(x => String(x).startsWith(yil)); if (ix < 0) return null;
   const bu = (x) => String(x[0]).startsWith(yil), S = s.satir.filter(bu), I = s.iade.filter(bu), mly = (k) => Number(KM_AYR[k].slice(0, 3)) / 1000;
   const satislar = S.filter(x => KM_AYR[x[3]]).map(x => [x[0], x[1], KM_AYR[x[3]], x[4] * mly(x[3]), x[5], x[7] || 0, x[6], "", x[2], "", "MAMUL ÜRÜNLER"]);
-  const MAAS = { "Maaş, elden":"MAAŞ ELDEN VERİLEN GİDERİ", "Maaş, banka":"MAAŞ BANKAYA YATAN GİDERİ" }; // bu yıl "Atölye genel giderler"e yazılmış maaşlar kendi kalemine
-  const giderler = g.satir.filter(bu).map(x => { const h = g.hesap[x[2]], k = (g.kalem[x[1]] || [])[1]; return [x[0], h === "ATÖLYE GENEL GİDERLER" && MAAS[k] ? MAAS[k] : h, x[4] || "", x[7] || "", x[5], x[6], "", g.firma[x[3]] || ""]; });
+  const MAAS = { "Maaş, elden":"MAAŞ ELDEN VERİLEN GİDERİ", "Maaş, banka":"MAAŞ BANKAYA YATAN GİDERİ", "Çizim":"ÇİZİM GİDERİ", "Makine, demirbaş":"ATÖLYE DEMİRBAŞ GİDERİ" }; // bu yıl "Atölye genel giderler"e yazılmış maaşlar kendi kalemine
+  const giderler = g.satir.filter(bu).map(x => { const h = g.hesap[x[2]], k = (g.kalem[x[1]] || [])[1]; return [x[0], h === "ATÖLYE GENEL GİDERLER" && MAAS[k] ? MAAS[k] : k === "Fire (ocak, ramat)" && !kmFireMi(h) ? "FİRE" : h, x[4] || "", x[7] || "", x[5], x[6], "", g.firma[x[3]] || ""]; });
   const oz = { sonKayit:yil + "-12-31", cariGr:{}, cari:{}, ayarGr:{} };
   const ekle = (x, i, gr) => { const a = x[0].slice(0, 7), f = oz.cariGr[x[2]] || (oz.cariGr[x[2]] = {}), h = oz.cari[x[2]] || (oz.cari[x[2]] = {}), q = f[a] || (f[a] = [0, 0]), w = h[a] || (h[a] = { s:0, i:0 }), z = oz.ayarGr[a] || (oz.ayarGr[a] = {}), k = KM_AYR[x[3]]; q[i] += gr; w[i ? "i" : "s"] += gr * mly(x[3]); z[k] = (z[k] || 0) + (i ? -gr : gr); };
   S.forEach(x => KM_AYR[x[3]] && ekle(x, 0, x[4])); I.forEach(x => KM_AYR[x[3]] && ekle(x, 1, x[4]));
@@ -8892,7 +8902,7 @@ function kmYilTopla(v, l, yil) {
   const mus = Object.values(ms).sort((a, b) => b.hasGr - a.hasGr); if (ek) mus.push({ ad:"İadesi müşteriye ayrılmamış (" + kmGunAy(v.ozet.sonKayit) + " sonrası)", hasGr:-ek, sat:null, iade:ek, isc:0, maden:0, belirsiz:true });
   const G = y.some(q => q.G) ? { tas:kmTop(y, q => q.G && q.G.tas), mine:kmTop(y, q => q.G && q.G.mine), yay:kmTop(y, q => q.G && q.G.yay) } : null, duz = gec ? gec.duz : 0;
   const x = { ay:yil, isc:T("isc"), mil:T("mil"), iade:T("iade"), tas:T("tas"), gider:T("gider"), net:T("net"), G, sat:T("sat"), iadeGr:T("iadeGr") + ek, gr:T("gr") - ek, iadeSon:"", tahmin:false, kalem:Object.entries(kl).sort((a, b) => b[1] - a[1]), mus, ayar:Object.entries(ar).sort((a, b) => b[1].hasGr - a[1].hasGr), duz, duzD:gec ? gec.duzD : null, kar:T("kar") + duz };
-  x.payIade = (g) => x.iadeGr > 0 && g > 0 ? x.iade * Math.min(1, g / x.iadeGr) : 0; return x;
+  x.payIade = (g) => x.iadeGr > 0 && g > 0 ? x.iade * Math.min(1, g / x.iadeGr) : 0; return kmFireAyir(x);
 }
 const kmGunAy = (t) => t ? Number(t.slice(8, 10)) + " " + KM_AD[Number(t.slice(5, 7)) - 1] : "";
 const kmDonem = (l, a) => a && a.length === 4 ? (l.yil || {})[a] : l.find(q => q.ay === a);
@@ -8922,9 +8932,10 @@ function kmAc(T, v, l, a, ne) {
     <div style={{ margin:"18px 0" }}><DetaySatisIc T={T} satislar={v.satislar} f0={{ ay:a }}/></div><KmAciklama T={T} n="Satış işçiliğinden iade edilen işçilik ve milyem altı satış kaybı düşülür." k="satış raporu, iade için mizan 610" g={x.tahmin ? "iadenin aylara dağılımı tahmin, yıl toplamı kesin" : ""}/></>));
   else if (ne === "tas") rpDetayAc("Taş geliri, " + B, () => sar(<>{x.G ? <><KmSat ad="Taş" d={kmF(x.G.tas || 0)}/><KmSat ad="Mine" d={kmF(x.G.mine || 0)}/><KmSat ad="Yay" d={kmF(x.G.yay || 0)}/><KmSat ad="Toplam" d={kmF(x.tas)} top/><KmSat ad="Milyem altı düşülünce" d={kmF(x.tas + x.mil)}/></> : <p className="km-sub">Bu ayın mizanı yüklenince taş geliri görünür.</p>}
     <div style={{ marginTop:22 }}><KmGraf l={l.filter(q => q.G).map(q => [q.ay, q.tas])} ay={a}/></div><KmAciklama T={T} n="Taşın ve minenin gramı malın ayarıyla hasa çevrilir ve satışta altın gibi geri alınır." k={x.tahmin ? "döküm ekstresi ve tezgah defteri" : "mizan 602"}/></>));
-  else if (ne === "gider") rpDetayAc("Giderler, " + B, () => sar(<><KmGiderListe T={T} v={v} l={l} a={a}/><KmAciklama T={T} n="Aylık kapama fişleri çıkarılmış bütün gider fişleri, kendi günündeki has karşılığıyla toplanır. Taş alımı ve taş düşümü dahildir." k="masraf raporu"/></>));
+  else if (ne === "gider") rpDetayAc("Giderler, " + B, () => sar(<><KmGiderListe T={T} v={v} l={l} a={a}/><KmAciklama T={T} n="Aylık kapama fişleri çıkarılmış bütün gider fişleri, kendi günündeki has karşılığıyla toplanır. Taş alımı dahildir. Fire ve taş düşümü burada yok, gelirden düşülür." k="masraf raporu"/></>));
+  else if (ne === "fire") rpDetayAc("Fire ve taş düşümü, " + B, () => sar(<>{x.fireK.length ? <KmGiderListe T={T} v={v} l={l} a={a} fire/> : <p className="km-sub">Bu dönemde fire kaydı yok.</p>}<KmSat ad="Toplam" d={kmF(x.fire)} top eks={x.fire < 0}/><div style={{ marginTop:22 }}><KmGraf l={l.map(q => [q.ay, -q.fire])} ay={a}/></div><KmAciklama T={T} n="Ocakta, ramatta ve hurda eritmede kaybolan altın ile taş. Gelirden düşülür, giderlere ayrıca yazılmaz. Fire, ocak veya ramat hesabının kapandığı ayda görünür; bu yüzden bazı aylar birden yükselir." k="masraf raporu" g="Rhino’ya fire olarak girilmeyen kayıp burada görünmez"/></>));
   else if (ne === "duz") { const t = kmTop(x.duzD || [], q => q[1]); rpDetayAc("Mizan düzeltmesi, " + B, () => sar(<>{(x.duzD || []).map(q => <KmSat key={q[0]} ad={q[0]} d={kmI(q[1])} eks={q[1] < 0}/>)}{Math.abs(x.duz - t) > 0.5 && <KmSat ad="Diğer küçük farklar" d={kmI(x.duz - t)} eks={x.duz < t}/>}<KmSat ad="Toplam" d={kmI(x.duz)} top eks={x.duz < 0}/><KmAciklama T={T} n="Satış ve gider raporlarında olmayan, yalnız yıl sonu mizanında görünen kalemler. Hangi aya ait oldukları belli olmadığı için aylara dağıtılmadı." k="yıl sonu mizanı"/></>)); }
-  else rpDetayAc("Kâr, " + B, () => sar(<><KmHesapSat T={T} v={v} l={l} a={a}/><KmAciklama T={T} n={kmF(x.net) + " + " + kmF(x.tas) + " − " + kmF(-x.gider) + (x.duz ? (x.duz < 0 ? " − " : " + ") + kmF(Math.abs(x.duz)) : "") + " = " + kmF(x.kar)} k="satış raporu, masraf raporu, mizan" g={!x.G ? "taş geliri henüz yok" : x.tahmin ? "iade dağılımı tahmin" : ""}/></>));
+  else rpDetayAc("Kâr, " + B, () => sar(<><KmHesapSat T={T} v={v} l={l} a={a}/><KmAciklama T={T} n={kmF(x.net) + " + " + kmF(x.tas) + " − " + kmF(-x.fire) + " (fire) − " + kmF(-x.diger) + (x.duz ? (x.duz < 0 ? " − " : " + ") + kmF(Math.abs(x.duz)) : "") + " = " + kmF(x.kar)} k="satış raporu, masraf raporu, mizan" g={!x.G ? "taş geliri henüz yok" : x.tahmin ? "iade dağılımı tahmin" : ""}/></>));
 }
 function kmKalemAc(T, v, l, a, ad) {
   const seri = l.map(q => [q.ay, (q.kalem.find(k => k[0] === ad) || [0, 0])[1]]), t = ((kmDonem(l, a) || { kalem:[] }).kalem.find(k => k[0] === ad) || [0, 0])[1], sy = seri.filter(q => q[0].slice(0, 4) === a.slice(0, 4));
@@ -8938,18 +8949,19 @@ function kmKiyas(l, a) {
   if (a.length === 4) { const o = kmOnceki(l, a); return o ? { ad:o.ay + " yılında", f:(ad) => al(o, ad), buyuk:"yıl" } : null; }
   const d = l.filter(q => q.ay !== a && q.ay.slice(0, 4) === a.slice(0, 4)); return d.length ? { ad:"diğer ayların ortalaması", f:(ad) => kmTop(d, q => al(q, ad)) / d.length } : null;
 }
-function KmGiderListe({ T, v, l, a }) {
-  const x = kmDonem(l, a); const mx = x.kalem.length ? x.kalem[0][1] : 1;
+function KmGiderListe({ T, v, l, a, fire }) {
+  const x = kmDonem(l, a), L = x.kalem.filter(k => kmFireMi(k[0]) === !!fire); const mx = L.length ? L[0][1] : 1;
   const kiy = kmKiyas(l, a);
-  if (!x.kalem.length) return <p className="km-sub">Bu ay için gider kaydı yok.</p>;
-  return <>{x.kalem.map(([ad, d]) => { return <KmSat key={ad} ad={ad} d={kmF(d)} alt={kiy ? kiy.ad + " " + kmF(kiy.f(ad)) : ""} c={d / mx * 100} onClick={() => kmKalemAc(T, v, l, a, ad)}/>; })}</>;
+  if (!L.length) return <p className="km-sub">Bu ay için gider kaydı yok.</p>;
+  return <>{L.map(([ad, d]) => { return <KmSat key={ad} ad={ad} d={kmF(d)} alt={kiy ? kiy.ad + " " + kmF(kiy.f(ad)) : ""} c={d / mx * 100} onClick={() => kmKalemAc(T, v, l, a, ad)}/>; })}</>;
 }
 function KmHesapSat({ T, v, l, a }) {
   const x = kmDonem(l, a);
-  return (<><KmSat ad="İşçilik" d={kmF(x.net)} alt="iade ve milyem altı düşülmüş" tah={x.tahmin} eks={x.net < 0} onClick={() => kmAc(T, v, l, a, "isc")}/><KmSat ad="Taş, mine, yay" d={x.G ? kmF(x.tas) : "—"} alt={x.G ? "" : "bu ayın mizanı yüklenince eklenir"} onClick={() => kmAc(T, v, l, a, "tas")}/><KmSat ad="Giderler" d={kmF(x.gider)} alt="taş gideri dahil" onClick={() => kmAc(T, v, l, a, "gider")}/>{x.duz ? <KmSat ad="Mizan düzeltmesi" d={kmI(x.duz)} alt="raporlarda olmayan kalemler" eks={x.duz < 0} onClick={() => kmAc(T, v, l, a, "duz")}/> : null}<KmSat ad={x.G ? "Kâr" : "Kâr (taş geliri hariç)"} d={kmI(x.kar)} top eks={x.kar < 0} onClick={() => kmAc(T, v, l, a, "kar")}/></>);
+  const ac = (ne) => () => kmAc(T, v, l, a, ne);
+  return (<><KmSat ad="Satış işçiliği" d={kmF(x.isc)} onClick={ac("isc")}/><KmSat ad="İşçilik iadesi" d={kmF(x.iade)} tah={x.tahmin} eks={x.iade < -0.05} onClick={ac("isc")}/><KmSat ad="Milyem altı satış" d={kmF(x.mil)} eks={x.mil < -0.05} onClick={ac("isc")}/><KmSat ad="Taş, mine, yay" d={x.G ? kmF(x.tas) : "—"} alt={x.G ? "" : "bu ayın mizanı yüklenince eklenir"} onClick={ac("tas")}/><KmSat ad="Ocak ve ramat firesi" d={kmF(x.fireO)} eks={x.fireO < -0.05} onClick={ac("fire")}/><KmSat ad="Taş düşümü" d={kmF(x.fireT)} alt="eritmede kaybolan taş" eks={x.fireT < -0.05} onClick={ac("fire")}/><KmSat ad={x.G ? "Net gelir" : "Net gelir (taş geliri hariç)"} d={kmF(x.gelir)} top eks={x.gelir < 0}/><KmSat ad="Giderler" d={kmF(x.diger)} alt="fire hariç, taş alımı dahil" onClick={ac("gider")}/>{x.duz ? <KmSat ad="Mizan düzeltmesi" d={kmI(x.duz)} alt="raporlarda olmayan kalemler" eks={x.duz < 0} onClick={ac("duz")}/> : null}<KmSat ad={x.G ? "Kâr" : "Kâr (taş geliri hariç)"} d={kmI(x.kar)} top eks={x.kar < 0} onClick={ac("kar")}/></>);
 }
 function KmAkis({ T, v, l, a }) {
-  const x = kmDonem(l, a); const s = [["İşçilik", x.isc, "isc"], ["İade", x.iade, "isc"], ["Milyem altı", x.mil, "isc"], ["Taş, mine, yay", x.tas, "tas"], ["Giderler", x.gider, "gider"], ...(x.duz ? [["Düzeltme", x.duz, "duz"]] : [])]; let y = 0, mx = 0, mn = 0;
+  const x = kmDonem(l, a); const s = [["İşçilik", x.isc, "isc"], ["İade", x.iade, "isc"], ["Milyem altı", x.mil, "isc"], ["Taş, mine, yay", x.tas, "tas"], ["Fire", x.fire, "fire"], ["Giderler", x.diger, "gider"], ...(x.duz ? [["Düzeltme", x.duz, "duz"]] : [])]; let y = 0, mx = 0, mn = 0;
   const g = s.map(q => { const o = y; y += q[1]; mx = Math.max(mx, o, y); mn = Math.min(mn, o, y); return [...q, o, y]; }); g.push(["Kâr", x.kar, "kar", 0, x.kar]); const k = 166 / (mx - mn || 1);
   return (<div className="km-akis" style={{ gridTemplateColumns:"repeat(" + g.length + ",minmax(0,1fr))" }}>{g.map(q => { const u = Math.max(q[3], q[4]), d = Math.min(q[3], q[4]); return (<button key={q[0]} onClick={() => kmAc(T, v, l, a, q[2])} className={q[2] === "kar" ? (q[1] < 0 ? "z" : "") : q[1] < 0 ? "n" : ""}><b>{kmF(q[1], 0)}</b><span className="t"><i style={{ top:(mx - u) * k, height:Math.max(3, (u - d) * k) }}/></span><span>{q[0]}</span></button>); })}</div>);
 }
@@ -8967,11 +8979,11 @@ function KmUyari({ T, v, l, a }) {
 function KmKahraman({ T, v, l, a }) {
   const x = kmDonem(l, a), sonG = v.satislar.concat(v.giderler).filter(s => s[0].startsWith(a)).map(s => s[0]).sort().pop();
   return (<section className="km-p"><p className={"km-dev" + (x.kar < 0 ? " km-eks" : "")}>{kmI(x.kar)} <small>gr has kâr{x.G ? "" : ", taş geliri hariç"}</small></p>
-    <p style={{ margin:"12px 0 0", fontSize:16, maxWidth:"62ch" }}>{a.length === 4 ? (KM_GEC[a] || !sonG ? a + " yılında" : a + " başından " + kmGunAy(sonG) + " gününe kadar") : sonG ? Number(sonG.slice(8, 10)) + " " + kmAyUzun(a) + " tarihine kadar" : kmAyUzun(a)} gelir {kmF(x.net + x.tas)}, gider {kmF(-x.gider)} gr has.{x.gr > 0 ? " Net satılan her gramdan " + kmF(x.kar / x.gr * 1000) + " milyem kaldı." : ""}{x.duz ? " Mizandaki yıl kârıyla aynıdır." : ""}</p>{a.length === 7 && KM_GEC[a.slice(0, 4)] && <p className="km-sub" style={{ marginTop:8 }}>{a.slice(0, 4)} aylarında taş geliri ve iade dağılımı tahmindir. Yılın {kmF(KM_GEC[a.slice(0, 4)].duz)} gr has mizan düzeltmesi aylara dağıtılmadı.</p>}<KmUyari T={T} v={v} l={l} a={a}/><KmAkis T={T} v={v} l={l} a={a}/></section>);
+    <p style={{ margin:"12px 0 0", fontSize:16, maxWidth:"62ch" }}>{a.length === 4 ? (KM_GEC[a] || !sonG ? a + " yılında" : a + " başından " + kmGunAy(sonG) + " gününe kadar") : sonG ? Number(sonG.slice(8, 10)) + " " + kmAyUzun(a) + " tarihine kadar" : kmAyUzun(a)} net gelir {kmF(x.gelir)}, gider {kmF(-x.diger)} gr has. Fire ({kmF(-x.fire)}) gelirden düşüldü.{x.gr > 0 ? " Net satılan her gramdan " + kmF(x.kar / x.gr * 1000) + " milyem kaldı." : ""}{x.duz ? " Mizandaki yıl kârıyla aynıdır." : ""}</p>{a.length === 7 && KM_GEC[a.slice(0, 4)] && <p className="km-sub" style={{ marginTop:8 }}>{a.slice(0, 4)} aylarında taş geliri ve iade dağılımı tahmindir. Yılın {kmF(KM_GEC[a.slice(0, 4)].duz)} gr has mizan düzeltmesi aylara dağıtılmadı.</p>}<KmUyari T={T} v={v} l={l} a={a}/><KmAkis T={T} v={v} l={l} a={a}/></section>);
 }
 function KmNeden({ T, v, l, a }) {
   const x = kmDonem(l, a), o = kmOnceki(l, a); if (!o) return <p className="km-sub">Karşılaştırılacak önceki {a.length === 4 ? "yıl" : "ay"} yok.</p>;
-  const r = [["İşçilik (net)", x.net - o.net, "isc"], ["Taş, mine, yay", x.tas - o.tas, "tas"], ["Giderler", x.gider - o.gider, "gider"], ...((x.duz || 0) !== (o.duz || 0) ? [["Mizan düzeltmesi", (x.duz || 0) - (o.duz || 0), x.duz ? "duz" : ""]] : [])].sort((p, q) => Math.abs(q[1]) - Math.abs(p[1])), mx = Math.max(1, ...r.map(q => Math.abs(q[1])));
+  const r = [["İşçilik (net)", x.net - o.net, "isc"], ["Taş, mine, yay", x.tas - o.tas, "tas"], ["Fire ve taş düşümü", x.fire - o.fire, "fire"], ["Giderler", x.diger - o.diger, "gider"], ...((x.duz || 0) !== (o.duz || 0) ? [["Mizan düzeltmesi", (x.duz || 0) - (o.duz || 0), x.duz ? "duz" : ""]] : [])].sort((p, q) => Math.abs(q[1]) - Math.abs(p[1])), mx = Math.max(1, ...r.map(q => Math.abs(q[1])));
   return <>{r.map(q => <KmSat key={q[0]} ad={q[0]} d={kmI(q[1])} eks={q[1] < 0} c={Math.abs(q[1]) / mx * 100} alt={q[0] === "Mizan düzeltmesi" && !x.duz ? o.ay + " mizanındaki " + kmF(o.duz) + "; " + x.ay + " yılı kapanınca belli olur" : ""} onClick={q[2] ? () => kmAc(T, v, l, a, q[2]) : undefined}/>)}<KmSat ad="Kâr farkı" d={kmI(x.kar - o.kar)} alt={kmAyUzun(o.ay) + " kârı " + kmF(o.kar)} top eks={x.kar < o.kar}/></>;
 }
 function KmBak({ T, v, l, a, karGor, onGit }) {
@@ -9080,9 +9092,9 @@ function KmOzet({ T, onGit }) {
   if (!l.length) return <div className="km-say"><KmAySec aylar={[]} ay="" baslik="Özet"/>{altin}<KmP><p className="km-sub">Satış ve gider raporu yüklenince kâr ve gider özeti burada görünür.</p><button className="km-dug" style={{ marginTop:14 }} onClick={() => onGit("ayrapor")}>Rapor yükle</button></KmP></div>;
   const x = kmDonem(l, ay);
   return (<div className="km-say"><KmAySec {...sec} baslik="Özet"/>
-    {karGor ? <KmKahraman T={T} v={v} l={l} a={ay}/> : <KmP><p className="km-dev">{mz ? kmF(mz.stok + mz.alacak + mz.kasa - mz.borc) : "—"} <small>gr has net durum</small></p><p className="km-sub" style={{ marginTop:12, fontSize:16 }}>{kmAyUzun(ay)} net satışı {kmF(x.gr, 0)} gr, gideri {kmF(-x.gider)} gr has.</p>{karIzin && <button className="km-dug" style={{ marginTop:18 }} onClick={() => onGit("karlilik")}>Kârı göster (şifre ister)</button>}</KmP>}
+    {karGor ? <KmKahraman T={T} v={v} l={l} a={ay}/> : <KmP><p className="km-dev">{mz ? kmF(mz.stok + mz.alacak + mz.kasa - mz.borc) : "—"} <small>gr has net durum</small></p><p className="km-sub" style={{ marginTop:12, fontSize:16 }}>{kmAyUzun(ay)} net satışı {kmF(x.gr, 0)} gr, gideri {kmF(-x.diger)} gr has, firesi {kmF(-x.fire)} gr has.</p>{karIzin && <button className="km-dug" style={{ marginTop:18 }} onClick={() => onGit("karlilik")}>Kârı göster (şifre ister)</button>}</KmP>}
     <div className="km-iki"><KmP baslik="Bakılması gerekenler" alt={kmAyUzun(ay)}><KmBak T={T} v={v} l={l} a={ay} karGor={karGor} onGit={onGit}/></KmP>{karGor ? <KmP baslik={ay.length === 4 ? "Önceki yıla göre neden değişti?" : "Önceki aya göre neden değişti?"} alt="gr has"><KmNeden T={T} v={v} l={l} a={ay}/></KmP> : altin}</div>
-    <KmP baslik={karGor ? "Aylık kâr" : "Aylık gider"} alt="aya dokunun, seçin"><KmGraf l={l.map(q => [q.ay, karGor ? q.kar : -q.gider])} ay={ay} onSec={setAy} birim=" gr has"/></KmP>{karGor && altin}</div>);
+    <KmP baslik={karGor ? "Aylık kâr" : "Aylık gider"} alt="aya dokunun, seçin"><KmGraf l={l.map(q => [q.ay, karGor ? q.kar : -q.diger])} ay={ay} onSec={setAy} birim=" gr has"/></KmP>{karGor && altin}</div>);
 }
 function KmKar({ T }) {
   const { v, l, ay, setAy, sec } = useKmD(); if (!v || !l) return <p className="km-sub">Yükleniyor…</p>;
@@ -9090,7 +9102,7 @@ function KmKar({ T }) {
   const y = l.filter(q => q.ay.slice(0, 4) === ay.slice(0, 4)), T3 = (k) => kmTop(y, q => q[k]), ekI = kmEkIade(v, l, ay), yd = ((l.yil || {})[ay.slice(0, 4)] || {}).duz || 0;
   return (<div className="km-say" style={{ marginBottom:20 }}><KmAySec {...sec} baslik="Kâr"/><KmKahraman T={T} v={v} l={l} a={ay}/><div className="km-iki"><KmP baslik="Hesap" alt={kmAyUzun(ay) + ", gr has"}><KmHesapSat T={T} v={v} l={l} a={ay}/></KmP><KmP baslik={ay.length === 4 ? "Önceki yıla göre neden değişti?" : "Önceki aya göre neden değişti?"} alt="gr has"><KmNeden T={T} v={v} l={l} a={ay}/></KmP></div>
     <KmP baslik="Aylık kâr" alt="aya dokunun, seçin"><KmGraf l={l.map(q => [q.ay, q.kar])} ay={ay} onSec={setAy} birim=" gr has"/></KmP>
-    <KmP baslik={ay.slice(0, 4) + ", ay ay"} alt="gr has"><KmTablo kolon={["Ay", "Net satış, gr", "Net işçilik", "Taş geliri", "Giderler", "Kâr"]} satir={y.map(q => [kmAyUzun(q.ay).split(" ")[0], kmF(q.gr, 0), kmF(q.net), q.G ? kmF(q.tas) : "—", kmF(q.gider), <span key="k" className={q.kar < 0 ? "km-eks" : ""}>{kmF(q.kar)}</span>]).concat(yd ? [["Mizan düzeltmesi (ayı belli değil)", "", "", "", "", <span key="d" className={yd < 0 ? "km-eks" : ""}>{kmF(yd)}</span>]] : [])} toplam={["Toplam", kmF(T3("gr") - ekI, 0), kmF(T3("net")), kmF(T3("tas")), kmF(T3("gider")), kmF(T3("kar") + yd)]}/>{y.some(q => q.iadeSon) && <p className="km-sub" style={{ marginTop:10 }}>{y.filter(q => q.iadeSon).map(q => kmAyUzun(q.ay).split(" ")[0]).join(" ve ")} satışında iadeler eksik.{ekI ? " Toplamda " + kmF(ekI, 0) + " gr düşüldü." : ""}</p>}</KmP></div>);
+    <KmP baslik={ay.slice(0, 4) + ", ay ay"} alt="gr has"><KmTablo kolon={["Ay", "Net satış, gr", "Net işçilik", "Taş geliri", "Fire", "Net gelir", "Giderler", "Kâr"]} satir={y.map(q => [kmAyUzun(q.ay).split(" ")[0], kmF(q.gr, 0), kmF(q.net), q.G ? kmF(q.tas) : "—", kmF(q.fire), <b key="g">{kmF(q.gelir)}</b>, kmF(q.diger), <span key="k" className={q.kar < 0 ? "km-eks" : ""}>{kmF(q.kar)}</span>]).concat(yd ? [["Mizan düzeltmesi (ayı belli değil)", "", "", "", "", "", "", <span key="d" className={yd < 0 ? "km-eks" : ""}>{kmF(yd)}</span>]] : [])} toplam={["Toplam", kmF(T3("gr") - ekI, 0), kmF(T3("net")), kmF(T3("tas")), kmF(T3("fire")), kmF(T3("gelir")), kmF(T3("diger")), kmF(T3("kar") + yd)]}/>{y.some(q => q.iadeSon) && <p className="km-sub" style={{ marginTop:10 }}>{y.filter(q => q.iadeSon).map(q => kmAyUzun(q.ay).split(" ")[0]).join(" ve ")} satışında iadeler eksik.{ekI ? " Toplamda " + kmF(ekI, 0) + " gr düşüldü." : ""}</p>}</KmP></div>);
 }
 function KmSatis({ T }) {
   const { v, l, ay, setAy, sec } = useKmD(); if (!v || !l || !l.length) return <p className="km-sub">{l ? "Satış raporu yüklenmemiş." : "Yükleniyor…"}</p>;
@@ -9114,7 +9126,84 @@ function KmSatis({ T }) {
 function KmGider({ T }) {
   const { v, l, ay, setAy, sec } = useKmD(); if (!v || !l || !l.length) return <p className="km-sub">{l ? "Gider raporu yüklenmemiş." : "Yükleniyor…"}</p>;
   const x = kmDonem(l, ay);
-  return (<div className="km-say"><KmAySec {...sec} baslik="Giderler"/><KmP><p className="km-dev k">{kmF(-x.gider)} <small>gr has</small></p><p className="km-sub" style={{ margin:"8px 0 18px" }}>{x.gr > 0 ? "Net satılan gram başına " + kmF(-x.gider / x.gr * 1000) + " milyem" : ""}</p><KmGraf l={l.map(q => [q.ay, -q.gider])} ay={ay} onSec={setAy} birim=" gr has"/></KmP><KmP baslik="Kalemler" alt="kaleme dokunun, fişleri açılır"><KmGiderListe T={T} v={v} l={l} a={ay}/></KmP></div>);
+  return (<div className="km-say"><KmAySec {...sec} baslik="Giderler"/><KmP><p className="km-dev k">{kmF(-x.diger)} <small>gr has, fire hariç</small></p><p className="km-sub" style={{ margin:"8px 0 18px" }}>{x.gr > 0 ? "Net satılan gram başına " + kmF(-x.diger / x.gr * 1000) + " milyem" : ""}</p><KmGraf l={l.map(q => [q.ay, -q.diger])} ay={ay} onSec={setAy} birim=" gr has"/></KmP><KmP baslik="Kalemler" alt="kaleme dokunun, fişleri açılır"><KmGiderListe T={T} v={v} l={l} a={ay}/></KmP>{x.fireK.length > 0 && <KmP baslik="Gelirden düşülen fire" alt={kmF(-x.fire) + " gr has, yukarıdaki toplama dahil değil"}><KmGiderListe T={T} v={v} l={l} a={ay} fire/></KmP>}</div>);
+}
+// ── MALİYET DEĞİŞİMİ (25 Ara): aynı gider TL, dolar ve gram has olarak ay ay. Veri yalnız bu sayfa açılınca okunur.
+// Dolar = fişin has karşılığı × o ayın altın dolar fiyatı (satış raporundaki USD / has ortancası)
+const KM_MLY = [["p", "Personel", "Maaş, mesai, yemek, avans. Tazminat hariç."], ["s", "Sabit giderler", "Kira, aidat, muhasebe, elektrik, su, Rhino, iş güvenliği"], ["u", "Üretim giderleri", "Döküm, mum, çizim, taş alımı, kalem, fason. İş hacmiyle birlikte artar."], ["f", "Fire ve taş düşümü", "Ocak, ramat ve eritme kaybı"], ["d", "Diğer genel giderler", "Atölye gideri, kredi kartı, demirbaş, sarf, masraf"]];
+const KM_MB = [["tl", "TL", "2 0"], ["usd", "Dolar", "6 4"], ["has", "Altın", ""]];
+function kmMlyGrup(s) { // [grup, kalem]
+  const h = rpUpper(String(s[1]).replace(/\u00a0/g, " ").trim()), m = rpUpper([s[2], s[3], s[6]].filter(q => typeof q === "string").join(" "));
+  if (kmFireMi(h)) return ["f", kmTasDusMu(h) ? "Taş düşümü" : "Fire"];
+  if (/^MAAŞ/.test(h)) return /TAZMİNAT|İHBAR/.test(m) ? ["z", "Tazminat"] : ["p", /BANKA/.test(h) ? "Maaş, banka" : "Maaş, elden"];
+  if (/MESAİ|YEMEK|^MARKET/.test(h)) return ["p", "Mesai ve yemek"]; if (/^AVANS/.test(h)) return ["p", "Avans"];
+  if (/^(KİRA|AİDAT)/.test(h)) return ["s", "Kira, aidat"]; if (/^MUHASEBE/.test(h)) return ["s", "Muhasebe"]; if (/^ELEKTRİK/.test(h)) return ["s", "Elektrik"]; if (/^SU GİDERİ/.test(h)) return ["s", "Su"]; if (/^RHİNO/.test(h)) return ["s", "Rhino"]; if (/İŞ GÜVENLİ/.test(h)) return ["s", "İş güvenliği"];
+  if (/DÖKÜM|FASON|MUM|PATLATMA|ÇİZİM|^MİNE|KAPLAMA|RODAJ (KAPLAMA|İŞ|GİD)|BANYO|KALEM (İŞÇ|ROD)|KAPLAMA|FLAŞ|TAMBUR|TEMİZLEME|YAĞ ALMA|^KALIP|^TAŞ STOĞU|^MALZEME TAŞ|^TAŞ DİZİM/.test(h)) return ["u", String(s[1]).trim()];
+  return ["d", String(s[1]).trim()];
+}
+const kmOrtanca = (l) => { if (!l.length) return 0; const s = [...l].sort((a, b) => a - b), i = s.length >> 1; return s.length % 2 ? s[i] : (s[i - 1] + s[i]) / 2; };
+function kmMlyHazirla(kaynak) { // [{giderler, satislar, gec}] — her kaynağın kapanış kalemleri kendi içinde ayıklanır
+  const fiy = {}, tlh = {}, F = [];
+  kaynak.forEach(v => { const kap = rpKapanisTurleri(v.giderler);
+    // canlı raporda TOP.MLT altın + işçilik tutarıdır; geçmiş yıl tablosunda yalnız işçilik tutarı
+    v.satislar.forEach(s => { const h = v.gec ? s[4] : s[3] + s[4]; if (h > 0.3 && s[5] > 0 && !/GÜMÜŞ|GUMUS/i.test(String(s[2]))) (fiy[s[0].slice(0, 7)] = fiy[s[0].slice(0, 7)] || []).push(s[5] / h); });
+    v.giderler.forEach(s => { if (kap.has(s[1])) return; const a = s[0].slice(0, 7); if (Math.abs(s[4]) > 500 && Math.abs(s[5]) > 0.05) (tlh[a] = tlh[a] || []).push(s[4] / s[5]); F.push(s); }); });
+  const aylar = [...new Set(F.map(s => s[0].slice(0, 7)))].sort(), kur = {}; let u = 0, h = 0;
+  aylar.forEach(a => { u = kmOrtanca(fiy[a] || []) || u; h = kmOrtanca(tlh[a] || []) || h; kur[a] = { ay:a, has:u, tl:h, usd:u ? h / u : 0 }; });
+  const ilkU = (aylar.map(a => kur[a].has).find(q => q > 0)) || 0; aylar.forEach(a => { if (!kur[a].has) { kur[a].has = ilkU; kur[a].usd = ilkU ? kur[a].tl / ilkU : 0; } });
+  const satir = F.map(s => { const [g, k] = kmMlyGrup(s); return { g, k, ay:s[0].slice(0, 7), gun:s[0], tl:s[4], has:s[5], usd:s[5] * kur[s[0].slice(0, 7)].has, s }; });
+  return { aylar, kur, satir, son:F.reduce((t, s) => s[0] > t ? s[0] : t, "") };
+}
+const kmMlyT = (l, b) => l.reduce((t, q) => t + q[b], 0);
+const kmYzd = (x) => x == null || !isFinite(x) ? "—" : (Math.round(x * 100) > 0 ? "+" : Math.round(x * 100) < 0 ? "−" : "") + "%" + Math.abs(Math.round(x * 100));
+const kmMlyF = (x, b) => b === "has" ? kmF(x) : kmF(x, 0) + (b === "usd" ? " $" : " TL");
+// D: [{ ay, tl, usd, has }] endeks (100 = başlangıç); üç çizgi, renk yerine çizgi biçimi
+function KmCizgi({ D, ipuc, onSec, acik }) {
+  const W = 400, H = 180, sol = 36, sag = 10, alt = 24, hep = D.flatMap(q => KM_MB.map(b => q[b[0]])).filter(q => isFinite(q)); if (!hep.length) return null;
+  const mn = Math.min(80, ...hep), mx = Math.max(120, ...hep), adim = [10, 20, 50, 100, 200, 500].find(q => (mx - mn) / q <= 5) || 1000, a0 = Math.floor(mn / adim) * adim, a1 = Math.ceil(mx / adim) * adim;
+  const x = (i) => sol + 8 + (D.length > 1 ? i / (D.length - 1) : 0.5) * (W - sol - sag - 16), y = (q) => 8 + (a1 - q) / (a1 - a0 || 1) * (H - alt - 14), g = (W - sol - sag) / D.length, izg = []; for (let q = a0; q <= a1; q += adim) izg.push(q);
+  return (<svg viewBox={"0 0 " + W + " " + H} style={{ width:"100%", display:"block" }} role="img" aria-label={acik}>
+    {izg.map(q => <g key={q}><line x1={sol} x2={W - sag} y1={y(q)} y2={y(q)} stroke="currentColor" strokeOpacity={q === 100 ? 0.45 : 0.12}/><text x={sol - 6} y={y(q)} dy=".32em" textAnchor="end" fontSize="13" fill="currentColor" fillOpacity=".7">{q}</text></g>)}
+    {KM_MB.map(([b, , ds]) => <polyline key={b} points={D.map((q, i) => x(i) + "," + y(q[b])).join(" ")} fill="none" stroke="currentColor" strokeWidth={b === "has" ? 3 : 2} strokeOpacity={b === "has" ? 1 : b === "usd" ? 0.75 : 0.6} strokeDasharray={ds === "2 0" ? undefined : ds || undefined} strokeLinejoin="round"/>)}
+    {D.map((q, i) => (D.length <= 12 || i % 4 === 0) && <text key={q.ay} x={x(i)} y={H - 5} textAnchor="middle" fontSize="13" fill="currentColor" fillOpacity=".7">{KM_AD[Number(q.ay.slice(5)) - 1].slice(0, 3)}{D.length > 12 ? " " + q.ay.slice(2, 4) : ""}</text>)}
+    {D.map((q, i) => <rect key={q.ay} x={x(i) - g / 2} y={0} width={g} height={H} fill="transparent" style={{ cursor:onSec ? "pointer" : "default" }} onClick={onSec ? () => onSec(q.ay) : undefined}><title>{ipuc(q)}</title></rect>)}
+  </svg>);
+}
+const KmMlyIsaret = ({ b }) => { const k = KM_MB.find(q => q[0] === b); return <svg width="24" height="8" aria-hidden="true" style={{ flex:"none" }}><line x1="0" x2="24" y1="4" y2="4" stroke="currentColor" strokeWidth={b === "has" ? 3 : 2} strokeOpacity={b === "has" ? 1 : b === "usd" ? 0.75 : 0.6} strokeDasharray={k[2] === "2 0" ? undefined : k[2] || undefined}/></svg>; };
+function kmMlyAc(M, g, ay) { // bir ayın fişleri
+  const l = M.satir.filter(q => q.ay === ay && (!g || q.g === g)), ad = g ? KM_MLY.find(q => q[0] === g)[1] : "Bütün giderler", m = {}; l.forEach(q => { (m[q.k] = m[q.k] || []).push(q); });
+  const k = Object.entries(m).map(([a, d]) => [a, d, kmMlyT(d, "has")]).sort((p, q) => q[2] - p[2]), f = [...l].sort((p, q) => q.has - p.has);
+  rpDetayAc(ad + ", " + kmAyUzun(ay), () => (<div className="km-say" style={{ gap:0 }}><p className="km-dev k">{kmF(kmMlyT(l, "has"))} <small>gr has</small></p><p className="km-sub" style={{ margin:"8px 0 16px" }}>{kmMlyF(kmMlyT(l, "tl"), "tl")} · {kmMlyF(kmMlyT(l, "usd"), "usd")}</p>
+    {k.map(([a, d, h]) => <KmSat key={a} ad={a} alt={d.length + " fiş"} d={kmF(h)} d2={kmMlyF(kmMlyT(d, "tl"), "tl")} c={k[0][2] > 0 ? h / k[0][2] * 100 : 0}/>)}
+    <h2 style={{ fontSize:17, margin:"24px 0 6px" }}>{f.length} fiş</h2>{f.slice(0, 80).map((q, i) => <KmSat key={i} ad={String([q.s[2], q.s[6], q.s[7]].find(z => typeof z === "string" && z.trim() && !/^GENEL GİDER/.test(z.trim())) || q.k)} alt={new Date(q.gun).toLocaleDateString("tr-TR") + " · " + q.k} d={kmF(q.has, 2)} d2={kmMlyF(q.tl, "tl")}/>)}{f.length > 80 && <p className="km-sub">En büyük 80 fiş gösteriliyor.</p>}</div>));
+}
+function KmMaliyet({ T }) {
+  const [v] = useKm(); const [iki, setIki] = useState(false), [bir, setBir] = useState("tl"), [gec, setGec] = useState(null), [hata, setHata] = useState("");
+  const Y = v && v.giderler.length ? v.giderler.reduce((t, s) => s[0] > t ? s[0] : t, "").slice(0, 4) : "", E = Y ? String(Number(Y) - 1) : "", canliE = !!(v && E && v.giderler.some(s => s[0].startsWith(E)));
+  useEffect(() => { if (!iki || !E || canliE || gec) return; let i = false; setHata(""); kmGecmisYukle(E).then(k => { if (!i) setGec(k.v); }).catch(e => { if (!i) { setHata(e.message); setIki(false); } }); return () => { i = true; }; }, [iki, E, canliE, gec]);
+  const hazir = !iki || canliE || !!gec;
+  const M = useMemo(() => { if (!v || !Y) return null; const m = kmMlyHazirla(iki && gec ? [{ ...gec, gec:true }, v] : [v]); if (!iki) { m.aylar = m.aylar.filter(a => a.startsWith(Y)); m.satir = m.satir.filter(q => q.ay.startsWith(Y)); } return m; }, [v, iki, gec, Y]);
+  if (!v) return <p className="km-sub">Yükleniyor…</p>; if (!M) return <KmP><p className="km-sub">Gider raporu yüklenince görünür.</p></KmP>;
+  const A = M.aylar, sonAy = M.son.slice(0, 7), dolu = Number(M.son.slice(8, 10)) >= 28 ? A : A.filter(a => a !== sonAy), iY = iki && hazir;
+  const bas = iY ? A.filter(a => a.startsWith(E)) : A.slice(0, 3), bit = iY ? A.filter(a => a.startsWith(Y)) : dolu.slice(-3), yeter = iY ? bas.length > 0 : dolu.length >= 6, gunS = M.son.slice(5);
+  const G = Object.fromEntries(KM_MLY.map(([g]) => [g, M.satir.filter(q => q.g === g)]));
+  const deg = (l, b) => { if (!yeter) return null; const f = (S) => kmMlyT(l.filter(q => S.includes(q.ay) && (!iY || q.gun.slice(5) <= gunS)), b) / (iY ? 1 : S.length), i = f(bas); return i > 0 ? f(bit) / i - 1 : null; };
+  const seri = (al) => { const ham = A.map(a => ({ ay:a, ...Object.fromEntries(KM_MB.map(([b]) => [b, al(a, b)])) })), ort = Object.fromEntries(KM_MB.map(([b]) => [b, kmTop(ham.filter(q => bas.includes(q.ay)), q => q[b]) / Math.max(1, bas.length)])); return ham.map(q => ({ ay:q.ay, ham:q, ...Object.fromEntries(KM_MB.map(([b]) => [b, ort[b] > 0 ? q[b] / ort[b] * 100 : 0])) })); };
+  const hepsi = M.satir.filter(q => q.g !== "z"), kisa = (a) => KM_AD[Number(a.slice(5)) - 1], aral = (S) => S.length ? kisa(S[0]) + "–" + kisa(S[S.length - 1]) : "";
+  const kiyas = iY ? "1 Ocak – " + kmGunAy(M.son) + ", " + Y + " toplamı " + E + "’in aynı dönemine göre" : yeter ? aral(bit) + " aylık ortalaması " + aral(bas) + " ortalamasına göre" : "Karşılaştırma için en az altı tam ay gerekir";
+  const yA = A.filter(a => a.startsWith(Y)), tablo = (g) => { const l = G[g].filter(q => q.ay.startsWith(Y)), K = [...new Set(l.map(q => q.k))].map(k => [k, kmMlyT(l.filter(q => q.k === k), "has")]).sort((p, q) => q[1] - p[1]).map(q => q[0]), h = (a, k) => kmMlyT(l.filter(q => (!a || q.ay === a) && (!k || q.k === k)), bir), z = (n) => Math.abs(n) < 0.05 ? "—" : kmF(n, bir === "has" ? 1 : 0);
+    return <KmTablo kolon={["Ay", ...K, "Toplam"]} satir={yA.map(a => [<button key="a" onClick={() => kmMlyAc(M, g, a)}>{kisa(a)}</button>, ...K.map(k => z(h(a, k))), <b key="t">{z(h(a, ""))}</b>])} toplam={["Toplam", ...K.map(k => z(h("", k))), z(h("", ""))]}/>; };
+  const uc = (l) => <div style={{ display:"grid", gridTemplateColumns:"repeat(3,minmax(0,1fr))", gap:8, margin:"12px 0 8px" }}>{KM_MB.map(([b, ad]) => <div key={b}><span className="km-sub" style={{ display:"flex", alignItems:"center", gap:7 }}><KmMlyIsaret b={b}/>{ad}</span><b style={{ fontSize:24, fontWeight:800, letterSpacing:"-.02em" }}>{kmYzd(deg(l, b))}</b></div>)}</div>;
+  return (<div className="km-say" style={{ marginBottom:20 }}><div className="km-ust"><h1>Maliyet değişimi</h1><div className="km-cip" role="group" aria-label="Dönem"><button aria-pressed={!iki} onClick={() => setIki(false)}>{Y} yıl içi</button><button aria-pressed={iki} onClick={() => setIki(true)}>{E} ve {Y}</button></div></div>
+    {(hata || !hazir) && <p className={"km-sub" + (hata ? " km-eks" : "")}>{hata || E + " yükleniyor…"}</p>}
+    {hazir && <KmP baslik="Toplam gider" alt="tazminat hariç, fire dahil">{uc(hepsi)}<p className="km-sub">{kiyas}. Çizgilerde 100 = {iY ? E + " aylık ortalaması" : aral(bas) + " ortalaması"}. Bir aya dokununca o ayın fişleri açılır.{dolu.length < A.length ? " " + kisa(sonAy) + " " + kmGunAy(M.son) + " gününe kadardır." : ""}</p></KmP>}
+    {hazir && <div className="km-iki">{KM_MLY.map(([g, ad, alt]) => <KmP key={g} baslik={ad}><p className="km-sub">{alt}</p>{uc(G[g])}<KmCizgi D={seri((a, b) => kmMlyT(G[g].filter(q => q.ay === a), b))} acik={ad + ", aylık endeks"} onSec={(a) => kmMlyAc(M, g, a)} ipuc={(q) => kmAyUzun(q.ay) + ": " + KM_MB.map(([b]) => kmMlyF(q.ham[b], b) + (b === "has" ? " gr has" : "")).join(" · ")}/>{g === "s" && iY && E === "2025" && <p className="km-sub" style={{ marginTop:8 }}>2025 Ocak–Nisan kirası ayrı yazılmamış, büyük olasılıkla diğer genel giderlerin içinde. Artış bu yüzden olduğundan yüksek görünür.</p>}</KmP>)}
+      <KmP baslik="Altın ve dolar fiyatı"><p className="km-sub">Üç ölçünün neden ayrıştığını gösterir. Altın düşerse aynı maaş daha çok gram eder.</p><div style={{ display:"flex", flexWrap:"wrap", gap:"6px 16px", margin:"12px 0 8px" }}>{[["tl", "Gram has, TL"], ["usd", "Dolar kuru"], ["has", "Gram has, dolar"]].map(([b, ad]) => <span key={b} className="km-sub" style={{ display:"flex", alignItems:"center", gap:7 }}><KmMlyIsaret b={b}/>{ad}</span>)}</div><KmCizgi D={seri((a, b) => M.kur[a][b])} acik="Altın ve dolar fiyatı, aylık endeks" ipuc={(q) => kmAyUzun(q.ay) + ": gram has " + kmF(q.ham.tl, 0) + " TL · " + kmF(q.ham.has, 1) + " $ · dolar " + kmF(q.ham.usd, 2) + " TL"}/></KmP></div>}
+    {hazir && <><div className="km-ust"><h2 style={{ fontSize:19, fontWeight:800, margin:0 }}>{Y}, ay ay kalemler</h2><div className="km-cip" role="group" aria-label="Ölçü">{[["tl", "TL"], ["usd", "Dolar"], ["has", "Gram has"]].map(([b, ad]) => <button key={b} aria-pressed={bir === b} onClick={() => setBir(b)}>{ad}</button>)}</div></div>
+      <KmP baslik="Personel">{tablo("p")}</KmP><KmP baslik="Sabit giderler">{tablo("s")}</KmP>
+      <KmP baslik="Bütün gruplar"><KmTablo kolon={["Ay", ...KM_MLY.map(q => q[1].replace(/ giderler(i)?$/, "").replace("Diğer genel", "Diğer")), "Tazminat", "Toplam"]} satir={yA.map(a => { const h = (g) => kmMlyT(M.satir.filter(q => q.ay === a && (!g || q.g === g)), bir), n = bir === "has" ? 1 : 0; return [<button key="a" onClick={() => kmMlyAc(M, "", a)}>{kisa(a)}</button>, ...KM_MLY.map(q => kmF(h(q[0]), n)), Math.abs(h("z")) < 0.05 ? "—" : kmF(h("z"), n), <b key="t">{kmF(h(""), n)}</b>]; })} toplam={(() => { const h = (g) => kmF(kmMlyT(M.satir.filter(q => q.ay.startsWith(Y) && (!g || q.g === g)), bir), bir === "has" ? 1 : 0); return ["Toplam", ...KM_MLY.map(q => h(q[0])), h("z"), h("")]; })()}/></KmP>
+      <KmAciklama T={T} n="Fişin yazıldığı ay esas alınır, geç yazılan fatura sonraki ayı yüksek gösterir. Gram has fişin kendi karşılığıdır. Dolar, bu hasın o ayki altın dolar fiyatıyla çarpımıdır." k="masraf raporu ve satış raporu" g={"son kayıt " + kmGunAy(M.son)}/></>}
+  </div>);
 }
 // Menü: 6 başlık; her başlığın eski ekranları üstteki düğmelerde. [ad, kasaSayfa, alt, izin] — izin: "oz" net durum/öz sermaye, "kar" karlılık
 const KM_MENU = [
@@ -9122,7 +9211,7 @@ const KM_MENU = [
   ["Cariler", [["Tümü","cari_tum"],["Ödeme süresi","odemesure"],["Cari hesaplar","g_muh","cariler"],["Müşteri bakiyeleri","g_ab","musteri"],["Dökümcü","g_ab","dokumcu"],["Satıcılar","g_ab","muh"]]],
   ["Kasa", [["Nakit hareketleri","g_muh","nakit"],["Yeni işlem","g_muh","islem"]]],
   ["Stok", [["Konumlar","g_muh","konum"],["Tezgah hareketleri","g_muh","hareket"],["Altın ve gümüş","g_stok","altin"],["Sayım ve stok kayıtları","g_stok","kayit"]]],
-  ["Raporlar", [["Kâr","karlilik","kar","kar"],["Satış","karlilik","satis","kar"],["Giderler","karlilik","gider","kar"],["Verimlilik","karlilik","verim","kar"],["2025 – 2026","yilkars",null,"kar"],["Mizan kontrolü","karlilik","mizan","kar"],["Gider kayıtları","g_muh","giderler"],["İç bilanço","raporlar","bilanco","oz"],["Öz sermaye","g_stok","oz","oz"]]],
+  ["Raporlar", [["Kâr","karlilik","kar","kar"],["Satış","karlilik","satis","kar"],["Giderler","karlilik","gider","kar"],["Verimlilik","karlilik","verim","kar"],["Maliyet değişimi","maliyet",null,"kar"],["2025 – 2026","yilkars",null,"kar"],["Mizan kontrolü","karlilik","mizan","kar"],["Gider kayıtları","g_muh","giderler"],["İç bilanço","raporlar","bilanco","oz"],["Öz sermaye","g_stok","oz","oz"]]],
   ["Veri yükleme", [["Aylık raporlar","ayrapor"],["Rhino’dan aktar","g_muh","aktar"],["Mizan yükleme ve kapsam","raporlar","yukle","oz"],["Rapor denetimi","denetim",null,"oz"]]],
 ];
 function KmMenu({ T, aktif, git }) {
@@ -21211,7 +21300,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
           const KIN   = { ...IS, padding:"5px 8px", fontSize:12, marginBottom:6, width:"100%" };
 
           // MSK: net durum / öz sermaye / bilanço ekranları "ozsermaye" izni ister, karlılık "karlilik" izni ister
-          const kmGizli = AKTIF_SIRKET_ONEK==="" && ((!izinHassas("ozsermaye") && (kasaSayfa==="g_genel" || kasaSayfa==="bakiye" || kasaSayfa==="ozet" || kasaSayfa==="panel" || kasaSayfa==="bilanco" || kasaSayfa==="raporlar" || (kasaSayfa==="g_stok" && stokSub==="oz"))) || (!izinHassas("karlilik") && (kasaSayfa==="karlilik" || kasaSayfa==="yilkars")));
+          const kmGizli = AKTIF_SIRKET_ONEK==="" && ((!izinHassas("ozsermaye") && (kasaSayfa==="g_genel" || kasaSayfa==="bakiye" || kasaSayfa==="ozet" || kasaSayfa==="panel" || kasaSayfa==="bilanco" || kasaSayfa==="raporlar" || (kasaSayfa==="g_stok" && stokSub==="oz"))) || (!izinHassas("karlilik") && (kasaSayfa==="karlilik" || kasaSayfa==="yilkars" || kasaSayfa==="maliyet")));
           return (
             <div className={T.cam ? "km-cam" : "km-root"} style={{ animation:"fadein .3s" }}>
               {(() => {
@@ -21952,6 +22041,7 @@ function Atolye({ onSirketDegis, onOnizle, onizlemeAdi, onOnizleCik }) {
               {/* BSP: eski tek parça Muhasebe ekranı artık sol menülü modülün içinde açılır (yukarıda) */}
               {kasaSayfa==="g_muh" && AKTIF_SIRKET_ONEK==="" && <MskMuhasebeSayfa T={T} GH={GH} disSek={mskMuhSek} onDisSek={setMskMuhSek} menuGizle />}
               {kasaSayfa==="karlilik" && !kmGizli && <RpKapi T={T} GH={GH}><RaporKarlilik T={T} GH={GH} bol={AKTIF_SIRKET_ONEK==="" ? karSub : undefined}/></RpKapi>}
+              {kasaSayfa==="maliyet" && AKTIF_SIRKET_ONEK==="" && !kmGizli && <RpKapi T={T} GH={GH}><KmMaliyet T={T}/></RpKapi>}
               {kasaSayfa==="yilkars" && AKTIF_SIRKET_ONEK==="" && !kmGizli && <RpKapi T={T} GH={GH}><MskYilKars T={T}/></RpKapi>}
               {kasaSayfa==="ayrapor" && AKTIF_SIRKET_ONEK==="" && <MskAylikRaporlar T={T} setRhinoMizan={setRhinoMizan} />}
               {kasaSayfa==="denetim" && AKTIF_SIRKET_ONEK==="" && <MskDenetim T={T} GH={GH} />}
